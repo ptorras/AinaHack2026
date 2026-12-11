@@ -12,7 +12,7 @@ from datetime import date, datetime
 from enum import StrEnum
 from typing import Any, Literal
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 
 # --------------------------------------------------------------------------- catalogue
 
@@ -122,22 +122,35 @@ class VaultKeyMeta(BaseModel):
     """Everything the agent may know about a vault entry. Never includes the value."""
 
     id: int
-    key: str = Field(..., examples=["identity.nif"])
+    key: str = Field(..., examples=["identitat.nif"])
     value_type: ValueType = ValueType.STRING
     description: str = ""
     created_at: datetime
     expires_at: date | None = None
-    source: str | None = Field(None, description="Provenance: 'manual', 'case:12', 'doc:3'")
+    # Read side stays a plain string, so entries written before #83 (`doc:N`, `case:N`) still load.
+    source: str | None = Field(None, description="Provenance: manual | snapshot | form")
     has_value: bool = True
 
 
+EntrySource = Literal["manual", "snapshot", "form"]  # app.vault.keys.ENTRY_SOURCES
+
+
 class VaultEntryWrite(BaseModel):
-    key: str
+    key: str = Field(..., examples=["identitat.nif"])
     value_type: ValueType = ValueType.STRING
     value: str
     description: str | None = None
     expires_at: date | None = None
-    source: str | None = "manual"
+    source: EntrySource = "manual"
+
+    @field_validator("key")
+    @classmethod
+    def _valid_key(cls, key: str) -> str:
+        from app.vault.keys import key_error
+
+        if (error := key_error(key)) is not None:
+            raise ValueError(error)
+        return key
 
 
 class VaultEntryUpdate(BaseModel):
@@ -183,6 +196,11 @@ class FormField(BaseModel):
 class FormRef(BaseModel):
     kind: Literal["pdf", "web", "docx", "xlsx"]
     ref: str = Field(..., description="Stored file id, URL or page URL for web forms")
+    pdf_kind: Literal["acroform", "xfa", "flat"] | None = Field(
+        None,
+        description="PDFs only, set on upload/fetch. acroform: filled server-side (/forms/fill). "
+        "xfa: filled in the browser viewer (/forms/fill-values). flat: filled by hand.",
+    )
 
 
 class FillPlanItem(BaseModel):

@@ -28,6 +28,7 @@ class SnapshotEntry(VaultEntryWrite):
 
     def resolve(self, today: date) -> VaultEntryWrite:
         data = self.model_dump(exclude={"expires_in_days"})
+        data["source"] = "snapshot"  # whatever the file says (vault-keys.md §8)
         if self.expires_in_days is not None:
             data["expires_at"] = today + timedelta(days=self.expires_in_days)
         return VaultEntryWrite(**data)

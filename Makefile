@@ -3,7 +3,7 @@
 BACKEND := src/backend
 FRONTEND := src/frontend
 
-.PHONY: help setup dev dev-mock backend frontend mock-form ingest vault-snapshot test lint build clean
+.PHONY: help setup dev dev-mock backend frontend mock-form ingest eval-search vault-snapshot test lint build clean
 
 help: ## Show this help
 	@grep -E '^[a-z-]+:.*## ' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*## "}; {printf "  \033[36m%-10s\033[0m %s\n", $$1, $$2}'
@@ -31,6 +31,9 @@ mock-form: ## Serve the extension mock form on :8080
 
 ingest: ## Load the GenCat catalogue into data/
 	cd $(BACKEND) && uv run python -m app.catalogue.ingest
+
+eval-search: ## Search quality (R@5, R@10, MRR) on the seed queries; run ingest first
+	cd $(BACKEND) && uv run python -m app.catalogue.eval_search
 
 vault-snapshot: ## Reset the local vault to fixtures/vault/NAME.json (make vault-snapshot NAME=demo)
 	cd $(BACKEND) && uv run python -m app.vault.snapshots $(NAME)

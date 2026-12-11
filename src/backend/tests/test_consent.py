@@ -14,7 +14,7 @@ from app.vault.models import AuditLog
 from app.vault.session import VaultLocked
 
 FORM = FormRef(kind="pdf", ref="0123456789abcdef0123456789abcdef.pdf")
-VALUES = {"identity.nif": "12345678Z", "identity.name": "Aina", "contact.phone": "600000000"}
+VALUES = {"identitat.nif": "12345678Z", "identitat.nom": "Aina", "contacte.telefon": "600000000"}
 
 
 @pytest.fixture
@@ -26,9 +26,9 @@ def vault():
 
 def _plan() -> FillPlan:
     return FillPlan(form=FORM, items=[
-        FillPlanItem(field_id="nif", vault_key="identity.nif"),
-        FillPlanItem(field_id="nom", vault_key="identity.name"),
-        FillPlanItem(field_id="tel", vault_key="contact.phone"),
+        FillPlanItem(field_id="nif", vault_key="identitat.nif"),
+        FillPlanItem(field_id="nom", vault_key="identitat.nom"),
+        FillPlanItem(field_id="tel", vault_key="contacte.telefon"),
     ], missing=["email"])
 
 
@@ -47,8 +47,8 @@ def test_resolves_only_approved_fields_and_audits_each_entry_once(vault):
     assert service.resolve_values(grant, "fill_pdf", "form:x") == {"nif": "12345678Z", "nom": "Aina"}
     # The excluded field's entry was never decrypted nor audited.
     assert sorted(_audit()) == sorted([
-        (vault["identity.nif"], "fill_pdf", "form:x"),
-        (vault["identity.name"], "fill_pdf", "form:x"),
+        (vault["identitat.nif"], "fill_pdf", "form:x"),
+        (vault["identitat.nom"], "fill_pdf", "form:x"),
     ])
 
 
@@ -96,8 +96,8 @@ def test_invalid_approvals_rejected(vault, approved):
 
 
 def test_unknown_or_empty_key_rejected(vault):
-    plan = FillPlan(form=FORM, items=[FillPlanItem(field_id="iban", vault_key="bank.iban")])
-    with pytest.raises(consent.ConsentError, match="bank.iban"):
+    plan = FillPlan(form=FORM, items=[FillPlanItem(field_id="iban", vault_key="banc.iban")])
+    with pytest.raises(consent.ConsentError, match="banc.iban"):
         consent.issue(FillConsent(plan=plan, approved_field_ids=["iban"]))
 
 
@@ -105,14 +105,14 @@ def test_grant_is_frozen_at_issue(vault):
     """Changing the plan object after consent cannot widen what gets resolved."""
     c = _consent("nif")
     tok = consent.issue(c)
-    c.plan.items[0].vault_key = "contact.phone"
+    c.plan.items[0].vault_key = "contacte.telefon"
     c.approved_field_ids.append("tel")
     assert service.resolve_values(consent.redeem(tok.token), "fill_pdf", "") == {"nif": "12345678Z"}
 
 
 def test_entry_deleted_after_consent_is_left_out(vault):
     tok = consent.issue(_consent("nif", "nom"))
-    service.delete(vault["identity.name"])
+    service.delete(vault["identitat.nom"])
     assert service.resolve_values(consent.redeem(tok.token), "fill_pdf", "") == {"nif": "12345678Z"}
 
 

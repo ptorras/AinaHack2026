@@ -76,7 +76,19 @@ export const api = {
       if (!res.ok) throw new ApiError(res.status, await res.json().then((j) => j.detail, () => res.statusText));
       return res.json();
     },
-    // /forms/fill returns a file: implement with blob() in the forms issue (#17).
+    // Downloads a PDF from a catalogue link (gencat.cat only). 400 if the link is not a PDF.
+    fetch: (url: string) => request<T.FormRef>("POST", `/forms/fetch${qs({ url })}`),
+    // Server-side fill, AcroForm PDFs only (FormRef.pdf_kind === "acroform"); XFA goes through
+    // fillValues in the browser viewer. Redeems the token. `answers` never go to the chat.
+    fill: async (req: T.FormFillRequest): Promise<Blob> => {
+      const res = await fetch("/api/forms/fill", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(req),
+      });
+      if (!res.ok) throw new ApiError(res.status, await res.json().then((j) => j.detail, () => res.statusText));
+      return res.blob();
+    },
   },
   chat: (r: T.ChatRequest) => request<T.ChatResponse>("POST", "/chat", r),
   // Backend dev mode only (DEV_MODE=true, on with `make dev`); 404 otherwise.

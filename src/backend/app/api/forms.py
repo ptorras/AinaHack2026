@@ -1,5 +1,8 @@
+from pathlib import Path
+
 from fastapi import APIRouter, HTTPException, UploadFile
 from fastapi.responses import FileResponse
+from starlette.background import BackgroundTask
 
 from app.forms import service
 from app.schemas import (
@@ -32,7 +35,13 @@ async def upload(file: UploadFile):
 
 @router.post("/fetch", response_model=FormRef)
 def fetch(url: str):
-    return service.fetch_form(url)
+    """Download a PDF form from a catalogue link (gencat.cat only)."""
+    try:
+        return service.fetch_form(url)
+    except ValueError as e:
+        raise HTTPException(400, str(e)) from None
+    except service.FetchError as e:
+        raise HTTPException(502, str(e)) from None
 
 
 @router.post("/inspect", response_model=list[FormField])
@@ -91,7 +100,24 @@ def fill_values(body: FillRequest):
     return ExtensionFillValues(values=values)
 
 
-@router.post("/fill")
+@router.post("/fill", response_class=FileResponse)
 def fill(body: FormFillRequest):
-    path = service.fill(body.consent_token, body.answers)
-    return FileResponse(path, filename=path.name)
+    """Filled AcroForm PDF for the approved fields plus the user's typed `answers`. Redeems the
+    consent token. The file is deleted once sent: nothing filled is kept on the server."""
+    try:
+        path = service.fill(body.consent_token, body.answers)
+    except PermissionError as e:
+        raise HTTPException(403, str(e)) from None
+    except FileNotFoundError:
+        raise HTTPException(404, "Form not found") from None
+    except ValueError as e:
+        raise HTTPException(400, str(e)) from None
+    except NotImplementedError as e:
+        raise HTTPException(501, str(e)) from None
+    return FileResponse(
+        path,
+        media_type="application/pdf",
+        filename="formulari-emplenat.pdf",
+        headers={"Cache-Control": "no-store"},
+        background=BackgroundTask(Path(path).unlink, missing_ok=True),
+    )

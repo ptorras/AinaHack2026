@@ -49,8 +49,8 @@ export const t = {
   cancel: "Cancel·la",
   loading: "Carregant…",
   sourceManual: "Manual",
-  sourceDoc: "Document",
-  sourceCase: "Tràmit",
+  sourceSnapshot: "Instantània",
+  sourceForm: "Formulari",
   keyGroups: {
     identity: "Identitat",
     contact: "Contacte",
