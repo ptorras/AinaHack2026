@@ -15,14 +15,13 @@ from sqlalchemy.orm import Session
 
 from app.db import AppSession
 from app.schemas import (
-    FillConsent,
     RevealedValue,
     TaxonomyKey,
     VaultEntryUpdate,
     VaultEntryWrite,
     VaultKeyMeta,
 )
-from app.vault import crypto, session
+from app.vault import consent, crypto, session
 from app.vault.models import AuditLog, VaultEntry
 
 
@@ -144,7 +143,35 @@ def reveal(entry_id: int) -> RevealedValue:
     return RevealedValue(id=entry_id, value=value)
 
 
-def resolve_values(consent: FillConsent, action: str, purpose: str) -> dict[str, str]:
-    """field_id → plaintext, only for approved items. Called by forms/ and the extension
-    endpoint after consent.redeem(). Audited once per entry."""
-    raise NotImplementedError
+def keys_with_values(keys: set[str]) -> set[str]:
+    """Which of these keys exist and hold a value. Metadata only."""
+    with AppSession() as db:
+        rows = db.scalars(select(VaultEntry).where(VaultEntry.key.in_(keys)))
+        return {row.key for row in rows if row.value_ciphertext}
+
+
+def _render(item: consent.GrantItem, values: dict[str, str]) -> str:
+    """The field's value from its keys' plaintexts. Plain items use their single key; #74
+    replaces this with `forms.template.render` for composite fields."""
+    return values[item.keys[0]]
+
+
+def resolve_values(grant: consent.ConsentGrant, action: str, purpose: str) -> dict[str, str]:
+    """field_id → plaintext for the approved items of a redeemed grant (`consent.redeem`).
+    Called by forms/ and the extension endpoint, never by agent tools. Each entry is decrypted
+    once and audited once. A field whose entry was deleted or emptied since consent is left
+    out: the caller treats it as unfilled."""
+    key = session.current_key()
+    needed = {k for item in grant.items for k in item.keys}
+    with AppSession() as db:
+        rows = db.scalars(select(VaultEntry).where(VaultEntry.key.in_(needed))).all()
+        values = {row.key: _decrypt(key, row) for row in rows if row.value_ciphertext}
+        for row in rows:
+            if row.key in values:
+                _audit(db, row.id, action, purpose)
+        db.commit()
+    return {
+        item.field_id: _render(item, values)
+        for item in grant.items
+        if all(k in values for k in item.keys)
+    }
