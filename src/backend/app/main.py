@@ -10,6 +10,7 @@ from app.api import cases, chat, extension, forms, procedures, vault
 from app.config import get_settings
 from app.db import init_db
 from app.vault import session as vault_session
+from app.vault.service import EntryExists, EntryNotFound
 from app.vault.session import VaultLocked
 
 
@@ -37,7 +38,17 @@ async def not_implemented(_: Request, exc: NotImplementedError):
 
 @app.exception_handler(VaultLocked)
 async def vault_locked(_: Request, exc: VaultLocked):
-    return JSONResponse(status_code=423, content={"detail": "Vault is locked"})
+    return JSONResponse(status_code=423, content={"detail": "El dipòsit està bloquejat"})
+
+
+@app.exception_handler(EntryNotFound)
+async def entry_not_found(_: Request, exc: EntryNotFound):
+    return JSONResponse(status_code=404, content={"detail": "No s'ha trobat la dada"})
+
+
+@app.exception_handler(EntryExists)
+async def entry_exists(_: Request, exc: EntryExists):
+    return JSONResponse(status_code=409, content={"detail": str(exc)})
 
 
 @app.get("/api/health")

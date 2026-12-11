@@ -3,7 +3,7 @@ easy to unit test.
 
 - derive_key: Argon2id (argon2-cffi low-level API) → 32-byte key.
 - encrypt/decrypt: AES-256-GCM (cryptography), output = 12-byte nonce || ciphertext+tag.
-  Use the entry's key+subject as associated data so ciphertexts cannot be swapped between rows.
+  Use the entry's key as associated data so ciphertexts cannot be swapped between rows.
 """
 
 import json
@@ -74,6 +74,6 @@ def decrypt(key: bytes, blob: bytes, associated_data: bytes = b"") -> bytes:
         raise DecryptionError("Cannot decrypt: wrong key or tampered data") from None
 
 
-def entry_ad(key: str, subject: str) -> bytes:
-    """Associated data binding a ciphertext to its vault row."""
-    return f"{key}\x00{subject}".encode()
+def entry_ad(key: str) -> bytes:
+    """Associated data binding a ciphertext to its vault entry."""
+    return f"entry:{key}".encode()

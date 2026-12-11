@@ -24,8 +24,8 @@ class VaultEntry(AppBase):
     __tablename__ = "vault_entries"
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
-    key: Mapped[str] = mapped_column(String, index=True)  # taxonomy key, e.g. identity.nif
-    subject: Mapped[str] = mapped_column(String, default="self", index=True)
+    # Taxonomy key, e.g. identity.nif. One entry per key: the vault holds a single person's data.
+    key: Mapped[str] = mapped_column(String, unique=True)
     value_type: Mapped[str] = mapped_column(String, default="string")
     value_ciphertext: Mapped[bytes] = mapped_column(LargeBinary)  # nonce || ciphertext
     description: Mapped[str] = mapped_column(Text, default="")

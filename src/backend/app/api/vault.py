@@ -25,7 +25,7 @@ def unlock(body: UnlockRequest):
     try:
         expires_at = session.unlock(body.password)
     except ValueError:
-        raise HTTPException(401, "Wrong password") from None
+        raise HTTPException(401, "Contrasenya incorrecta") from None
     return VaultStatus(initialised=True, unlocked=True, expires_at=expires_at)
 
 
@@ -40,8 +40,8 @@ def taxonomy():
 
 
 @router.get("/keys", response_model=list[VaultKeyMeta])
-def keys(subject: str | None = None):
-    return service.list_keys(subject)
+def keys():
+    return service.list_keys()
 
 
 @router.post("/entries", response_model=VaultKeyMeta, status_code=201)

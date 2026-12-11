@@ -33,9 +33,9 @@ def test_wrong_key_fails():
 
 def test_swapped_associated_data_fails():
     key = crypto.derive_key("secret", crypto.new_salt(), FAST)
-    blob = crypto.encrypt(key, b"value", crypto.entry_ad("identity.nif", "self"))
+    blob = crypto.encrypt(key, b"value", crypto.entry_ad("identity.nif"))
     with pytest.raises(crypto.DecryptionError):
-        crypto.decrypt(key, blob, crypto.entry_ad("identity.nif", "partner"))
+        crypto.decrypt(key, blob, crypto.entry_ad("identity.passport"))
 
 
 def test_tampered_or_truncated_ciphertext_fails():
