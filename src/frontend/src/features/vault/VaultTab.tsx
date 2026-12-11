@@ -76,7 +76,6 @@ function VaultBrowser({ status, onLocked }: { status: VaultStatus; onLocked: () 
         <EntryDialog
           entry={editing === "new" ? null : editing}
           taxonomy={taxonomy}
-          subjects={[...new Set(entries?.map((e) => e.subject))]}
           onClose={() => setEditing(null)}
           onSaved={() => { setEditing(null); reload(); }}
           onLocked={onLocked}

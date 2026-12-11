@@ -45,7 +45,8 @@ label.check input { width: auto; }
 .unlock label, .modal label { display: flex; flex-direction: column; gap: 4px; font-size: .9em; }
 .vault-table th.sortable { cursor: pointer; user-select: none; white-space: nowrap; }
 .vault-table td { vertical-align: top; }
-.vault-table td.desc { min-width: 160px; max-width: 320px; overflow-wrap: break-word; color: #444; }
+.vault-table td.desc { min-width: 200px; max-width: 360px; overflow-wrap: break-word; }
+.vault-table td.desc code.key { display: block; margin-top: 2px; font-size: 0.8em; color: #777; }
 .vault-table td button { margin-right: 4px; }
 .nowrap { white-space: nowrap; }
 .secret { display: inline-flex; gap: 6px; align-items: center; }

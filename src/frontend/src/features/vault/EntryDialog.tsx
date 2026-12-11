@@ -5,17 +5,15 @@ import { ApiError, api } from "../../api/client";
 import type { TaxonomyKey, ValueType, VaultEntryUpdate, VaultKeyMeta } from "../../api/types";
 import { t } from "../../i18n/ca";
 
-export function EntryDialog({ entry, taxonomy, subjects, onClose, onSaved, onLocked }: {
+export function EntryDialog({ entry, taxonomy, onClose, onSaved, onLocked }: {
   entry: VaultKeyMeta | null; // null: new entry
   taxonomy: TaxonomyKey[];
-  subjects: string[];
   onClose: () => void;
   onSaved: () => void;
   onLocked: () => void;
 }) {
   const isNew = entry === null;
   const [key, setKey] = useState(entry?.key ?? "");
-  const [subject, setSubject] = useState(entry?.subject ?? "self");
   const [value, setValue] = useState("");
   const [description, setDescription] = useState(entry?.description ?? "");
   const [expires, setExpires] = useState(entry?.expires_at ?? "");
@@ -41,7 +39,6 @@ export function EntryDialog({ entry, taxonomy, subjects, onClose, onSaved, onLoc
       if (isNew) {
         await api.vault.create({
           key,
-          subject: subject.trim() || "self",
           value_type: valueType,
           value,
           description: description.trim() || null, // backend defaults to the taxonomy text
@@ -74,25 +71,14 @@ export function EntryDialog({ entry, taxonomy, subjects, onClose, onSaved, onLoc
             <select value={key} required autoFocus onChange={(e) => setKey(e.target.value)}>
               <option value="" disabled>—</option>
               {groups.map(([prefix, keys]) => (
-                <optgroup key={prefix} label={prefix}>
-                  {keys.map((k) => <option key={k.key} value={k.key}>{k.key} — {k.description}</option>)}
+                <optgroup key={prefix} label={t.keyGroups[prefix] ?? prefix}>
+                  {keys.map((k) => <option key={k.key} value={k.key}>{k.description} ({k.key})</option>)}
                 </optgroup>
               ))}
             </select>
           ) : (
-            <input value={entry.key} disabled />
+            <input value={tax ? `${tax.description} (${entry.key})` : entry.key} disabled />
           )}
-        </label>
-
-        <label>
-          {t.fieldSubject}
-          <input value={subject} list="vault-subjects" disabled={!isNew} placeholder={t.subjectHint}
-            onChange={(e) => setSubject(e.target.value)} />
-          <datalist id="vault-subjects">
-            {[...new Set(["self", "partner", "child:1", "company:1", ...subjects])].map((s) => (
-              <option key={s} value={s} />
-            ))}
-          </datalist>
         </label>
 
         <label>

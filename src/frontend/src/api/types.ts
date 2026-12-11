@@ -94,7 +94,6 @@ export type ValueType = "string" | "date" | "number" | "boolean" | "file";
 export interface VaultKeyMeta {
   id: number;
   key: string;
-  subject: string;
   value_type: ValueType;
   description: string;
   created_at: string;
@@ -105,7 +104,6 @@ export interface VaultKeyMeta {
 
 export interface VaultEntryWrite {
   key: string;
-  subject?: string;
   value_type?: ValueType;
   value: string;
   description?: string | null;
@@ -136,7 +134,7 @@ export interface FormField {
 }
 
 export interface FormRef { kind: "pdf" | "web" | "docx" | "xlsx"; ref: string }
-export interface FillPlanItem { field_id: string; vault_key: string; subject: string; confidence: number }
+export interface FillPlanItem { field_id: string; vault_key: string; confidence: number }
 export interface FillPlan { form: FormRef; items: FillPlanItem[]; missing: string[] }
 export interface FillConsent { plan: FillPlan; approved_field_ids: string[] }
 export interface ConsentToken { token: string; expires_at: string }

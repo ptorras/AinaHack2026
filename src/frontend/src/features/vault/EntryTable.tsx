@@ -8,11 +8,9 @@ import { expiryState } from "./expiry";
 
 const REVEAL_MS = 10_000;
 
-type SortCol = "key" | "subject" | "description" | "expires_at" | "source";
+type SortCol = "description" | "expires_at" | "source";
 const COLUMNS: [SortCol, string][] = [
-  ["key", t.colKey],
-  ["subject", t.colSubject],
-  ["description", t.colDescription],
+  ["description", t.colData],
   ["expires_at", t.colExpires],
   ["source", t.colSource],
 ];
@@ -24,28 +22,24 @@ export function EntryTable({ entries, onEdit, onChanged, onLocked }: {
   onLocked: () => void;
 }) {
   const [query, setQuery] = useState("");
-  const [subject, setSubject] = useState("");
   const [onlyExpiring, setOnlyExpiring] = useState(false);
-  const [sort, setSort] = useState<{ col: SortCol; dir: 1 | -1 }>({ col: "key", dir: 1 });
-
-  const subjects = useMemo(() => [...new Set(entries.map((e) => e.subject))].sort(), [entries]);
+  const [sort, setSort] = useState<{ col: SortCol; dir: 1 | -1 }>({ col: "description", dir: 1 });
 
   const rows = useMemo(() => {
     const q = query.trim().toLowerCase();
     const filtered = entries.filter((e) =>
-      (!subject || e.subject === subject) &&
       (!onlyExpiring || expiryState(e.expires_at) !== null) &&
-      (!q || [e.key, e.subject, e.description, e.source ?? ""].some((f) => f.toLowerCase().includes(q))));
-    // Empty values (no expiry, no source) always sort last; ties fall back to key, then subject.
+      (!q || [e.key, e.description, sourceLabel(e.source)].some((f) => f.toLowerCase().includes(q))));
+    // Empty values (no expiry, no source) always sort last; ties fall back to the key.
     return filtered.sort((a, b) => {
       const va = a[sort.col] ?? "", vb = b[sort.col] ?? "";
       if (va !== vb) return !va ? 1 : !vb ? -1 : va.localeCompare(vb, "ca") * sort.dir;
-      return a.key.localeCompare(b.key) || a.subject.localeCompare(b.subject);
+      return a.key.localeCompare(b.key);
     });
-  }, [entries, query, subject, onlyExpiring, sort]);
+  }, [entries, query, onlyExpiring, sort]);
 
   async function remove(e: VaultKeyMeta) {
-    if (!confirm(`${t.confirmRemove}\n\n${e.key} (${e.subject})`)) return;
+    if (!confirm(`${t.confirmRemove}\n\n${e.description || e.key}`)) return;
     try {
       await api.vault.remove(e.id);
       onChanged();
@@ -60,10 +54,6 @@ export function EntryTable({ entries, onEdit, onChanged, onLocked }: {
       <div className="toolbar">
         <input className="grow" type="search" placeholder={t.filterPlaceholder} value={query}
           onChange={(e) => setQuery(e.target.value)} />
-        <select value={subject} onChange={(e) => setSubject(e.target.value)}>
-          <option value="">{t.allSubjects}</option>
-          {subjects.map((s) => <option key={s} value={s}>{s}</option>)}
-        </select>
         <label className="check">
           <input type="checkbox" checked={onlyExpiring} onChange={(e) => setOnlyExpiring(e.target.checked)} />
           {t.onlyExpiring}
@@ -85,11 +75,12 @@ export function EntryTable({ entries, onEdit, onChanged, onLocked }: {
         <tbody>
           {rows.map((e) => (
             <tr key={e.id}>
-              <td><code>{e.key}</code></td>
-              <td>{e.subject}</td>
-              <td className="desc">{e.description}</td>
+              <td className="desc">
+                {e.description || <span className="hint">—</span>}
+                <code className="key">{e.key}</code>
+              </td>
               <td className="expiry"><Expiry date={e.expires_at} /></td>
-              <td>{e.source ?? "—"}</td>
+              <td>{sourceLabel(e.source) || "—"}</td>
               <td><RevealCell id={e.id} onLocked={onLocked} /></td>
               <td className="nowrap">
                 <button onClick={() => onEdit(e)}>{t.edit}</button>
@@ -104,12 +95,27 @@ export function EntryTable({ entries, onEdit, onChanged, onLocked }: {
   );
 }
 
+// Provenance as stored by the backend ("manual", "doc:3", "case:12"), shown in Catalan.
+function sourceLabel(source?: string | null): string {
+  if (!source) return "";
+  if (source === "manual") return t.sourceManual;
+  const [kind, id] = source.split(":");
+  const label = kind === "doc" ? t.sourceDoc : kind === "case" ? t.sourceCase : null;
+  return label && id ? `${label} ${id}` : source;
+}
+
+// "2026-12-11" → "11/12/2026", parsed as a calendar date (no timezone shift).
+function formatDate(iso: string): string {
+  const [y, m, d] = iso.split("-").map(Number);
+  return new Date(y, m - 1, d).toLocaleDateString("ca", { day: "2-digit", month: "2-digit", year: "numeric" });
+}
+
 function Expiry({ date }: { date?: string | null }) {
   if (!date) return <>—</>;
   const state = expiryState(date);
   return (
     <>
-      <span className="nowrap">{date}</span>{" "}
+      <span className="nowrap">{formatDate(date)}</span>{" "}
       {state === "expired" && <span className="badge badge-expired">{t.expired}</span>}
       {state === "soon" && <span className="badge badge-soon">{t.expiringSoon}</span>}
     </>
