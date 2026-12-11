@@ -7,6 +7,7 @@ else; if many keys end up there, add a namespace here.
 """
 
 import re
+import unicodedata
 
 NAMESPACES: tuple[str, ...] = (
     "identitat",
@@ -42,3 +43,38 @@ def key_error(key: str) -> str | None:
     if m.group(1) not in NAMESPACES:
         return f"Espai de noms desconegut: {m.group(1)} (vàlids: {', '.join(NAMESPACES)})"
     return None
+
+
+# Articles, prepositions and conjunctions left out of generated ids ("número d'afiliació" →
+# numero_afiliacio), so ids stay short and predictable.
+_ID_STOP = frozenset("a al als amb d de del dels el els en i l la les o per pel pels un una".split())  # noqa: SIM905
+
+
+def fold(text: str) -> str:
+    """Lower case ASCII: accents dropped (`ç` → `c`), `l·l` → `ll`."""
+    text = (text or "").replace("l·l", "ll").replace("L·L", "LL").replace("·", "")
+    text = unicodedata.normalize("NFKD", text)
+    return "".join(c for c in text if not unicodedata.combining(c)).lower()
+
+
+def normalise(text: str) -> str:
+    """Folded, punctuation as spaces, spaces collapsed: for exact label and alias matches."""
+    return " ".join(re.sub(r"[^a-z0-9]+", " ", fold(text)).split())
+
+
+def slug(words: str) -> str:
+    """Catalan words → the `nom` part of an id (`Matrícula del vehicle` → `matricula_vehicle`).
+    An id that is already a slug is returned unchanged, minus any stop word."""
+    parts = [w for w in re.split(r"[^a-z0-9]+", fold(words)) if w and w not in _ID_STOP]
+    while parts and parts[0][0].isdigit():  # ids start with a letter
+        parts.pop(0)
+    return "_".join(parts)
+
+
+def make_key(namespace: str, name: str) -> str:
+    """`namespace.slug(name)`, cut at a word boundary to fit MAX_KEY_LENGTH. The caller still
+    validates the result with key_error (unknown namespace, empty name)."""
+    key = f"{namespace}.{slug(name)}"
+    while len(key) > MAX_KEY_LENGTH and "_" in key.split(".", 1)[1]:
+        key = key.rsplit("_", 1)[0]
+    return key[:MAX_KEY_LENGTH]
