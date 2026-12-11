@@ -321,7 +321,8 @@ class FormFillRequest(FillRequest):
 
 
 class ExtensionFillValues(BaseModel):
-    """Returned only to the paired extension, only for approved fields."""
+    """Returned only to the web UI (/forms/fill-values) or the paired extension, only for
+    approved fields."""
 
     values: dict[str, str]
 

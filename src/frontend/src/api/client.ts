@@ -66,6 +66,9 @@ export const api = {
     consent: (c: T.FillConsent) => request<T.ConsentToken>("POST", "/forms/consent", c),
     explain: (r: T.ExplainRequest) => request<T.FieldExplanations>("POST", "/forms/explain", r),
     ask: (q: T.FieldQuestion) => request<T.FieldAnswer>("POST", "/forms/ask", q),
+    // Redeems the token (403 on reuse or expiry). Values go straight to the form, never to chat.
+    fillValues: (consentToken: string) =>
+      request<T.FillValues>("POST", "/forms/fill-values", { consent_token: consentToken }),
     upload: async (file: Blob, filename: string): Promise<T.FormRef> => {
       const body = new FormData();
       body.append("file", file, filename);

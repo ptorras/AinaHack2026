@@ -163,6 +163,8 @@ export interface FieldQuestion {
 export interface FieldAnswer { answer: string; redacted: boolean; error?: string | null }
 /** Payload of the `request_missing_value` UI action: the fields to highlight in the fill panel (#79). */
 export interface MissingValueRequest { form: FormRef; fields: FormField[]; reason?: string | null }
+/** /forms/fill-values: values for the approved fields only. Single use per consent token. */
+export interface FillValues { values: Record<string, string> }
 
 // ---------- cases
 export type StepStatus = "pending" | "in_progress" | "done" | "skipped";
