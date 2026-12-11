@@ -121,7 +121,7 @@ class VaultKeyMeta(BaseModel):
     """Everything the agent may know about a vault entry. Never includes the value."""
 
     id: int
-    key: str = Field(..., examples=["identity.nif"])
+    key: str = Field(..., examples=["identitat.nif"])
     value_type: ValueType = ValueType.STRING
     description: str = ""
     created_at: datetime

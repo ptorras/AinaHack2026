@@ -16,7 +16,7 @@ def unlocked_client() -> TestClient:
 
 def test_crud_flow():
     with unlocked_client() as c:
-        r = c.post("/api/vault/entries", json={"key": "identity.nif", "value": SECRET, "expires_at": "2030-01-01"})
+        r = c.post("/api/vault/entries", json={"key": "identitat.nif", "value": SECRET, "expires_at": "2030-01-01"})
         assert r.status_code == 201
         entry = r.json()
         assert entry["description"] == "Número de DNI/NIF o NIE"  # taxonomy default
@@ -37,8 +37,8 @@ def test_crud_flow():
 
 def test_key_listing_never_contains_values_and_storage_is_encrypted():
     with unlocked_client() as c:
-        c.post("/api/vault/entries", json={"key": "identity.nif", "value": SECRET})
-        c.post("/api/vault/entries", json={"key": "contact.email", "value": "a@b.c"})
+        c.post("/api/vault/entries", json={"key": "identitat.nif", "value": SECRET})
+        c.post("/api/vault/entries", json={"key": "contacte.correu_electronic", "value": "a@b.c"})
         body = c.get("/api/vault/keys").text
         assert SECRET not in body and "a@b.c" not in body
         assert all("value" not in k and "subject" not in k for k in c.get("/api/vault/keys").json())
@@ -49,24 +49,24 @@ def test_key_listing_never_contains_values_and_storage_is_encrypted():
 
 def test_duplicate_key_conflicts():
     with unlocked_client() as c:
-        assert c.post("/api/vault/entries", json={"key": "contact.email", "value": "a"}).status_code == 201
-        assert c.post("/api/vault/entries", json={"key": "contact.email", "value": "b"}).status_code == 409
+        assert c.post("/api/vault/entries", json={"key": "contacte.correu_electronic", "value": "a"}).status_code == 201
+        assert c.post("/api/vault/entries", json={"key": "contacte.correu_electronic", "value": "b"}).status_code == 409
 
 
 def test_locked_vault_lists_metadata_but_refuses_values():
     with unlocked_client() as c:
-        entry = c.post("/api/vault/entries", json={"key": "contact.email", "value": "a@b.c"}).json()
+        entry = c.post("/api/vault/entries", json={"key": "contacte.correu_electronic", "value": "a@b.c"}).json()
         c.post("/api/vault/lock")
         assert len(c.get("/api/vault/keys").json()) == 1
         assert c.post(f"/api/vault/entries/{entry['id']}/reveal").status_code == 423
-        assert c.post("/api/vault/entries", json={"key": "contact.phone", "value": "1"}).status_code == 423
+        assert c.post("/api/vault/entries", json={"key": "contacte.telefon", "value": "1"}).status_code == 423
         assert c.patch(f"/api/vault/entries/{entry['id']}", json={"value": "x"}).status_code == 423
         assert c.delete(f"/api/vault/entries/{entry['id']}").status_code == 423
 
 
 def test_reveal_is_audited_without_the_value():
     with unlocked_client() as c:
-        entry = c.post("/api/vault/entries", json={"key": "identity.nif", "value": SECRET}).json()
+        entry = c.post("/api/vault/entries", json={"key": "identitat.nif", "value": SECRET}).json()
         c.post(f"/api/vault/entries/{entry['id']}/reveal")
     with AppSession() as db:
         rows = db.scalars(select(AuditLog)).all()

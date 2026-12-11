@@ -29,7 +29,7 @@ def test_snapshot_is_valid(name):
 
 
 def test_relative_expiry_is_resolved():
-    entry = snapshots.SnapshotEntry(key="identity.nif", value="x", expires_in_days=-1)
+    entry = snapshots.SnapshotEntry(key="identitat.nif", value="x", expires_in_days=-1)
     assert entry.resolve(date(2026, 1, 1)).expires_at == date(2025, 12, 31)
 
 
@@ -45,7 +45,7 @@ def test_apply_loads_entries_locked():
     assert session.status()[:2] == (True, False)
     keys = service.list_keys()
     assert len(keys) == len(snapshot.entries)
-    nif = next(k for k in keys if k.key == "identity.nif")
+    nif = next(k for k in keys if k.key == "identitat.nif")
     assert nif.description == "Número de DNI/NIF o NIE"
     session.unlock(snapshot.password)
     assert service.reveal(nif.id).value == "12345678Z"
