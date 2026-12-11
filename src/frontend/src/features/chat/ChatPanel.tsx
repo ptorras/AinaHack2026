@@ -48,12 +48,48 @@ export function ChatPanel() {
     }
   }
 
+  // "?" block (#80): when it opens on a field with no turns yet, ask the AI for a brief help
+  // automatically, so the user starts from an explanation and only asks what is still unclear.
+  const introsAsked = useRef(new Set<string>());
+  useEffect(() => {
+    const fill = state.fill;
+    if (!askField || !askedField || !fill) return;
+    if (introsAsked.current.has(askField) || state.messages.some((m) => m.field_id === askField)) return;
+    introsAsked.current.add(askField);
+    const id = `intro-${askField}-${Date.now()}`;
+    const help = fill.explanations[askField];
+    state.addMessage({
+      role: "assistant",
+      content: t.askThinking,
+      procedure_id: state.procedureId,
+      step_id: state.stepId,
+      field_id: askField,
+      id,
+      pending: true,
+    });
+    api.forms
+      .ask({
+        form: fill.form,
+        field: askedField,
+        question: "",
+        explanation: help ?? null,
+        procedure_title: state.pdf?.title ?? state.mapping?.title ?? null,
+        history: [],
+      })
+      .then((res) => (res.error || !res.answer ? Promise.reject(res.error) : res.answer))
+      // Without the AI, fall back to the static explanation (#78) so the block is still useful.
+      .then(
+        (answer) => state.updateMessage(id, { content: answer, pending: false }),
+        () => state.updateMessage(id, { content: help ? `${help}\n\n${t.askIntro}` : t.askIntro, pending: false }),
+      );
+  }, [askField]); // eslint-disable-line react-hooks/exhaustive-deps
+
   /** "?" block (#80): single-turn /forms/ask about one field, until the chat loop (#20) does it. */
   async function sendFieldQuestion(question: string) {
     const fill = state.fill!;
     const field = askedField!;
     const tag = { procedure_id: state.procedureId, step_id: state.stepId, field_id: field.field_id };
-    const history = messages.map(({ role, content }) => ({ role, content }));
+    const history = messages.filter((m) => !m.pending).map(({ role, content }) => ({ role, content }));
     state.addMessage({ role: "user", content: question, ...tag });
     setDraft("");
     setBusy(true);
@@ -98,7 +134,7 @@ export function ChatPanel() {
       )}
       <div className={`messages${askedField ? " ask-block" : ""}`} ref={list} onScroll={onScroll}>
         {messages.map((m, i) => (
-          <div key={i} className={`msg msg-${m.role}`}>
+          <div key={i} className={`msg msg-${m.role}${m.pending ? " pending" : ""}`}>
             {m.content}
             {(m as DemoMessage).demo && <DemoCards procedures={(m as DemoMessage).demo!} />}
             {m.goto && m.goto.length > 0 && (
@@ -111,7 +147,7 @@ export function ChatPanel() {
       </div>
       <small className="hint">{t.chatNoPersonalData}</small>
       <form onSubmit={(e) => { e.preventDefault(); send(); }}>
-        <input value={draft} disabled={busy} onChange={(e) => setDraft(e.target.value)} placeholder={askedField ? t.askPlaceholder : t.chatPlaceholder} />
+        <input value={draft} disabled={busy || messages.some((m) => m.pending)} onChange={(e) => setDraft(e.target.value)} placeholder={askedField ? t.askPlaceholder : t.chatPlaceholder} />
       </form>
     </div>
   );

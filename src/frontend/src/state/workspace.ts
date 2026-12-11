@@ -48,6 +48,8 @@ export interface FillSession {
 export interface ChatEntry extends ChatMessage {
   goto?: string[];
   field_id?: string; // a turn of the "?" question block about this field (#80)
+  id?: string; // set on messages that are updated in place (the automatic help while it loads)
+  pending?: boolean; // still waiting for the answer
 }
 
 /** Initial statuses from the mapping plan (mirrors FillContext.from_plan in schemas.py). */
@@ -117,6 +119,7 @@ interface WorkspaceState {
   setFilters: (f: Record<string, unknown>) => void;
   setCase: (id: number | null) => void;
   addMessage: (m: ChatEntry) => void;
+  updateMessage: (id: string, patch: Partial<ChatEntry>) => void;
   setPendingFill: (p: Record<string, unknown> | null) => void;
   openPdf: (source: PdfSource) => void;
   closePdf: () => void;
@@ -169,6 +172,8 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
   setFilters: (filters) => set({ filters }),
   setCase: (caseId) => set({ caseId }),
   addMessage: (m) => set((s) => ({ messages: [...s.messages, m] })),
+  updateMessage: (id, patch) =>
+    set((s) => ({ messages: s.messages.map((m) => (m.id === id ? { ...m, ...patch } : m)) })),
   setPendingFill: (pendingFill) => set({ pendingFill }),
   openPdf: (pdf) => set({ pdf, pdfForm: null, mapping: null, ...NO_FILL, tab: "workspace" }),
   closePdf: () => set({ pdf: null, pdfForm: null, ...NO_FILL }),
@@ -245,16 +250,8 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
   askAbout: (id) => {
     const s = get();
     if (!id || !s.fill) return set({ askField: null });
+    // The chat panel asks the AI for the first help when the block opens (#80).
     set({ askField: id, activeField: id });
-    if (s.messages.some((m) => m.field_id === id)) return;
-    const help = s.fill.explanations[id];
-    s.addMessage({
-      role: "assistant",
-      content: help ? `${help}\n\n${t.askIntro}` : t.askIntro,
-      procedure_id: s.procedureId,
-      step_id: s.stepId,
-      field_id: id,
-    });
   },
 
   context: () => {

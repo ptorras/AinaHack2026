@@ -118,6 +118,7 @@ export const t = {
   chatGoTo: "Ves als camps",
   askButton: "Pregunta sobre aquest camp",
   askAbout: (label: string) => `Pregunta sobre «${label}»`,
+  askThinking: "Un moment, preparo una ajuda sobre aquest camp…",
   askIntro: "Què vols saber d'aquest camp? Pregunta-ho amb les teves paraules (no hi escriguis el valor: va al panell).",
   askPlaceholder: "Pregunta sobre aquest camp…",
   askClose: "Torna al xat general",

@@ -133,13 +133,19 @@ etc., és que s'han amagat per privadesa: no les necessites per respondre.
 - Si no n'estàs segur, digues-ho i recomana consultar la informació oficial del tràmit o \
 l'organisme. No inventis requisits ni terminis."""
 
+# Sent instead of a user question when the "?" opens (#80): the first, automatic help.
+_INTRO = """Dona'm una ajuda breu sobre aquest camp (2 a 4 frases curtes): què demana en paraules \
+senzilles, on puc trobar aquesta dada (per exemple, quin document), i el format si se sap. \
+Acaba convidant-me a preguntar si tinc dubtes."""
+
 
 def ask(q: FieldQuestion) -> FieldAnswer:
-    """One answer about one field. The question and earlier turns are redacted first (D7)."""
+    """One answer about one field. The question and earlier turns are redacted first (D7).
+    An empty question asks for the automatic first help shown when the "?" opens (#80)."""
     from app.agents import llm
     from app.config import get_settings
 
-    question, redacted = redact(q.question)
+    question, redacted = redact(q.question) if q.question.strip() else (_INTRO, False)
     if not get_settings().llm_api_key:
         return FieldAnswer(answer="", redacted=redacted, error="llm_unavailable")
     f = q.field
