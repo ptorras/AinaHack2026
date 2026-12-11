@@ -51,8 +51,9 @@ vault_keys   key (PK), label, description, value_type,
 
 Every new key definition comes from one agent, `agents/key_naming.py`, whatever triggered it. Given a **Catalan description of what the data is** and the current catalogue (ids, labels, descriptions; no values), it returns one of:
 
-- `{"reuse": "<existing key>"}`: the data is already in the catalogue under another id. This is the first line of dedup.
-- `{"new": {namespace, name, label, description, value_type}}`: a new definition. `label` is short Catalan ("Matrícula del vehicle"). `description` is one precise Catalan sentence, rewritten from the input so it describes the key and contains no value.
+- `{"reuse": "<existing key>"}`: the data is clearly already in the catalogue.
+- `{"new": {namespace, name, label, description, value_type}}`: clearly a new piece of data. `label` is short Catalan ("Matrícula del vehicle"). `description` is one precise Catalan sentence, rewritten from the input so it describes the key and contains no value.
+- `{"ask": {candidates: [<existing keys>], new: {…}}}`: **ambiguous**. The data may be one of the candidates, or something different ("Telèfon mòbil" when the catalogue has `contacte.telefon`; "Adreça de notificació" when it has the home address). The agent does not guess: the user decides (section 5).
 
 The backend validates the output (naming regex, namespace in the list, id not taken, metadata lint from section 6) and retries once with the errors. If the LLM is unavailable, it falls back to a transliterated slug of the description under `altres`, which the user can rename later.
 
@@ -63,19 +64,31 @@ The backend validates the output (naming regex, namespace in the list, id not ta
 | Path | What the naming agent gets | Who confirms |
 | --- | --- | --- |
 | **Documents** (#31): the user uploads a DNI, a payslip, a padró certificate… | The extractor finds the fields in the document. For each one, the naming agent gets the field's label and surrounding text **with the value redacted** (`"Matrícula: [VALOR]"`) plus the document type, and generates key, label and description. Values found in the document are stored encrypted under the returned keys. | The user reviews the extracted list (labels and masked values) and accepts or rejects each item before anything is saved. |
-| **User, Vault tab**: "Nova dada" | The user writes a Catalan description ("El número de la meva targeta de transport metropolità") and the value in a separate field. Only the description goes to the agent. The UI shows the generated label and id, or "ja existeix com a …" when the agent chose `reuse`. | Saving is the confirmation. The user can edit the label and description before saving. |
+| **User, Vault tab**: "Nova dada" | The user writes a Catalan description ("El número de la meva targeta de transport metropolità") and the value in a separate field. Only the description goes to the agent. The UI shows the generated label and id, "ja existeix com a …" on `reuse`, or the ambiguity question on `ask`. | Saving is the confirmation. The user can edit the label and description before saving. |
 | **Forms** (#21): the mapping agent finds a field it cannot map | The field's label, context and options become the description, and go through the naming agent. | The fill dialog (#26) shows it as "dada nova". The definition is saved only when the user enters or confirms a value for it. |
 | **Snapshots** (dev) | Not used: definitions are written inline in the file. | None. |
 
 Agents propose and users confirm: a definition only becomes real through a user action. That keeps the catalogue from filling up with one-off keys from documents or forms the user never confirmed.
 
-### 5. Avoiding duplicates and synonyms
+### 5. Avoiding duplicates
 
-With a single language and fixed transliteration rules, the same concept tends to get the same id, so exact string comparison is a useful check. It is still fragile: Catalan has synonyms (`identitat.dni` / `identitat.nif` / `identitat.document_identitat`, `contacte.mobil` / `contacte.telefon`), and word order and level of detail vary (`vehicle.matricula` / `vehicle.matricula_cotxe`). Normalised strings and hashes catch only exact repeats, so the main check is semantic. Three layers:
+**Duplicates are detected by meaning, and ambiguous cases go to the user.** Comparing values is rejected (see below).
 
-1. **Semantic, at generation:** the naming agent sees the whole catalogue and must answer `reuse` when the meaning matches an existing key, however the id is worded. This is the main defence.
-2. **Deterministic, at save:** a cheap backstop for exact repeats. The backend compares the transliterated id and label, with stop words removed and words sorted, against existing ones. A match returns `409 {candidates}`, and the UI offers "fes servir la que ja tens". It does not try to catch synonyms.
-3. **Afterwards, merge:** `merge(a → b)` moves the entry (if `b` has none; otherwise the user picks which value to keep), sets `a.status = merged, merged_into = b`, and keeps `a` as an alias. Lookups and the exact-label matcher follow aliases, so old fill plans and history keep working.
+1. **Naming agent, at generation:** it sees the whole catalogue (ids, labels, descriptions) and answers `reuse`, `new` or `ask` (section 3). The prompt tells it to choose `ask` whenever it is unsure, rather than guess either way. A wrong `reuse` overwrites a different piece of data, and a wrong `new` creates a duplicate.
+2. **The user resolves `ask`.** The UI shows the candidates with their labels, and the user can reveal their own stored values, so they decide with the data in front of them: "Aquesta dada és la mateixa que «Telèfon de contacte»?"
+   - **Sí, és la mateixa:** reuse the existing key. If the stored value differs, the user chooses between replacing it (the old value goes to history, as with any update, e.g. after moving house) and keeping it.
+   - **No, és una dada diferent:** create the agent's proposed key. The user can edit its label first, so the difference is visible later ("Telèfon mòbil" vs "Telèfon fix").
+   The same question appears in all three paths: the Vault tab dialog, the document review list (per item) and the fill dialog (per field).
+3. **Id collision, at save:** if the proposed id already exists (two transliterations meeting), the backend treats it as `ask` with that key as the candidate. It never silently overwrites or adds a suffix.
+4. **Afterwards, merge:** `merge(a → b)` moves the entry (if `b` has none; otherwise the user picks which value to keep), sets `a.status = merged, merged_into = b`, and keeps `a` as an alias. Lookups and the exact-label matcher follow aliases, so old fill plans and history keep working.
+
+**Rejected: detecting duplicates by comparing values** (hashes of the contents).
+
+- *Fragile:* the same value is written in many ways (`12345678Z`, `12.345.678-Z`; `+34 600 000 000`, `600000000`; `C/ Major 1` vs `Carrer Major, 1`). Per-type normalisation helps for NIF or phone numbers but not for free text.
+- *Wrong in both directions:* different keys can legitimately hold the same value (the same phone as `contacte.telefon` and `contacte.telefon_notificacions`; the same date as the birth date and the DNI issue date), and the same key changes value over time (a new address).
+- *Leaks:* most vault values have low entropy (a NIF has about 10⁸ possibilities, a birth date a few tens of thousands), so a plain hash stored next to the entry can be reversed by brute force. That would break the guarantee that only encrypted data is stored. A keyed hash (HMAC with the vault key) avoids the leak, but not the two problems above.
+
+The user, who can see their own values, is the right judge of whether two pieces of data are the same.
 
 ### 6. Privacy of metadata
 
@@ -91,8 +104,8 @@ Key definitions are not encrypted and are sent to the LLM. With an open set this
 | Now | Proposed |
 | --- | --- |
 | `GET /vault/taxonomy` | `GET /vault/catalog`: all active definitions, each with `has_entry`, `origin` and, for merged keys, `aliases`. |
-| — | `POST /vault/catalog/suggest` `{description, value_type?}` → naming agent output (`reuse` or `new`). Nothing is saved. Used by the Vault tab; documents and forms call the agent internally. |
-| — | `POST /vault/catalog` `{namespace, name, label, description, value_type}` (a confirmed suggestion) → definition, or `409 {candidates}`. |
+| — | `POST /vault/catalog/suggest` `{description, value_type?}` → naming agent output (`reuse`, `new` or `ask`). Nothing is saved. Used by the Vault tab; documents and forms call the agent internally. |
+| — | `POST /vault/catalog` `{namespace, name, label, description, value_type}` (a confirmed suggestion) → definition, or `409 {candidates}` when the id collides (shown to the user as an `ask`). |
 | — | `PATCH /vault/catalog/{key}` (label, description; type only while there is no entry). |
 | — | `POST /vault/catalog/{key}/merge` `{into}`. |
 | `POST /vault/entries` (any key) | Requires a defined key, or an inline `define` block that creates the definition in the same transaction. |
@@ -108,7 +121,7 @@ Key definitions are not encrypted and are sent to the LLM. With an open set this
 
 - **Everything is Catalan.** Key ids are Catalan without special characters, and labels, descriptions and user input are Catalan too. Ids are always generated by the key-naming agent, from documents, from a user's Catalan description, or from form fields.
 - **Namespaces are a closed set plus `altres`** (section 2).
-- **Duplicates are found semantically** by the naming agent. String comparison is only a backstop (section 5).
+- **Duplicates are found by meaning, not by comparing values.** The naming agent returns `reuse`, `new` or `ask`, and on `ask` the user decides. Hashing values is rejected because it is fragile and leaks low-entropy data (section 5).
 
 ## Open questions
 
@@ -117,14 +130,14 @@ Key definitions are not encrypted and are sent to the LLM. With an open set this
 3. **Sensitive keys** (section 6): hide some namespaces from the agent by default?
 4. **Composite data.** Is an address one key or five? Today it is five (`adreca.via`, `adreca.codi_postal`, ...). A document such as a DNI yields several keys at once. Proposal: stay flat, one key per field.
 5. **Multiple values per key** (several phones, two vehicles). Out of scope while the vault is single-person, single-value (D8). Flag it for later.
-6. **Naming model.** prelude-9b handled form mapping well (spike #8). Is it good enough at `reuse` versus `new` with Catalan synonyms, or does this need alia-40b? The eval set in the follow-ups answers it.
+6. **Naming model.** prelude-9b handled form mapping well (spike #8). Is it good enough at choosing between `reuse`, `new` and `ask` with Catalan synonyms, and does it choose `ask` instead of guessing, or does this need alia-40b? The eval set in the follow-ups answers it.
 
 ## Follow-up issues (after review)
 
 - Rename seed keys to Catalan in `taxonomy.py`, snapshots, tests and the frontend. Can go first, since it doesn't depend on the rest.
 - Backend: `vault_keys` registry, seed loading, catalogue API, naming rules, deterministic dedup, metadata lint, merge.
-- Key-naming agent (`agents/key_naming.py`): prompt, output validation, retry, slug fallback, and an eval set of Catalan descriptions (including synonyms, which must produce `reuse`) and unit tests for the transliteration rules.
-- Frontend: Vault tab "Nova dada" (Catalan description + value, generated label/id shown before saving, "ja existeix" on `reuse`), grouping by namespace, merge action.
+- Key-naming agent (`agents/key_naming.py`): prompt, output validation, retry, slug fallback, and an eval set of Catalan descriptions (clear synonyms must produce `reuse`, near-misses such as mobile vs landline must produce `ask`) and unit tests for the transliteration rules.
+- Frontend: Vault tab "Nova dada" (Catalan description + value, generated label/id shown before saving, "ja existeix" on `reuse`, the shared ambiguity question on `ask`), grouping by namespace, merge action.
 - Mapping agent (#21): return key proposals; fill dialog (#26) confirms them.
 - Document ingestion (#31): call the naming agent on redacted field context; review screen.
 - Snapshots and tests: inline definitions.
