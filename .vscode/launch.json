@@ -12,6 +12,7 @@
       "cwd": "${workspaceFolder}/src/backend",
       "python": "${workspaceFolder}/src/backend/.venv/bin/python",
       "envFile": "${workspaceFolder}/src/backend/.env",
+      "env": { "DEV_MODE": "true" },
       "subProcess": true,
       "justMyCode": true,
       "console": "integratedTerminal"

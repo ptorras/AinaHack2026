@@ -1,37 +1,90 @@
-// KeePass/Zotero-like table of vault keys (issue: vault UI). Values are never shown unless the
-// user clicks "reveal" (api.vault.reveal, audited). Lock state comes from api.vault.status.
-import { useEffect, useState } from "react";
+// KeePass/Zotero-like management of vault entries (issue #24). Values are never shown unless the
+// user clicks "reveal" (api.vault.reveal, audited). Any 423 from the API sends the user back to
+// the unlock screen; a timer re-checks status when the idle auto-lock deadline passes.
+import { useCallback, useEffect, useState } from "react";
 import { api } from "../../api/client";
-import type { VaultKeyMeta, VaultStatus } from "../../api/types";
+import type { TaxonomyKey, VaultKeyMeta, VaultStatus } from "../../api/types";
 import { t } from "../../i18n/ca";
+import { EntryDialog } from "./EntryDialog";
+import { EntryTable } from "./EntryTable";
+import { SnapshotBar } from "./SnapshotBar";
+import { UnlockScreen } from "./UnlockScreen";
 
 export function VaultTab() {
   const [status, setStatus] = useState<VaultStatus | null>(null);
-  const [keys, setKeys] = useState<VaultKeyMeta[]>([]);
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<unknown>(null);
 
-  useEffect(() => {
-    api.vault.status().then(setStatus, (e) => setError(String(e)));
-    api.vault.keys().then(setKeys, (e) => setError(String(e)));
+  const refreshStatus = useCallback(() => {
+    api.vault.status().then((s) => { setStatus(s); setError(null); }, setError);
   }, []);
+  useEffect(refreshStatus, [refreshStatus]);
+
+  // Re-check when the auto-lock deadline passes (the server may have extended it meanwhile).
+  useEffect(() => {
+    if (!status?.unlocked || !status.expires_at) return;
+    const ms = Math.max(0, Date.parse(status.expires_at) - Date.now()) + 500;
+    const timer = setTimeout(refreshStatus, Math.min(ms, 2 ** 31 - 1));
+    return () => clearTimeout(timer);
+  }, [status, refreshStatus]);
 
   return (
     <div className="vault">
-      {status && !status.unlocked && <p>{t.vaultLocked} {/* TODO: unlock form */}</p>}
-      {error && <p className="error">{error}</p>}
-      <table>
-        <thead>
-          <tr><th>Clau</th><th>Titular</th><th>Descripció</th><th>Caduca</th><th>Origen</th></tr>
-        </thead>
-        <tbody>
-          {keys.map((k) => (
-            <tr key={k.id}>
-              <td>{k.key}</td><td>{k.subject}</td><td>{k.description}</td>
-              <td>{k.expires_at ?? "—"}</td><td>{k.source ?? "—"}</td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
+      <SnapshotBar onLoaded={setStatus} />
+      {error ? <ErrorMessage error={error} />
+        : !status ? <p className="hint">{t.loading}</p>
+        : !status.unlocked ? <UnlockScreen initialised={status.initialised} onUnlocked={setStatus} />
+        : <VaultBrowser status={status} onLocked={refreshStatus} />}
     </div>
   );
+}
+
+function VaultBrowser({ status, onLocked }: { status: VaultStatus; onLocked: () => void }) {
+  const [entries, setEntries] = useState<VaultKeyMeta[] | null>(null);
+  const [taxonomy, setTaxonomy] = useState<TaxonomyKey[]>([]);
+  const [editing, setEditing] = useState<VaultKeyMeta | "new" | null>(null);
+  const [error, setError] = useState<unknown>(null);
+
+  const reload = useCallback(() => {
+    api.vault.keys().then(setEntries, setError);
+  }, []);
+  useEffect(() => {
+    reload();
+    api.vault.taxonomy().then(setTaxonomy, setError);
+  }, [reload]);
+
+  async function lock() {
+    await api.vault.lock().catch(() => undefined);
+    onLocked();
+  }
+
+  return (
+    <>
+      <div className="toolbar">
+        <button className="primary" onClick={() => setEditing("new")}>+ {t.newEntry}</button>
+        <span className="grow" />
+        {status.expires_at && (
+          <span className="hint">
+            {t.autoLockAt} {new Date(status.expires_at).toLocaleTimeString("ca", { hour: "2-digit", minute: "2-digit" })}
+          </span>
+        )}
+        <button onClick={lock}>🔒 {t.lock}</button>
+      </div>
+      {error ? <ErrorMessage error={error} />
+        : !entries ? <p className="hint">{t.loading}</p>
+        : <EntryTable entries={entries} onEdit={setEditing} onChanged={reload} onLocked={onLocked} />}
+      {editing && (
+        <EntryDialog
+          entry={editing === "new" ? null : editing}
+          taxonomy={taxonomy}
+          onClose={() => setEditing(null)}
+          onSaved={() => { setEditing(null); reload(); }}
+          onLocked={onLocked}
+        />
+      )}
+    </>
+  );
+}
+
+function ErrorMessage({ error }: { error: unknown }) {
+  return <p className="error">{String(error)}</p>;
 }

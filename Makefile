@@ -3,7 +3,7 @@
 BACKEND := src/backend
 FRONTEND := src/frontend
 
-.PHONY: help setup dev dev-mock backend frontend mock-form ingest test lint build clean
+.PHONY: help setup dev dev-mock backend frontend mock-form ingest vault-snapshot test lint build clean
 
 help: ## Show this help
 	@grep -E '^[a-z-]+:.*## ' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*## "}; {printf "  \033[36m%-10s\033[0m %s\n", $$1, $$2}'
@@ -14,11 +14,11 @@ setup: ## Install backend and frontend dependencies, create .env files
 	cd $(BACKEND) && uv sync
 	cd $(FRONTEND) && npm ci
 
-dev: ## Run backend (:8000) and frontend (:5173) together
-	scripts/dev.sh
+dev: ## Run backend (:8000) and frontend (:5173) together; SNAPSHOT=demo resets the vault first
+	SNAPSHOT=$(SNAPSHOT) scripts/dev.sh
 
 dev-mock: ## Same as dev, plus the extension mock form on :8080
-	scripts/dev.sh --mock
+	SNAPSHOT=$(SNAPSHOT) scripts/dev.sh --mock
 
 backend: ## Run only the backend with auto-reload
 	cd $(BACKEND) && uv run uvicorn app.main:app --reload --port 8000
@@ -31,6 +31,9 @@ mock-form: ## Serve the extension mock form on :8080
 
 ingest: ## Load the GenCat catalogue into data/
 	cd $(BACKEND) && uv run python -m app.catalogue.ingest
+
+vault-snapshot: ## Reset the local vault to fixtures/vault/NAME.json (make vault-snapshot NAME=demo)
+	cd $(BACKEND) && uv run python -m app.vault.snapshots $(NAME)
 
 test: ## Backend tests
 	cd $(BACKEND) && uv run pytest

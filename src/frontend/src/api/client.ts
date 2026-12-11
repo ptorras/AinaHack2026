@@ -47,8 +47,9 @@ export const api = {
     unlock: (password: string) => request<T.VaultStatus>("POST", "/vault/unlock", { password }),
     lock: () => request<void>("POST", "/vault/lock"),
     taxonomy: () => request<T.TaxonomyKey[]>("GET", "/vault/taxonomy"),
-    keys: (subject?: string) => request<T.VaultKeyMeta[]>("GET", `/vault/keys${qs({ subject })}`),
+    keys: () => request<T.VaultKeyMeta[]>("GET", "/vault/keys"),
     create: (e: T.VaultEntryWrite) => request<T.VaultKeyMeta>("POST", "/vault/entries", e),
+    // Only the fields present in `p` change; an explicit null clears expires_at.
     update: (id: number, p: T.VaultEntryUpdate) => request<T.VaultKeyMeta>("PATCH", `/vault/entries/${id}`, p),
     remove: (id: number) => request<void>("DELETE", `/vault/entries/${id}`),
     reveal: (id: number) => request<T.RevealedValue>("POST", `/vault/entries/${id}/reveal`),
@@ -66,4 +67,9 @@ export const api = {
     // /forms/upload and /forms/fill deal with files: implement with FormData / blob() in the forms issue.
   },
   chat: (r: T.ChatRequest) => request<T.ChatResponse>("POST", "/chat", r),
+  // Backend dev mode only (DEV_MODE=true, on with `make dev`); 404 otherwise.
+  dev: {
+    vaultSnapshots: () => request<T.VaultSnapshotInfo[]>("GET", "/dev/vault/snapshots"),
+    loadVaultSnapshot: (name: string) => request<T.VaultStatus>("POST", `/dev/vault/snapshots/${name}`),
+  },
 };

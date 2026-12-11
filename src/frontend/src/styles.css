@@ -24,6 +24,41 @@ input { width: 100%; padding: 8px; border: 1px solid #ccc; border-radius: 6px; f
 .error { color: #b00020; }
 table { width: 100%; border-collapse: collapse; }
 th, td { text-align: left; padding: 6px; border-bottom: 1px solid #eee; }
+button { font: inherit; padding: 4px 10px; border: 1px solid #ccc; border-radius: 6px; background: #fff; cursor: pointer; }
+button:disabled { opacity: .5; cursor: default; }
+button.primary { background: #3b4bd8; border-color: #3b4bd8; color: #fff; }
+button.danger { color: #b00020; }
+select, textarea { padding: 6px 8px; border: 1px solid #ccc; border-radius: 6px; font: inherit; background: #fff; }
+textarea { width: 100%; resize: vertical; }
+code { font-size: .9em; }
+.card { border: 1px solid #ddd; border-radius: 10px; padding: 16px; background: #fff; }
+.vault { display: flex; flex-direction: column; gap: 10px; }
+.toolbar { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+.toolbar .grow, .grow { flex: 1; }
+.toolbar input.grow { width: auto; min-width: 200px; }
+label.check { display: flex; align-items: center; gap: 4px; white-space: nowrap; }
+label.check input { width: auto; }
+.snapshot-bar { display: flex; gap: 8px; align-items: center; padding: 6px 10px; border-radius: 8px; background: #fff6d6; border: 1px dashed #d9b200; font-size: .9em; }
+.snapshot-bar .hint { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.unlock { max-width: 380px; margin: 40px auto; display: flex; flex-direction: column; gap: 10px; }
+.unlock h2, .modal h2 { margin: 0; font-size: 1.1rem; }
+.unlock label, .modal label { display: flex; flex-direction: column; gap: 4px; font-size: .9em; }
+.vault-table th.sortable { cursor: pointer; user-select: none; white-space: nowrap; }
+.vault-table td { vertical-align: top; }
+.vault-table td.desc { min-width: 200px; max-width: 360px; overflow-wrap: break-word; }
+.vault-table td.desc code.key { display: block; margin-top: 2px; font-size: 0.8em; color: #777; }
+.vault-table td button { margin-right: 4px; }
+.nowrap { white-space: nowrap; }
+.secret { display: inline-flex; gap: 6px; align-items: center; }
+.secret .mask { color: #999; letter-spacing: 1px; }
+.secret .value { font-family: ui-monospace, monospace; background: #f3f3f8; padding: 1px 4px; border-radius: 4px; overflow-wrap: anywhere; max-width: 260px; }
+.badge { display: inline-block; padding: 1px 6px; border-radius: 10px; font-size: .75em; font-weight: 600; }
+.badge-expired { background: #fde2e4; color: #b00020; }
+.badge-soon { background: #fff1cc; color: #8a5a00; }
+.modal-backdrop { position: fixed; inset: 0; background: rgba(0,0,0,.3); display: flex; align-items: center; justify-content: center; z-index: 10; }
+.modal { width: min(520px, 92vw); max-height: 90vh; overflow: auto; display: flex; flex-direction: column; gap: 10px; }
+.modal .actions { display: flex; justify-content: flex-end; gap: 8px; }
+.vault-table td.expiry { min-width: 96px; }
 
 /* TEMPORARY demo answer (#50) */
 .chat-header { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
