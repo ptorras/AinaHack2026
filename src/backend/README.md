@@ -18,11 +18,11 @@ API from day one.
 | Package | Owns | Area label |
 | --- | --- | --- |
 | `app/catalogue` | GenCat ingest, search, flows | `area:workspace` |
-| `app/vault` | crypto, entries, consent, audit, taxonomy | `area:vault` |
+| `app/vault` | crypto, entries, key catalogue, consent, audit | `area:vault` |
 | `app/cases` | procedure instances and step status | `area:workspace` |
 | `app/forms` | inspect and fill PDF/DOCX/XLSX | `area:backend` |
 | `app/agents` | LLM client, tools, chat, mapping, flow extraction, redaction | `area:chat` |
 | `app/api` | HTTP routers only | `area:backend` |
 
 Rule: agent code may import only metadata functions from `app.vault.service`
-(`list_keys`, `taxonomy`). Anything that returns a value is for the UI, forms and extension.
+(`list_keys`, `taxonomy`, and the reads in `app.vault.catalog`). Anything that returns a value is for the UI, forms and extension.
