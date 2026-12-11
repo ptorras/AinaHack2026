@@ -12,3 +12,4 @@ dist/
 # Local runtime data (vault, catalogue cache, filled documents)
 data/
 !data/.gitkeep
+*.tsbuildinfo
