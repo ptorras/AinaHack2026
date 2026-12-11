@@ -51,7 +51,7 @@ def _meta(row: VaultEntry) -> VaultKeyMeta:
         subject=row.subject,
         value_type=row.value_type,
         description=row.description,
-        created_at=row.created_at,
+        created_at=row.created_at.replace(tzinfo=UTC),
         expires_at=row.expires_at,
         source=row.source,
         has_value=bool(row.value_ciphertext),
