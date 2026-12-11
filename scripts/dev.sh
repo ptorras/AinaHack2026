@@ -3,6 +3,8 @@
 # (:5173, proxies /api to the backend). Ctrl-C stops everything.
 #   scripts/dev.sh            backend + frontend
 #   scripts/dev.sh --mock     also serve the extension mock form on :8080
+#   SNAPSHOT=demo scripts/dev.sh   reset the vault to fixtures/vault/demo.json first
+# The backend runs with DEV_MODE=true (/api/dev/* helpers, e.g. switching vault snapshots).
 set -euo pipefail
 set -m  # each background service gets its own process group, so cleanup can stop its children
 
@@ -44,7 +46,11 @@ done
 [ -d "$ROOT/src/backend/.venv" ] && [ -d "$ROOT/src/frontend/node_modules" ] || {
   echo "Dependencies missing: run 'make setup' first." >&2; exit 1; }
 
-run backend 36 bash -c "cd '$ROOT/src/backend' && exec uv run uvicorn app.main:app --reload --port $BACKEND_PORT"
+if [[ -n "${SNAPSHOT:-}" ]]; then
+  (cd "$ROOT/src/backend" && uv run python -m app.vault.snapshots "$SNAPSHOT")
+fi
+
+run backend 36 bash -c "cd '$ROOT/src/backend' && DEV_MODE=true exec uv run uvicorn app.main:app --reload --port $BACKEND_PORT"
 run frontend 35 bash -c "cd '$ROOT/src/frontend' && VITE_API_URL=http://localhost:$BACKEND_PORT exec npm run dev -- --port $FRONTEND_PORT --strictPort"
 if [[ "${1:-}" == "--mock" ]]; then
   run mock 33 python3 -m http.server -d "$ROOT/src/extension/mock-form" "$MOCK_PORT"

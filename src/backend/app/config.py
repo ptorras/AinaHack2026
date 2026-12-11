@@ -20,6 +20,8 @@ class Settings(BaseSettings):
     gencat_dataset_url: str = "https://analisi.transparenciacatalunya.cat/resource/mpt8-vn6c.json"
 
     vault_idle_lock_minutes: int = 15
+    # Development helpers such as /api/dev/vault/snapshots. Never enable outside a dev machine.
+    dev_mode: bool = False
     cors_origins: str = "http://localhost:5173"  # comma-separated
 
     @property
