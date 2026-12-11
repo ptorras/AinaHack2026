@@ -1,0 +1,86 @@
+# Architecture and decisions
+
+Companion to [overview.md](overview.md). This file records the design decisions that fill the gaps in the overview and the interface contracts that let components be built in parallel. If you change a contract, update this file in the same PR and post a `📐 DECISION:` comment on the issue.
+
+## Decisions
+
+| # | Topic | Decision |
+| --- | --- | --- |
+| D1 | Flow data | The GenCat catalogue is ingested into SQLite. Steps come straight from the dataset (linear, ordered by `pas_id`). When a procedure is opened, an LLM extracts structured requirements (documents, step kinds) from the free-text fields; the result is cached as JSON. 2–3 hand-curated "hero" procedures override the cache for the demo. |
+| D2 | Fill channels (P0) | Fillable (AcroForm) PDFs filled server-side, and a Chrome MV3 extension demoed on a local mock form. DOCX/XLSX via python-docx/openpyxl is P1. No Office add-in. Flat (non-fillable) PDFs are out of scope. |
+| D3 | Frontend | React + Vite + TypeScript, React Flow for the procedure diagram, Zustand for shared state. |
+| D4 | Agent tools | Internal tools only: the backend agent uses OpenAI-style function calling against the BSC endpoint. No MCP server for now; the tool layer is a plain Python module so an MCP wrapper can be added later. |
+| D5 | Threat model | The LLM provider and the agent are untrusted with personal data. The local backend, the local UI and the user are trusted. Personal values never enter a prompt, a tool result, a log line or the chat history. |
+| D6 | Privacy-preserving fill | The agent sees only form field descriptors and vault key metadata. It returns a **mapping** `field_id → vault key`. Deterministic code resolves values, the user approves the full list in the UI, and code writes the values. |
+| D7 | Missing values | Values not in the vault are requested through a secure input dialog in the UI, never through the chat. The chat agent is instructed to redirect users who type personal data, and the backend redacts obvious identifiers (DNI/NIE, IBAN, phone, email) from chat input before it reaches the model. |
+| D8 | Vault schema | Entries have a canonical dotted key from a shared taxonomy (`identity.nif`, `address.postal_code`…), a value type, a subject (`self`, `child:1`, `company:1`…), provenance, and validity dates. Descriptions describe the key, never the value. |
+| D9 | Vault crypto | Master password → Argon2id → key that encrypts each value with AES-GCM. The vault is unlocked per session and locks automatically after inactivity. Every value release is written to an audit log (key, purpose, time; never the value). |
+| D10 | Chat ↔ Workspace sync | Every chat request carries the current `WorkspaceContext`. The agent changes the UI only through `ui_actions` returned alongside its reply. Messages are tagged with `procedure_id` and `step_id`, and the chat panel filters on them. |
+| D11 | Cases | A **case** is a user's instance of a procedure (selected modality, per-step status, filled documents). Cases are persisted so a procedure can be redone next year from the previous case. |
+| D12 | Search | Hybrid search: SQLite FTS5 (BM25) plus a local multilingual embedding model, merged with reciprocal rank fusion. Filters: category path, profile, online-available, organism. Catalan rows (`idioma = 'ca'`) only. |
+| D13 | Models | `langtech-innovation/Prelude-9B-fc-evo-2611` for tool calling. ALIA-40B is optional for long-text extraction (D1), selectable by config. |
+| D14 | Fairness ("unbiased, democratic") | Answers about procedures cite the official source URL. A plain-language mode uses the dataset's `modalitat_comunicacio_clara` text when present. No user profiling beyond what the user puts in the vault. |
+
+## Components
+
+```
+src/
+├── backend/            FastAPI app (Python, uv)
+│   └── app/
+│       ├── api/        HTTP routers only: validation and wiring, no logic
+│       ├── catalogue/  GenCat ingest, procedure repository, search, flow extraction
+│       ├── vault/      crypto, storage, key taxonomy, consent and audit
+│       ├── cases/      user procedure instances and step progress
+│       ├── forms/      field extraction and filling per format (pdf, docx, xlsx)
+│       ├── agents/     LLM client, tool registry, chat agent, mapping agent, redaction
+│       └── schemas.py  shared Pydantic contracts (mirrors frontend/src/api/types.ts)
+├── frontend/           React app
+│   └── src/
+│       ├── api/        typed client and contract types
+│       ├── state/      Zustand store: workspace context shared with the chat
+│       └── features/   workspace/, vault/, chat/
+└── extension/          Chrome MV3 extension + mock form for the demo
+```
+
+Each package is owned by one area label (`area:vault`, `area:workspace`…). Packages talk to each other only through their `service.py` functions and the types in `schemas.py`.
+
+## Contracts
+
+### HTTP API (prefix `/api`)
+
+| Method | Path | Purpose |
+| --- | --- | --- |
+| GET | `/procedures?q=&category=&profile=&online=&limit=` | Search and filter procedures → `ProcedureSummary[]` |
+| GET | `/procedures/categories` | Category tree → `CategoryNode[]` |
+| GET | `/procedures/{id}` | Full procedure with modalities and steps → `ProcedureDetail` |
+| GET | `/procedures/{id}/flow?modality=` | Structured flow (D1) → `ProcedureFlow` |
+| POST | `/vault/unlock` | `{password}` → session token (also `/vault/lock`, `/vault/status`) |
+| GET | `/vault/keys` | Key metadata only → `VaultKeyMeta[]` |
+| POST | `/vault/entries` | Create entry `VaultEntryWrite` |
+| PATCH / DELETE | `/vault/entries/{id}` | Update / delete |
+| POST | `/vault/entries/{id}/reveal` | Show the value **to the UI** (user action, audited) |
+| GET | `/vault/taxonomy` | Canonical key list with descriptions |
+| GET / POST | `/cases`, `/cases/{id}` | List, create and update cases and step status |
+| POST | `/forms/inspect` | Upload or reference a form → `FormField[]` (no values) |
+| POST | `/forms/map` | `FormField[]` → `FillPlan` (agent mapping, D6) |
+| POST | `/forms/fill` | `FillPlan` + `consent_token` → filled file |
+| POST | `/chat` | `ChatRequest` → `ChatResponse` (SSE streaming later) |
+| POST | `/extension/pair`, `/extension/fill-values` | Extension pairing, and resolving a consented `FillPlan` to values for the content script |
+
+### Core types (see `src/backend/app/schemas.py`, mirrored in `src/frontend/src/api/types.ts`)
+
+- `VaultKeyMeta {id, key, subject, value_type, description, created_at, expires_at, source, has_value}`: never contains the value.
+- `FormField {field_id, label, field_type, context, options?}`: what the agent sees of a form.
+- `FillPlan {form_ref, items: [{field_id, vault_key, subject, confidence}], missing: [field_id]}`: agent output, value-free.
+- `FillConsent {plan, approved_field_ids}` → backend issues a single-use `consent_token`.
+- `WorkspaceContext {tab, procedure_id?, modality_id?, step_id?, case_id?}`
+- `ChatRequest {message, context, history_ids?}` / `ChatResponse {message, ui_actions: UIAction[]}`
+- `UIAction {type: "select_procedure" | "select_step" | "set_filters" | "set_step_status" | "open_fill" | "request_missing_value", payload}`
+
+### Agent tools (function calling, D4)
+
+`search_procedures(query, filters)`, `get_procedure(id)`, `get_flow(id, modality)`, `list_vault_keys(subject?)`, `propose_fill_plan(form_ref)`, `request_missing_values(field_ids)`, plus one `ui_*` tool per `UIAction`. No tool returns a vault value.
+
+### Extension ↔ backend
+
+The extension pairs with the backend through a one-time code shown in the UI and stores the resulting token. The content script collects `FormField[]` from the page (`label`, `name`, `id`, `aria-*`, placeholder) and sends them to `/forms/map`. After the user approves the plan in the extension popup, the extension calls `/extension/fill-values`, which returns values only for the approved fields, and writes them into the DOM. Values exist only in the extension and the page, never in the agent.
