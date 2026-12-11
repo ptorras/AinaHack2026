@@ -19,6 +19,9 @@ class Procedure(CatalogueBase):
     profiles: Mapped[list] = mapped_column(JSON, default=list)
     online: Mapped[bool] = mapped_column(Boolean, default=False)
     organism: Mapped[str] = mapped_column(Text, default="")
+    tipus: Mapped[str] = mapped_column(Text, default="")  # procedure type, e.g. "Registres"
+    # Id of the latest edition of the procedure's yearly series (its own id when it has none).
+    latest_edition: Mapped[str] = mapped_column(String, default="")
     detail: Mapped[dict] = mapped_column(JSON)  # serialised schemas.ProcedureDetail
 
 

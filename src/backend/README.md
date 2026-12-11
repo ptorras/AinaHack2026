@@ -6,7 +6,7 @@ contracts: [design/architecture.md](../../design/architecture.md).
 ```bash
 cp .env.example .env          # add LLM_API_KEY
 uv sync                       # add --extra search / --extra office when needed
-uv run python -m app.catalogue.ingest   # load the GenCat catalogue (once implemented)
+uv run python -m app.catalogue.ingest   # load the bundled GenCat catalogue (app/catalogue/data)
 uv run uvicorn app.main:app --reload    # http://localhost:8000/docs
 uv run pytest
 ```
