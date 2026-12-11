@@ -2,6 +2,8 @@ from fastapi import APIRouter, HTTPException, Query
 
 from app.schemas import (
     KeyCandidate,
+    KeySuggestion,
+    KeySuggestRequest,
     RevealedValue,
     TaxonomyKey,
     UnlockRequest,
@@ -66,6 +68,16 @@ def catalog_search(q: str, k: int = Query(5, ge=1, le=50), value_type: list[Valu
     from app.vault.key_search import search_keys
 
     return search_keys(q, k, set(value_type) if value_type else None)
+
+
+@router.post("/catalog/suggest", response_model=KeySuggestion)
+def catalog_suggest(body: KeySuggestRequest):
+    """Key-naming agent (#86): a Catalan description of a piece of data → reuse, new or ask, with
+    a proposed definition. Nothing is saved, and no value is ever sent; works while locked.
+    422 when the description seems to contain a value."""
+    from app.agents.key_naming import suggest
+
+    return suggest(body)
 
 
 @router.get("/catalog/{key}", response_model=VaultKeyDef)

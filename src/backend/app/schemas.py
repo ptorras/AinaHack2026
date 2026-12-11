@@ -207,6 +207,25 @@ class KeyCandidate(BaseModel):
     signals: dict[str, float] = Field(default_factory=dict)
 
 
+class KeySuggestRequest(BaseModel):
+    description: str = Field(..., min_length=1, max_length=500,
+                             examples=["El número de la meva targeta de transport metropolità"])
+    value_type: ValueType | None = Field(None, description="Restricts candidates and the proposal")
+
+
+class KeySuggestion(BaseModel):
+    """The key-naming agent's answer (#86). `key` on reuse; `candidates` on ask (and the chosen one on reuse);
+    `new` on new and ask."""
+
+    decision: Literal["reuse", "new", "ask"]
+    key: str | None = None
+    candidates: list[KeyCandidate] = Field(default_factory=list)
+    new: VaultKeyCreate | None = None
+    probabilities: dict[str, float] = Field(default_factory=dict, description="key or 'none' → p")
+    decided_by: Literal["exact", "decision_model", "chat_model", "fallback", "empty"]
+    generated_by: Literal["chat_model", "slug"] | None = None
+
+
 class VaultEntryWrite(BaseModel):
     key: str = Field(..., examples=["identitat.nif"])
     value_type: ValueType | None = Field(None, description="Defaults to the key's; must match it")
