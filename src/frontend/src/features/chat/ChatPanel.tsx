@@ -1,6 +1,6 @@
 // "Parla amb l'Agent" (issue: chat panel). Sends the workspace context with every message and
 // applies returned UI actions to the shared store (D10).
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { api } from "../../api/client";
 import { t } from "../../i18n/ca";
 import { useWorkspace, visibleMessages } from "../../state/workspace";
@@ -12,6 +12,18 @@ export function ChatPanel() {
   const [draft, setDraft] = useState("");
   const [busy, setBusy] = useState(false);
   const messages = visibleMessages(state);
+  const list = useRef<HTMLDivElement>(null);
+  const atBottom = useRef(true); // was the user at the bottom before the latest render?
+
+  // Follow new messages, unless the user scrolled up to read older ones.
+  useEffect(() => {
+    if (atBottom.current) list.current?.scrollTo({ top: list.current.scrollHeight });
+  }, [messages.length]);
+
+  function onScroll() {
+    const el = list.current!;
+    atBottom.current = el.scrollHeight - el.scrollTop - el.clientHeight < 40;
+  }
 
   async function send() {
     const content = draft.trim();
@@ -47,7 +59,7 @@ export function ChatPanel() {
           🧪 Demo
         </button>
       </div>
-      <div className="messages">
+      <div className="messages" ref={list} onScroll={onScroll}>
         {messages.map((m, i) => (
           <div key={i} className={`msg msg-${m.role}`}>
             {m.content}

@@ -64,7 +64,14 @@ export const api = {
     inspect: (form: T.FormRef) => request<T.FormField[]>("POST", "/forms/inspect", form),
     map: (form: T.FormRef, fields: T.FormField[]) => request<T.FillPlan>("POST", "/forms/map", { form, fields }),
     consent: (c: T.FillConsent) => request<T.ConsentToken>("POST", "/forms/consent", c),
-    // /forms/upload and /forms/fill deal with files: implement with FormData / blob() in the forms issue.
+    upload: async (file: Blob, filename: string): Promise<T.FormRef> => {
+      const body = new FormData();
+      body.append("file", file, filename);
+      const res = await fetch("/api/forms/upload", { method: "POST", body });
+      if (!res.ok) throw new ApiError(res.status, await res.json().then((j) => j.detail, () => res.statusText));
+      return res.json();
+    },
+    // /forms/fill returns a file: implement with blob() in the forms issue (#17).
   },
   chat: (r: T.ChatRequest) => request<T.ChatResponse>("POST", "/chat", r),
   // Backend dev mode only (DEV_MODE=true, on with `make dev`); 404 otherwise.
