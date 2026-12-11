@@ -123,6 +123,9 @@ export interface RevealedValue { id: number; value: string }
 export interface TaxonomyKey { key: string; description: string; value_type: ValueType }
 export interface VaultStatus { initialised: boolean; unlocked: boolean; expires_at?: string | null }
 
+// ---------- dev (src/backend/app/api/dev.py)
+export interface VaultSnapshotInfo { name: string; description: string; password: string | null; entries: number }
+
 // ---------- forms
 export interface FormField {
   field_id: string;

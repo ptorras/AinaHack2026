@@ -2,16 +2,13 @@
 // user clicks "reveal" (api.vault.reveal, audited). Any 423 from the API sends the user back to
 // the unlock screen; a timer re-checks status when the idle auto-lock deadline passes.
 import { useCallback, useEffect, useState } from "react";
-import { ApiError, api } from "../../api/client";
-import { mockSnapshot } from "../../api/mock/vault";
+import { api } from "../../api/client";
 import type { TaxonomyKey, VaultKeyMeta, VaultStatus } from "../../api/types";
 import { t } from "../../i18n/ca";
 import { EntryDialog } from "./EntryDialog";
 import { EntryTable } from "./EntryTable";
 import { SnapshotBar } from "./SnapshotBar";
 import { UnlockScreen } from "./UnlockScreen";
-
-const snapshot = mockSnapshot();
 
 export function VaultTab() {
   const [status, setStatus] = useState<VaultStatus | null>(null);
@@ -32,7 +29,7 @@ export function VaultTab() {
 
   return (
     <div className="vault">
-      {snapshot && <SnapshotBar name={snapshot} />}
+      <SnapshotBar onLoaded={setStatus} />
       {error ? <ErrorMessage error={error} />
         : !status ? <p className="hint">{t.loading}</p>
         : !status.unlocked ? <UnlockScreen initialised={status.initialised} onUnlocked={setStatus} />
@@ -90,6 +87,5 @@ function VaultBrowser({ status, onLocked }: { status: VaultStatus; onLocked: () 
 }
 
 function ErrorMessage({ error }: { error: unknown }) {
-  if (error instanceof ApiError && error.notImplemented) return <p className="hint">{t.notImplementedVault}</p>;
   return <p className="error">{String(error)}</p>;
 }

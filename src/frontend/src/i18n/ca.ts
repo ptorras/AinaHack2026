@@ -53,9 +53,9 @@ export const t = {
   save: "Desa",
   cancel: "Cancel·la",
   loading: "Carregant…",
-  notImplementedVault: "El dipòsit encara no està implementat al servidor. Per provar la interfície, obre ?vault=demo o ?vault=debug.",
-  mockBanner: "Dipòsit simulat (només desenvolupament)",
-  mockReset: "Restaura",
-  mockOff: "API real",
+  devSnapshots: "Desenvolupament: instantània del dipòsit",
+  devSnapshotLoad: "Carrega",
+  devSnapshotConfirm: "Això esborra tot el dipòsit local i el substitueix per la instantània",
+  devSnapshotPassword: "contrasenya",
   notImplemented: "Encara no implementat",
 } as const;
