@@ -162,3 +162,12 @@ def test_rerank_reorders_the_head(fake_vectors, monkeypatch):
     assert results[0].id == "3587" and results[0].score == 1.0
     monkeypatch.setattr(search, "rerank", lambda *a, **k: None)  # reranker down: fused order
     assert search.search("llicència de pesca", SearchFilters(), 10, rerank_model="fake")[0].score < 1
+
+
+def test_eval_sets_name_current_procedures():
+    from app.catalogue.eval_search import NATURAL, SEED, _latest_editions
+
+    latest = _latest_editions()
+    for _, expected in SEED + NATURAL:
+        assert all(e in latest for e in expected)
+    assert all(latest[e] == e for _, expected in NATURAL for e in expected)
