@@ -3,6 +3,10 @@
 // so the chat can drive the UI and the UI always tells the chat where the user is.
 import { create } from "zustand";
 import type { ChatMessage, StepStatus, UIAction, WorkspaceContext } from "../api/types";
+import type { PdfForm } from "../../../shared/pdf-fill/pdf-fill";
+
+/** A PDF shown in the Workspace viewer: a URL the browser can fetch, or a local file. */
+export type PdfSource = { title: string } & ({ url: string } | { file: File });
 
 type Tab = WorkspaceContext["tab"];
 
@@ -15,6 +19,8 @@ interface WorkspaceState {
   filters: Record<string, unknown>;
   messages: ChatMessage[];
   pendingFill: Record<string, unknown> | null; // payload of open_fill / request_missing_value
+  pdf: PdfSource | null; // PDF open in the Workspace viewer (#47)
+  pdfForm: PdfForm | null; // its live form: collectFields / applyValues / undo, for the fill dialog (#26)
 
   setTab: (tab: Tab) => void;
   selectProcedure: (id: string | null, modalityId?: string | null) => void;
@@ -23,6 +29,9 @@ interface WorkspaceState {
   setCase: (id: number | null) => void;
   addMessage: (m: ChatMessage) => void;
   setPendingFill: (p: Record<string, unknown> | null) => void;
+  openPdf: (source: PdfSource) => void;
+  closePdf: () => void;
+  setPdfForm: (form: PdfForm | null) => void;
   context: () => WorkspaceContext;
   applyActions: (actions: UIAction[]) => void;
 }
@@ -36,6 +45,8 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
   filters: {},
   messages: [],
   pendingFill: null,
+  pdf: null,
+  pdfForm: null,
 
   setTab: (tab) => set({ tab }),
   selectProcedure: (procedureId, modalityId = null) =>
@@ -45,6 +56,9 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
   setCase: (caseId) => set({ caseId }),
   addMessage: (m) => set((s) => ({ messages: [...s.messages, m] })),
   setPendingFill: (pendingFill) => set({ pendingFill }),
+  openPdf: (pdf) => set({ pdf, pdfForm: null, tab: "workspace" }),
+  closePdf: () => set({ pdf: null, pdfForm: null }),
+  setPdfForm: (pdfForm) => set({ pdfForm }),
 
   context: () => {
     const s = get();
