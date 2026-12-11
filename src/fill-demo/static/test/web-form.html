@@ -1,0 +1,67 @@
+<!DOCTYPE html>
+<html lang="ca">
+<head>
+  <meta charset="utf-8">
+  <title>Formulari de prova: sol·licitud en línia</title>
+  <style>
+    body { font-family: Georgia, serif; background: #eef0f3; margin: 0; color: #222; }
+    .bar { background: #3a3a3a; color: #fff; padding: .8rem 2rem; font-family: system-ui, sans-serif; }
+    .card { background: #fff; max-width: 720px; margin: 2rem auto; padding: 1.5rem 2rem 2rem; border-radius: 4px; box-shadow: 0 1px 3px #0002; }
+    h1 { font-size: 1.4rem; margin-top: 0; }
+    fieldset { border: 1px solid #ccc; margin: 1.2rem 0; padding: .8rem 1rem 1rem; }
+    legend { font-weight: bold; padding: 0 .4rem; }
+    .row { display: grid; grid-template-columns: 200px 1fr; gap: .6rem; align-items: center; margin: .5rem 0; }
+    input[type=text], input[type=email], input[type=tel], input[type=date], select, textarea { font: inherit; padding: .35rem; width: 100%; box-sizing: border-box; }
+    .inline label { margin-right: 1rem; }
+    .note { font-size: .85rem; color: #666; }
+    button { font: inherit; padding: .5rem 1.2rem; }
+  </style>
+</head>
+<body>
+  <div class="bar">Formulari de prova · prototip d'emplenament (no és un tràmit oficial)</div>
+  <div class="card">
+    <h1>Sol·licitud de prova</h1>
+    <p class="note">Aquesta pàgina simula un formulari en línia d'un tràmit. L'extensió del navegador l'ha d'emplenar sense enviar-lo.</p>
+    <form id="sollicitud" onsubmit="event.preventDefault(); alert('Formulari enviat (prova)');">
+      <fieldset>
+        <legend>Dades de la persona sol·licitant</legend>
+        <div class="row"><label for="nom">Nom</label><input type="text" id="nom" name="nom" required></div>
+        <div class="row"><label for="cognoms">Cognoms</label><input type="text" id="cognoms" name="cognoms" required></div>
+        <div class="row"><label for="nif">NIF / NIE</label><input type="text" id="nif" name="nif" required></div>
+        <div class="row"><label for="naixement">Data de naixement</label><input type="date" id="naixement" name="naixement"></div>
+        <div class="row"><span>Sexe</span>
+          <div class="inline">
+            <label><input type="radio" name="sexe" value="dona"> Dona</label>
+            <label><input type="radio" name="sexe" value="home"> Home</label>
+            <label><input type="radio" name="sexe" value="altre"> Altre</label>
+          </div>
+        </div>
+      </fieldset>
+      <fieldset>
+        <legend>Dades de contacte</legend>
+        <div class="row"><label for="correu">Adreça electrònica</label><input type="email" id="correu" name="correu"></div>
+        <div class="row"><label for="telefon">Telèfon</label><input type="tel" id="telefon" name="telefon"></div>
+        <div class="row"><label for="adreca">Adreça</label><input type="text" id="adreca" name="adreca"></div>
+        <div class="row"><label for="cp">Codi postal</label><input type="text" id="cp" name="cp"></div>
+        <div class="row"><label for="municipi">Municipi</label><input type="text" id="municipi" name="municipi"></div>
+        <div class="row"><label for="provincia">Província</label>
+          <select id="provincia" name="provincia">
+            <option value="">— Trieu —</option>
+            <option value="08">Barcelona</option>
+            <option value="17">Girona</option>
+            <option value="25">Lleida</option>
+            <option value="43">Tarragona</option>
+          </select>
+        </div>
+      </fieldset>
+      <fieldset>
+        <legend>Sol·licitud</legend>
+        <div class="row"><label for="motiu">Motiu de la sol·licitud</label><textarea id="motiu" name="motiu" rows="4"></textarea></div>
+        <div class="row"><span></span><label><input type="checkbox" name="notificacions" id="notificacions"> Vull rebre notificacions electròniques</label></div>
+        <div class="row"><span></span><label><input type="checkbox" name="declaracio" id="declaracio" required> Declaro que les dades són certes</label></div>
+      </fieldset>
+      <button type="submit">Enviar sol·licitud</button>
+    </form>
+  </div>
+</body>
+</html>
