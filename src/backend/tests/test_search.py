@@ -8,21 +8,11 @@ from fastapi.testclient import TestClient
 
 from app.agents.tools import call
 from app.catalogue import search
+from app.catalogue.eval_search import evaluate
 from app.catalogue.ingest import BUNDLE_DIR, load_bundle
 from app.catalogue.search import PROCEDURE_TYPES, SearchFilters
 from app.main import app
 
-# Queries in the user's words and the procedures that answer them (checked on the official pages).
-SEED = [
-    ("Ha mort el meu pare, què he de fer?", ["9027", "9029", "9213", "11368", "11334"]),
-    ("Subvenció per organitzar un festival", ["23547", "20198", "24354", "20147"]),
-    ("Beques per a músics o dansaires", ["23878"]),
-    ("Beques literàries o de traducció", ["24149", "23774", "23324"]),
-    ("Finançament per fer el doctorat", ["6039", "11121", "6289", "23990", "24486"]),
-    ("Preinscripció escolar", ["20483", "20471", "22801"]),
-    ("Preinscripció universitària o FP", ["9444", "9420", "9418"]),
-    ("Escoles oficials d'idiomes", ["8054"]),
-]
 LATEST = json.loads((BUNDLE_DIR / "series_ca.json").read_text(encoding="utf-8"))["latest_edition"]
 
 
@@ -86,13 +76,11 @@ def test_yearly_editions_appear_once_as_the_latest():
     assert not set(LATEST) & set(all_ids)
 
 
-def test_seed_queries_recall():
-    key = lambda i: LATEST.get(i, i)
-    r10 = 0.0
-    for query, expected in SEED:
-        top = [key(i) for i in ids(search.search(query, SearchFilters(), 10))]
-        r10 += sum(key(e) in top for e in expected) / len(expected)
-    assert r10 / len(SEED) >= 0.75
+def test_seed_queries_quality():
+    res = evaluate()
+    assert res["R@10"] >= 0.75 and res["R@5"] >= 0.65 and res["MRR"] >= 0.7
+    assert evaluate((3.0, 1.0, 0.0))["R@10"] >= 0.75  # weights override, then restored
+    assert search.WEIGHTS == (0.0, 2.0, 1.0, 0.5)
 
 
 def test_agent_tool_uses_tipus_profile_and_limit():
