@@ -8,7 +8,7 @@ export interface DemoForm {
   kind: "web" | "pdf" | "docx";
   title: string;
   note: string;
-  open: { label: string; href: string }[];
+  open: { label: string; href: string; viewer?: boolean }[]; // viewer: open in the Workspace PDF viewer
   source?: string;
 }
 
@@ -48,10 +48,10 @@ export const demoProcedures: DemoProcedure[] = [
     form: {
       kind: "pdf",
       title: "Sol·licitud en PDF (XFA)",
-      note: "Formulari XFA de la Generalitat: el servidor no el pot emplenar, cal el visor pdf.js (#45, #47). Chrome i Firefox no el mostren bé sense aquest visor.",
+      note: "Formulari XFA de la Generalitat: el servidor no el pot emplenar, s'obre al visor pdf.js de l'Espai de Treball.",
       open: [
-        { label: "Descarrega el PDF", href: "/demo/capitalcoop-sollicitud.pdf" },
-        { label: "PDF de prova (AcroForm)", href: "/demo/test-acroform.pdf" },
+        { label: "Sol·licitud Capitalcoop", href: "/demo/capitalcoop-sollicitud.pdf", viewer: true },
+        { label: "PDF de prova (AcroForm)", href: "/demo/test-acroform.pdf", viewer: true },
       ],
     },
   },
