@@ -24,9 +24,9 @@ from dataclasses import dataclass
 from pydantic import BaseModel
 from sqlalchemy import text
 
-from app.catalogue.bm25 import BM25Index, BM25Params
-from app.catalogue.text import stems
 from app.schemas import ProcedureSummary
+from app.search.bm25 import BM25Index, BM25Params
+from app.search.text import stems
 
 PARAMS = BM25Params(k1=1.2, b=0.75, weights=(2.0, 1.0, 0.5))
 

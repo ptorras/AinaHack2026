@@ -8,11 +8,11 @@ from fastapi.testclient import TestClient
 
 from app.agents.tools import call
 from app.catalogue import search
-from app.catalogue.bm25 import BM25Params
 from app.catalogue.eval_search import evaluate
 from app.catalogue.ingest import BUNDLE_DIR, load_bundle
 from app.catalogue.search import PROCEDURE_TYPES, SearchFilters
 from app.main import app
+from app.search.bm25 import BM25Params
 
 LATEST = json.loads((BUNDLE_DIR / "series_ca.json").read_text(encoding="utf-8"))["latest_edition"]
 

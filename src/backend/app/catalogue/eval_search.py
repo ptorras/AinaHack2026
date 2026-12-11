@@ -17,8 +17,8 @@ import argparse
 from dataclasses import replace
 
 from app.catalogue import search
-from app.catalogue.bm25 import BM25Params
 from app.catalogue.search import SearchFilters
+from app.search.bm25 import BM25Params
 
 # Queries in the users' own words and the procedures that answer them, checked on the official
 # pages (tramits-assistant, 2026-12-11).

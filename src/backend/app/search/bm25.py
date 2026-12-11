@@ -1,4 +1,4 @@
-"""Okapi BM25 over the procedures, in plain Python so the scoring can be read and tuned.
+"""Okapi BM25, in plain Python so the scoring can be read and tuned.
 
 For a query with terms q and a procedure D:
 

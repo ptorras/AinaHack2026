@@ -2,7 +2,7 @@ import math
 
 import pytest
 
-from app.catalogue.bm25 import BM25Index, BM25Params
+from app.search.bm25 import BM25Index, BM25Params
 
 DOCS = {
     "a": {"title": ["beca", "musica"], "description": ["ajut", "per", "estudi", "musica"]},
