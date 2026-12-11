@@ -2,7 +2,16 @@ from fastapi import APIRouter, HTTPException, UploadFile
 from fastapi.responses import FileResponse
 
 from app.forms import service
-from app.schemas import ConsentToken, FillConsent, FillPlan, FormField, FormFillRequest, FormRef
+from app.schemas import (
+    ConsentToken,
+    ExplainRequest,
+    FieldExplanations,
+    FillConsent,
+    FillPlan,
+    FormField,
+    FormFillRequest,
+    FormRef,
+)
 from app.vault import consent
 
 router = APIRouter(prefix="/forms", tags=["forms"])
@@ -31,6 +40,16 @@ def inspect(form: FormRef):
         raise HTTPException(400, str(e)) from None
     except NotImplementedError as e:
         raise HTTPException(501, str(e)) from None
+
+
+@router.post("/explain", response_model=FieldExplanations)
+def explain(body: ExplainRequest):
+    """Plain-language Catalan help per field for the fill panel (#78). Value-free."""
+    from app.agents import field_help
+
+    return FieldExplanations(
+        explanations=field_help.explain(body.form, body.fields, body.procedure_title)
+    )
 
 
 @router.post("/map", response_model=FillPlan)

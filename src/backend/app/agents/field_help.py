@@ -1,0 +1,120 @@
+"""Field help (#78, #80): plain-language Catalan help about form fields, for the fill panel.
+
+`explain` turns bureaucratic labels into one sentence each ("El codi postal de la teva adreça
+fiscal, 5 xifres"). Inputs: field descriptors (label, context, options, type) and optionally the
+procedure title. Never values: the fill panel's answers stay in the browser (D7).
+
+Model notes (spike #8): `llm.chat_model()` with `reasoning_effort="none"`, JSON schema in the
+system prompt, Pydantic validation, one retry. Failures return no explanations: the panel works
+without them.
+"""
+
+from __future__ import annotations
+
+import json
+import logging
+
+from pydantic import BaseModel, Field, ValidationError
+
+from app.schemas import FormField, FormRef
+
+log = logging.getLogger(__name__)
+
+BATCH = 40  # fields per LLM call: big XFA forms have 100+
+MAX_LEN = 300
+
+# (form ref, field_id, label, context) → explanation. In memory: rebuilt cheaply, no personal data.
+_CACHE: dict[tuple[str, str, str, str], str] = {}
+
+
+class _Item(BaseModel):
+    field_id: str
+    explanation: str = Field(..., description="One plain Catalan sentence")
+
+
+class _Out(BaseModel):
+    items: list[_Item] = Field(default_factory=list)
+
+
+_SYSTEM = """Expliques camps de formularis de l'administració catalana a persones sense \
+coneixements de burocràcia. Veus només la descripció dels camps (etiqueta, context, opcions, \
+tipus), mai dades personals.
+
+Per a cada camp, escriu UNA frase en català planer (màxim 25 paraules) que digui què s'hi ha de \
+posar i, si es dedueix, en quin format (per exemple "5 xifres", "dd/mm/aaaa", "tal com surt al \
+DNI"). Fes servir "tu". No inventis requisits que no surtin de l'etiqueta o el context: si no és \
+clar, explica l'etiqueta amb paraules més senzilles. No posis exemples de dades personals reals.
+
+Respon només amb un objecte JSON (sense text ni blocs de codi), com aquest exemple:
+{"items": [{"field_id": "cp", "explanation": "El codi postal de la teva adreça, 5 xifres."}]}
+"""
+
+
+def _key(form: FormRef, f: FormField) -> tuple[str, str, str, str]:
+    return (form.ref, f.field_id, f.label, f.context)
+
+
+def _parse(text: str) -> _Out:
+    text = text or ""
+    start, end = text.find("{"), text.rfind("}")
+    return _Out.model_validate_json(text[start : end + 1] if 0 <= start < end else text)
+
+
+def _ask(fields: list[FormField], procedure: str | None) -> _Out | None:
+    from app.agents import llm
+
+    payload = {
+        "procediment": procedure or "",
+        "camps": [
+            f.model_dump(
+                include={"field_id", "label", "field_type", "context", "options"}, exclude_none=True
+            )
+            for f in fields
+        ],
+    }
+    messages = [
+        {"role": "system", "content": _SYSTEM},
+        {"role": "user", "content": json.dumps(payload, ensure_ascii=False)},
+    ]
+    for attempt in range(2):
+        resp = llm.client().chat.completions.create(
+            model=llm.chat_model(), messages=messages, temperature=0, reasoning_effort="none"
+        )
+        content = resp.choices[0].message.content or ""
+        try:
+            return _parse(content)
+        except (ValidationError, ValueError) as e:
+            log.warning("field_help: invalid LLM output (attempt %d): %s", attempt + 1, e)
+            messages = [
+                *messages,
+                {"role": "assistant", "content": content},
+                {
+                    "role": "user",
+                    "content": f"JSON invàlid per a l'esquema: {e}. Torna-ho a provar.",
+                },
+            ]
+    return None
+
+
+def explain(form: FormRef, fields: list[FormField], procedure: str | None = None) -> dict[str, str]:
+    """field_id → explanation for the fields the model could explain. Never raises."""
+    from app.config import get_settings
+
+    out = {f.field_id: _CACHE[_key(form, f)] for f in fields if _key(form, f) in _CACHE}
+    todo = [f for f in fields if f.field_id not in out]
+    if not todo or not get_settings().llm_api_key:
+        return out
+    by_id = {f.field_id: f for f in todo}
+    for i in range(0, len(todo), BATCH):
+        try:
+            res = _ask(todo[i : i + BATCH], procedure)
+        except Exception:  # network or API errors: the panel works without explanations
+            log.exception("field_help: LLM call failed")
+            continue
+        for it in res.items if res else []:
+            f = by_id.get(it.field_id)
+            text = " ".join(it.explanation.split())[:MAX_LEN]
+            if f is None or not text or it.field_id in out:
+                continue
+            out[it.field_id] = _CACHE[_key(form, f)] = text
+    return out

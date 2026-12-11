@@ -249,6 +249,20 @@ class FillContext(BaseModel):
 _ASKABLE = {FillFieldStatus.MISSING_VALUE, FillFieldStatus.UNMAPPED, FillFieldStatus.SKIPPED}
 
 
+class ExplainRequest(BaseModel):
+    """`/forms/explain` (#78): field descriptors only, never values."""
+
+    form: FormRef
+    fields: list[FormField]
+    procedure_title: str | None = None
+
+
+class FieldExplanations(BaseModel):
+    explanations: dict[str, str] = Field(
+        default_factory=dict, description="field_id → Catalan text"
+    )
+
+
 class MissingValueRequest(BaseModel):
     """Payload of the `request_missing_value` UI action: the fields to highlight in the fill panel.
     Built by the backend from `WorkspaceContext.fill`, so the agent cannot invent fields."""
