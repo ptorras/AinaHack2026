@@ -5,6 +5,8 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { openPdfForm, type PdfForm } from "../../../../shared/pdf-fill/pdf-fill";
 import { t } from "../../i18n/ca";
 import { useWorkspace } from "../../state/workspace";
+import type { FillPlan, FormRef } from "../../api/types";
+import { FieldMapping } from "./FieldMapping";
 
 type PdfjsLibs = { pdfjsLib: unknown; viewerLib: unknown };
 let pdfjs: Promise<PdfjsLibs> | null = null;
@@ -37,11 +39,15 @@ export function PdfFormViewer() {
   const picker = useRef<HTMLInputElement>(null);
   const [error, setError] = useState<string | null>(null);
   const [note, setNote] = useState<string | null>(null);
+  const [showMap, setShowMap] = useState(false);
+  const [plan, setPlan] = useState<FillPlan | null>(null);
 
   useEffect(() => {
     if (!pdf || !host.current) return;
     setError(null);
     setNote(null);
+    setShowMap(false);
+    setPlan(null);
     // A fresh container per load: StrictMode or a quick reopen can overlap two loads.
     const container = document.createElement("div");
     container.className = "pdf-container";
@@ -68,7 +74,22 @@ export function PdfFormViewer() {
     };
   }, [pdf, setPdfForm]);
 
-  const fieldCount = useMemo(() => pdfForm?.collectFields().length ?? 0, [pdfForm]);
+  const fields = useMemo(() => pdfForm?.collectFields() ?? [], [pdfForm]);
+  const fieldCount = fields.length;
+  const formRef = useMemo<FormRef | null>(
+    () => (pdf ? { kind: "pdf", ref: "url" in pdf ? pdf.url : pdf.title } : null),
+    [pdf],
+  );
+
+  /** Writes each mapped key's name (not its value) into the text fields, to check the plan by eye. */
+  function preview() {
+    if (!pdfForm || !plan) return;
+    const text = new Set(fields.filter((f) => f.field_type === "text").map((f) => f.field_id));
+    const values = Object.fromEntries(
+      plan.items.filter((i) => text.has(i.field_id)).map((i) => [i.field_id, i.vault_key]),
+    );
+    setNote(t.mapPreviewed(pdfForm.applyValues(values).applied.length));
+  }
 
   async function download() {
     if (!pdfForm || !pdf) return;
@@ -100,6 +121,12 @@ export function PdfFormViewer() {
         )}
         {note && <span className="hint">{note}</span>}
         <span className="spacer" />
+        <button disabled={!fieldCount} onClick={() => setShowMap((v) => !v)}>
+          {showMap ? t.mapHide : t.mapAnalyse}
+        </button>
+        {showMap && (
+          <button disabled={!plan?.items.length} onClick={preview}>{t.mapPreview}</button>
+        )}
         <button disabled={!pdfForm || pdfForm.kind === "flat"} onClick={undo}>{t.pdfUndo}</button>
         <button disabled={!pdfForm} onClick={() => download().catch((e) => setError(String(e)))}>
           {t.pdfDownload}
@@ -120,6 +147,11 @@ export function PdfFormViewer() {
       </div>
       {error && <p className="error">{t.pdfError}: {error}</p>}
       {pdfForm?.kind === "flat" && <p className="hint">{t.pdfFlatHint}</p>}
+      {showMap && formRef && (
+        <div className="pdf-mapping">
+          <FieldMapping form={formRef} fields={fields} onPlan={setPlan} />
+        </div>
+      )}
       <div ref={host} className="pdf-host" />
     </div>
   );

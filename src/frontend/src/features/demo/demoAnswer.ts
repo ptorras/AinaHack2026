@@ -8,7 +8,8 @@ export interface DemoForm {
   kind: "web" | "pdf" | "docx";
   title: string;
   note: string;
-  open: { label: string; href: string; viewer?: boolean }[]; // viewer: open in the Workspace PDF viewer
+  // viewer: open in the Workspace PDF viewer. analyse: upload, inspect and show the field → key plan (#64).
+  open: { label: string; href: string; viewer?: boolean; analyse?: boolean }[];
   source?: string;
 }
 
@@ -63,7 +64,10 @@ export const demoProcedures: DemoProcedure[] = [
       kind: "docx",
       title: "Memòria del festival o mostra (Word)",
       note: "Document Word amb 25 controls de contingut que s'han d'emplenar.",
-      open: [{ label: "Descarrega el Word", href: "/demo/TEC038_memoriaM1_2026.docx" }],
+      open: [
+        { label: "Descarrega el Word", href: "/demo/TEC038_memoriaM1_2026.docx" },
+        { label: "Analitza els camps", href: "/demo/TEC038_memoriaM1_2026.docx", analyse: true },
+      ],
       source:
         "https://www.accio.gencat.cat/web/shared/OVT/Departaments/CLT/ICEC/Documents/AUDIOVISUAL/TEC038_memoriaM1_2026.docx",
     },

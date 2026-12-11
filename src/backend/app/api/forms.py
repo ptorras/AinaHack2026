@@ -1,4 +1,4 @@
-from fastapi import APIRouter, UploadFile
+from fastapi import APIRouter, HTTPException, UploadFile
 from fastapi.responses import FileResponse
 
 from app.forms import service
@@ -10,7 +10,10 @@ router = APIRouter(prefix="/forms", tags=["forms"])
 
 @router.post("/upload", response_model=FormRef)
 async def upload(file: UploadFile):
-    return service.store_upload(file.filename or "form", await file.read())
+    try:
+        return service.store_upload(file.filename or "form", await file.read())
+    except ValueError as e:
+        raise HTTPException(400, str(e)) from None
 
 
 @router.post("/fetch", response_model=FormRef)
@@ -20,7 +23,14 @@ def fetch(url: str):
 
 @router.post("/inspect", response_model=list[FormField])
 def inspect(form: FormRef):
-    return service.inspect(form)
+    try:
+        return service.inspect(form)
+    except FileNotFoundError:
+        raise HTTPException(404, "Form not found") from None
+    except ValueError as e:
+        raise HTTPException(400, str(e)) from None
+    except NotImplementedError as e:
+        raise HTTPException(501, str(e)) from None
 
 
 @router.post("/map", response_model=FillPlan)

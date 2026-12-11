@@ -88,3 +88,13 @@ label.check input { width: auto; }
 .pdf-container { position: absolute; inset: 0; overflow: auto; }
 .pdf-host .aina-filled { background-color: #fff7c2 !important; outline: 2px solid #f0c000; }
 button.demo-button { cursor: pointer; font: inherit; }
+
+/* Field → vault key plan (#64) */
+.pdf-mapping { max-height: 40%; overflow: auto; border: 1px solid #ddd; border-radius: 8px; padding: 8px; }
+.field-mapping { overflow: auto; }
+.field-mapping table { border-collapse: collapse; width: 100%; font-size: 0.9rem; }
+.field-mapping th, .field-mapping td { text-align: left; padding: 4px 8px; border-bottom: 1px solid #eee; vertical-align: top; }
+.field-mapping tr.unmapped td:first-child { color: #666; }
+.map-status { font-size: 0.75rem; padding: 1px 6px; border-radius: 8px; white-space: nowrap; }
+.map-ready { background: #e3f6e8; color: #1a6b33; }
+.map-missing { background: #fff1d6; color: #8a5a00; }

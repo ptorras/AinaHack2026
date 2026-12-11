@@ -2,13 +2,16 @@
 // The chat sends `context()` with every message and applies the returned UI actions here,
 // so the chat can drive the UI and the UI always tells the chat where the user is.
 import { create } from "zustand";
-import type { ChatMessage, StepStatus, UIAction, WorkspaceContext } from "../api/types";
+import type { ChatMessage, FormField, FormRef, StepStatus, UIAction, WorkspaceContext } from "../api/types";
 import type { PdfForm } from "../../../shared/pdf-fill/pdf-fill";
 
 /** A PDF shown in the Workspace viewer: a URL the browser can fetch, or a local file. */
 export type PdfSource = { title: string } & ({ url: string } | { file: File });
 
 type Tab = WorkspaceContext["tab"];
+
+/** A non-PDF form whose fields were inspected by the backend, shown as a field → key plan (#64). */
+export interface FormMapping { title: string; form: FormRef; fields: FormField[] }
 
 interface WorkspaceState {
   tab: Tab;
@@ -21,6 +24,7 @@ interface WorkspaceState {
   pendingFill: Record<string, unknown> | null; // payload of open_fill / request_missing_value
   pdf: PdfSource | null; // PDF open in the Workspace viewer (#47)
   pdfForm: PdfForm | null; // its live form: collectFields / applyValues / undo, for the fill dialog (#26)
+  mapping: FormMapping | null; // DOCX (or other server-inspected) form shown as a mapping plan
 
   setTab: (tab: Tab) => void;
   selectProcedure: (id: string | null, modalityId?: string | null) => void;
@@ -32,6 +36,8 @@ interface WorkspaceState {
   openPdf: (source: PdfSource) => void;
   closePdf: () => void;
   setPdfForm: (form: PdfForm | null) => void;
+  openMapping: (m: FormMapping) => void;
+  closeMapping: () => void;
   context: () => WorkspaceContext;
   applyActions: (actions: UIAction[]) => void;
 }
@@ -47,6 +53,7 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
   pendingFill: null,
   pdf: null,
   pdfForm: null,
+  mapping: null,
 
   setTab: (tab) => set({ tab }),
   selectProcedure: (procedureId, modalityId = null) =>
@@ -56,9 +63,11 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
   setCase: (caseId) => set({ caseId }),
   addMessage: (m) => set((s) => ({ messages: [...s.messages, m] })),
   setPendingFill: (pendingFill) => set({ pendingFill }),
-  openPdf: (pdf) => set({ pdf, pdfForm: null, tab: "workspace" }),
+  openPdf: (pdf) => set({ pdf, pdfForm: null, mapping: null, tab: "workspace" }),
   closePdf: () => set({ pdf: null, pdfForm: null }),
   setPdfForm: (pdfForm) => set({ pdfForm }),
+  openMapping: (mapping) => set({ mapping, pdf: null, pdfForm: null, tab: "workspace" }),
+  closeMapping: () => set({ mapping: null }),
 
   context: () => {
     const s = get();
