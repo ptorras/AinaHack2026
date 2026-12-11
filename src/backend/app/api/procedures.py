@@ -14,9 +14,12 @@ def search(
     profile: str | None = None,
     online: bool | None = None,
     organism: str | None = None,
+    tipus: str | None = Query(None, description="Procedure type, e.g. 'Registres'"),
     limit: int = Query(20, le=200),
 ):
-    filters = SearchFilters(category=category, profile=profile, online=online, organism=organism)
+    filters = SearchFilters(
+        category=category, profile=profile, online=online, organism=organism, tipus=tipus
+    )
     return service.search_procedures(q, filters, limit)
 
 

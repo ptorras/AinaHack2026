@@ -19,7 +19,7 @@ If you change a contract, update this file in the same PR and post a `📐 DECIS
 | D9 | Vault crypto | Master password → Argon2id → key that encrypts each value with AES-GCM. The vault is unlocked per session and locks automatically after inactivity. Every value release is written to an audit log (key, purpose, time; never the value). |
 | D10 | Chat ↔ Workspace sync | Every chat request carries the current `WorkspaceContext`. The agent changes the UI only through `ui_actions` returned alongside its reply. Messages are tagged with `procedure_id` and `step_id`, and the chat panel filters on them. |
 | D11 | Cases | A **case** is a user's instance of a procedure (selected modality, per-step status, filled documents). Cases are persisted so a procedure can be redone next year from the previous case. |
-| D12 | Search | Hybrid search: SQLite FTS5 (BM25) plus a local multilingual embedding model, merged with reciprocal rank fusion. Filters: category path, profile, online-available, organism. Catalan rows (`idioma = 'ca'`) only. |
+| D12 | Search | Hybrid search: BM25 plus a local multilingual embedding model, merged with reciprocal rank fusion. Filters: category path, profile, online-available, organism, procedure type (`tipus`). Catalan rows (`idioma = 'ca'`) only. The BM25 part is implemented (#5): computed in Python (`app/catalogue/bm25.py`, readable and tunable k1, b and field weights) over prefix-6 stems of title, description and audience; SQLite stores the catalogue and applies the filters; yearly editions are collapsed to the latest. Embeddings are #6. |
 | D13 | Models | `prelude-9b` for everything: chat with tool calling, form-field mapping (D6) and flow extraction (D1). `alia-40b` is a config-only fallback for extraction (`LLM_EXTRACTION_MODEL`). Both are reasoning models: pass `reasoning_effort="none"` for JSON tasks; keep reasoning on for the chat loop. Prelude: put the JSON schema in the prompt and validate (strict `json_schema` yields malformed JSON); never use bare `json_object`. Spike results: issue #8. |
 | D14 | Fairness ("unbiased, democratic") | Answers about procedures cite the official source URL. A plain-language mode uses the dataset's `modalitat_comunicacio_clara` text when present. No user profiling beyond what the user puts in the vault. |
 
@@ -52,7 +52,7 @@ Each package is owned by one area label (`area:vault`, `area:workspace`…). Pac
 
 | Method | Path | Purpose |
 | --- | --- | --- |
-| GET | `/procedures?q=&category=&profile=&online=&limit=` | Search and filter procedures → `ProcedureSummary[]` |
+| GET | `/procedures?q=&category=&profile=&online=&organism=&tipus=&limit=` | Search and filter procedures → `ProcedureSummary[]` |
 | GET | `/procedures/categories` | Category tree → `CategoryNode[]` |
 | GET | `/procedures/{id}` | Full procedure with modalities and steps → `ProcedureDetail` |
 | GET | `/procedures/{id}/flow?modality=` | Structured flow (D1) → `ProcedureFlow` |
