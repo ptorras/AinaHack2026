@@ -1,0 +1,33 @@
+{
+  "description": "Demo persona Marta Puig Soler (fictitious) and her son. Password: demo.",
+  "password": "demo",
+  "entries": [
+    { "key": "identity.first_name", "value": "Marta" },
+    { "key": "identity.surname_1", "value": "Puig" },
+    { "key": "identity.surname_2", "value": "Soler" },
+    { "key": "identity.nif", "value": "12345678Z", "expires_in_days": 410 },
+    { "key": "identity.passport", "value": "PAA000000", "expires_in_days": -40 },
+    { "key": "identity.birth_date", "value_type": "date", "value": "1985-03-21" },
+    { "key": "identity.birth_place", "value": "Girona" },
+    { "key": "identity.nationality", "value": "Espanyola" },
+    { "key": "identity.sex", "value": "Dona" },
+    { "key": "contact.email", "value": "marta.puig@example.com" },
+    { "key": "contact.phone", "value": "600 000 000" },
+    { "key": "address.street", "value": "Carrer de la Pau, 12" },
+    { "key": "address.floor_door", "value": "3r 2a" },
+    { "key": "address.postal_code", "value": "08001" },
+    { "key": "address.municipality", "value": "Barcelona" },
+    { "key": "address.province", "value": "Barcelona" },
+    { "key": "address.country", "value": "Espanya" },
+    { "key": "social_security.number", "value": "08/12345678/90" },
+    { "key": "health.cip", "value": "PUSO0850321001", "expires_in_days": 25 },
+    { "key": "bank.iban", "value": "ES91 2100 0418 4502 0005 1332" },
+    { "key": "work.status", "value": "Assalariada" },
+    { "key": "family.large_family", "value_type": "boolean", "value": "false" },
+    { "key": "identity.first_name", "subject": "child:1", "value": "Pau" },
+    { "key": "identity.surname_1", "subject": "child:1", "value": "Puig" },
+    { "key": "identity.surname_2", "subject": "child:1", "value": "Ferrer" },
+    { "key": "identity.birth_date", "subject": "child:1", "value_type": "date", "value": "2016-09-14" },
+    { "key": "health.cip", "subject": "child:1", "value": "PUFE1160914001", "expires_in_days": 700 }
+  ]
+}

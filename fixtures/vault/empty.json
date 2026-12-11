@@ -1,0 +1,5 @@
+{
+  "description": "Fresh install: the vault is not initialised yet. The first password typed creates it.",
+  "password": null,
+  "entries": []
+}

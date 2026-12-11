@@ -1,0 +1,33 @@
+{
+  "description": "Edge cases for development: every expiry state, several subjects, all value types, provenance, unicode and long text, a key outside the taxonomy. Password: debug.",
+  "password": "debug",
+  "entries": [
+    { "key": "identity.first_name", "value": "Núria Àngels" },
+    { "key": "identity.surname_1", "value": "Çaball·lé" },
+    { "key": "identity.surname_2", "value": "O'Ñeill" },
+    { "key": "identity.nif", "value": "00000000T", "expires_in_days": -1 },
+    { "key": "identity.passport", "value": "XDB000001", "expires_in_days": 0 },
+    { "key": "identity.birth_date", "value_type": "date", "value": "1990-02-28", "source": "doc:3" },
+    { "key": "contact.email", "value": "a.very.long.local.part.for.testing.overflow@subdomain.example.com" },
+    { "key": "contact.phone", "value": "+34 600 000 001", "source": "case:12" },
+    { "key": "address.street", "value": "Avinguda de la Diagonal, 640, escala B, entresol, porta interior, al fons del passadís a mà esquerra" },
+    { "key": "address.postal_code", "value": "08017", "description": "" },
+    { "key": "health.cip", "value": "DEBU0900228001", "expires_in_days": 1 },
+    { "key": "social_security.number", "value": "08/00000000/00", "expires_in_days": 29 },
+    { "key": "bank.iban", "value": "ES00 0000 0000 0000 0000 0000", "expires_in_days": 30 },
+    { "key": "work.status", "value": "Autònoma", "expires_in_days": 31 },
+    { "key": "work.iae_code", "value": "6201" },
+    { "key": "family.large_family", "value_type": "boolean", "value": "true", "expires_in_days": 365 },
+    { "key": "documents.id_scan", "value_type": "file", "value": "fixture:id_scan.pdf", "source": "doc:3" },
+    { "key": "documents.photo", "value_type": "file", "value": "fixture:photo.jpg" },
+    { "key": "custom.legacy_reference", "value_type": "number", "value": "42", "description": "Key outside the taxonomy, to check how the UI copes" },
+    { "key": "identity.first_name", "subject": "partner", "value": "Jordi" },
+    { "key": "identity.nif", "subject": "partner", "value": "11111111H", "expires_in_days": 12 },
+    { "key": "identity.first_name", "subject": "child:1", "value": "Arnau" },
+    { "key": "identity.birth_date", "subject": "child:1", "value_type": "date", "value": "2015-06-01" },
+    { "key": "identity.first_name", "subject": "child:2", "value": "Laia" },
+    { "key": "health.cip", "subject": "child:2", "value": "DEBU1180101001", "expires_in_days": -365 },
+    { "key": "company.name", "subject": "company:1", "value": "Debug Serveis Informàtics, SL" },
+    { "key": "company.nif", "subject": "company:1", "value": "B00000000", "description": "Company tax ID (NIF). This description is deliberately long to check wrapping in the table and in the edit dialog without breaking the layout or pushing the action buttons off screen." }
+  ]
+}
