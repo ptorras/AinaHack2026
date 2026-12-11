@@ -138,6 +138,8 @@ export interface FillPlanItem { field_id: string; vault_key: string; confidence:
 export interface FillPlan { form: FormRef; items: FillPlanItem[]; missing: string[] }
 export interface FillConsent { plan: FillPlan; approved_field_ids: string[] }
 export interface ConsentToken { token: string; expires_at: string }
+/** /forms/fill-values: values for the approved fields only. Single use per consent token. */
+export interface FillValues { values: Record<string, string> }
 
 // ---------- cases
 export type StepStatus = "pending" | "in_progress" | "done" | "skipped";

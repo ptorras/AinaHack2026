@@ -16,5 +16,6 @@ def pair(code: str) -> dict[str, str]:
 
 @router.post("/fill-values", response_model=ExtensionFillValues)
 def fill_values(body: FillRequest, x_extension_token: str = Header()):
-    """consent.redeem → vault.resolve_values(action='fill_web')."""
+    """consent.redeem → vault.resolve_values(grant, action='fill_web'), as /forms/fill-values
+    does, once pairing (#27) checks the extension token."""
     raise NotImplementedError

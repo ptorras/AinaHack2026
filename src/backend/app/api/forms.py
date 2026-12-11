@@ -2,8 +2,17 @@ from fastapi import APIRouter, HTTPException, UploadFile
 from fastapi.responses import FileResponse
 
 from app.forms import service
-from app.schemas import ConsentToken, FillConsent, FillPlan, FillRequest, FormField, FormRef
+from app.schemas import (
+    ConsentToken,
+    ExtensionFillValues,
+    FillConsent,
+    FillPlan,
+    FillRequest,
+    FormField,
+    FormRef,
+)
 from app.vault import consent
+from app.vault import service as vault
 
 router = APIRouter(prefix="/forms", tags=["forms"])
 
@@ -41,7 +50,22 @@ def map_fields(form: FormRef, fields: list[FormField]):
 @router.post("/consent", response_model=ConsentToken)
 def give_consent(body: FillConsent):
     """Called by the UI when the user approves the list of entries to insert."""
-    return consent.issue(body)
+    try:
+        return consent.issue(body)
+    except consent.ConsentError as e:
+        raise HTTPException(400, str(e)) from None
+
+
+@router.post("/fill-values", response_model=ExtensionFillValues)
+def fill_values(body: FillRequest):
+    """Values for the approved fields, for the in-browser PDF viewer (pdf.js applies them).
+    Redeems the consent token: a second call with the same token is refused."""
+    try:
+        grant = consent.redeem(body.consent_token)
+    except PermissionError as e:
+        raise HTTPException(403, str(e)) from None
+    values = vault.resolve_values(grant, action="fill_pdf", purpose=f"form:{grant.form.ref}")
+    return ExtensionFillValues(values=values)
 
 
 @router.post("/fill")
