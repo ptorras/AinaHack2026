@@ -119,7 +119,13 @@ def test_ask_redacts_and_sends_field_context(fake):
     assert a.answer.startswith("Posa") and a.redacted and a.error is None
     sent = json.dumps(f.requests[0]["messages"], ensure_ascii=False)
     assert "12345678Z" not in sent and "612345678" not in sent
-    assert "Epígraf IAE" in sent and "Ajuts a cooperatives" in sent and "L'activitat" in sent
+    assert "Epígraf IAE" in sent and "Ajuts a cooperatives" in sent
+    # The question is sent as typed, last; the short explanation only seeds the first help
+    # (on follow-ups the model repeated it instead of answering).
+    assert f.requests[0]["messages"][-1]["content"].startswith("El meu NIF és [NIF]")
+    assert "L'activitat" not in sent
+    field_help.ask(question(""))
+    assert "L'activitat" in json.dumps(f.requests[1]["messages"], ensure_ascii=False)
 
 
 def test_ask_without_llm(monkeypatch):

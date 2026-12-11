@@ -150,7 +150,14 @@ una dada que no tens, digues a qui la pot demanar (l'organisme del tràmit, el b
 Privadesa:
 - No demanis mai dades personals ni les repeteixis. Si veus [NIF], [IBAN], etc., s'han amagat \
 per privadesa: no les necessites.
-- La persona escriu el valor al panell d'emplenat del formulari, mai al xat."""
+- La persona escriu el valor al panell d'emplenat del formulari, mai al xat.
+
+Conversa (preguntes després de la primera ajuda):
+- Contesta NOMÉS la pregunta nova, de manera directa: comença per la resposta (sí, no, el què, \
+el com). Si és senzilla, 2 o 3 frases; si cal, passos amb "• ", fins a unes 150 paraules.
+- No repeteixis el que ja has explicat ni l'explicació del camp: la persona ja ho ha llegit. Si \
+et demana què vol dir, explica-ho amb altres paraules i un exemple concret.
+- Si la resposta no surt al text, digues-ho en una frase i a qui ho pot preguntar."""
 
 # Sent instead of a user question when the "?" opens (#80): the first, automatic help.
 _INTRO = """Explica'm aquest camp perquè el pugui omplir encara que no hagi fet mai aquest tràmit. \
@@ -165,9 +172,6 @@ Compte amb: errors habituals o requisits (segells, signatures, dades que han de 
 Si tens dubtes: a qui ho pots preguntar.
 Màxim unes 200 paraules. Acaba amb una frase curta convidant-me a preguntar el que no quedi clar."""
 
-_FOLLOW_UP = """Respon la pregunta sobre aquest camp. Si és senzilla, en 2 o 3 frases; si cal, \
-amb passos en llista ("• "), fins a unes 150 paraules."""
-
 
 def ask(q: FieldQuestion) -> FieldAnswer:
     """One answer about one field. The question and earlier turns are redacted first (D7).
@@ -175,26 +179,24 @@ def ask(q: FieldQuestion) -> FieldAnswer:
     from app.agents import llm
     from app.config import get_settings
 
-    if q.question.strip():
-        question, redacted = redact(q.question)
-        question = f"{_FOLLOW_UP}\n\nPregunta: {question}"
-    else:
-        question, redacted = _INTRO, False
+    intro = not q.question.strip()
+    question, redacted = (_INTRO, False) if intro else redact(q.question)
     if not get_settings().llm_api_key:
         return FieldAnswer(answer="", redacted=redacted, error="llm_unavailable")
-    f = q.field
     about = {
         "procediment": q.procedure_title or "",
-        "camp": f.model_dump(
+        "camp": q.field.model_dump(
             include={"label", "field_type", "context", "options"}, exclude_none=True
         ),
-        "explicacio": q.explanation or "",
     }
-    messages = [
-        {"role": "system", "content": _ASK_SYSTEM},
-        {"role": "user", "content": "Camp: " + json.dumps(about, ensure_ascii=False)},
-        {"role": "assistant", "content": "D'acord, t'ajudo amb aquest camp."},
-    ]
+    # The short explanation only seeds the first help: on follow-ups the small model tends to
+    # repeat it (and its own first answer) instead of answering the new question.
+    if intro and q.explanation:
+        about["explicacio"] = q.explanation
+    # The field goes in the system prompt and each question is sent as typed, so the history
+    # reads as a normal conversation.
+    camp = "Camp del formulari: " + json.dumps(about, ensure_ascii=False)
+    messages = [{"role": "system", "content": f"{_ASK_SYSTEM}\n\n{camp}"}]
     for m in q.history[-6:]:
         messages.append({"role": m.role, "content": redact(m.content)[0]})
     messages.append({"role": "user", "content": question})
