@@ -210,7 +210,7 @@ def get_flow(procedure_id: str, modality_id: str | None = None):
 
 @tool(
     "list_vault_keys",
-    "Which personal data keys the user has stored (e.g. identity.nif), with expiry. "
+    "Which personal data keys the user has stored (e.g. identitat.nif), with expiry. "
     "Never returns the values themselves.",
     _obj({}),
 )
