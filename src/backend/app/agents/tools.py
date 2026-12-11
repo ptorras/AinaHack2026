@@ -14,6 +14,7 @@ from typing import Any
 
 from pydantic import BaseModel
 
+from app.catalogue.search import PROCEDURE_TYPES
 from app.schemas import FormRef, StepStatus, UIAction, UIActionType
 
 
@@ -139,12 +140,25 @@ def _obj(properties: dict[str, Any], required: list[str] | None = None) -> dict[
 @tool(
     "search_procedures",
     "Search the catalogue of Generalitat de Catalunya procedures (tràmits). Returns summaries "
-    "with id, title and categories. Use it before answering any question about a procedure.",
+    "with id, title and categories, best match first; editions of a yearly call appear once, as "
+    "the latest edition. Use it before answering any question about a procedure. Filters are "
+    "optional: add `tipus` or `profile` only when the user's request makes them clear.",
     _obj(
         {
             "query": {"type": "string", "description": "Free text in Catalan"},
             **_FILTERS,
-            "limit": {"type": "integer", "minimum": 1, "maximum": 20, "default": 8},
+            "tipus": {
+                "type": "string",
+                "enum": list(PROCEDURE_TYPES),
+                "description": "Procedure type, e.g. 'Ajuts, beques i subvencions' for grants",
+            },
+            "limit": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 20,
+                "default": 8,
+                "description": "Number of results",
+            },
         },
         ["query"],
     ),
@@ -155,12 +169,17 @@ def search_procedures(
     profile: str | None = None,
     online: bool | None = None,
     organism: str | None = None,
+    tipus: str | None = None,
     limit: int = 8,
 ):
     from app.catalogue import service
     from app.catalogue.search import SearchFilters
 
-    filters = SearchFilters(category=category, profile=profile, online=online, organism=organism)
+    if tipus is not None and tipus not in PROCEDURE_TYPES:
+        raise ValueError(f"unknown tipus {tipus!r}")
+    filters = SearchFilters(
+        category=category, profile=profile, online=online, organism=organism, tipus=tipus
+    )
     return service.search_procedures(query, filters, min(max(int(limit), 1), 20))
 
 
