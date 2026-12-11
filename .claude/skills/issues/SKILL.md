@@ -97,6 +97,8 @@ gh issue comment $N --body "🔄 PROGRESS ($AGENT_ID): <what is done>, next: <wh
 
 ### 5. Finish
 
+**Agents open the PR only after the user has tested the branch locally and validated it** (see CLAUDE.md). Until then: push the branch, post a `🔄 PROGRESS` comment saying it is waiting for local testing, give the user the test steps, and keep the issue `status:in-progress`.
+
 ```bash
 gh pr create --fill --body "Closes #$N
 

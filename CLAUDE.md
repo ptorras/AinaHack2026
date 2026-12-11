@@ -14,7 +14,7 @@ The framing of the project is to help people interact with the public administra
 - Commits should be granular.
 - Use the issues skill to interact with the repository and ensure the task is not being worked on first.
 - We should create a plan before implementing each issue.
-- Once an issue (or collection of) is implemented, a PR should be requested.
+- Once an issue (or collection of) is implemented, a PR should be requested, **but only after the user has tested it locally and explicitly validated it.** Agents must never open a PR on their own: push the branch, tell the user how to test it locally (branch name, commands, what to check), and wait. Open the PR only when the user says it is validated.
 
 
 ## Running
