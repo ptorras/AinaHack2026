@@ -1,27 +1,34 @@
-"""Procedure search (D12, BM25 part): SQLite FTS5 over stemmed text, with filters.
+"""Procedure search (D12, BM25 part): BM25 computed in Python (bm25.py), with filters in SQLite.
 
-Index: one FTS5 row per procedure with the prefix-6 stems (see text.py) of its title, description
-and audience. The summary is the first line of the description, so it is not indexed again.
-Ranking: FTS5 `bm25()` with column weights title 2, description 1, audience 0.5. On the 8 seed
-queries of tests/test_search.py this gives R@5 0.72, R@10 0.80 and MRR 0.79 (title 3 or 4 keeps
-R@10 at 0.80 but lowers R@5 to 0.66 and 0.57). A query matches a procedure that shares at least
-one stem with it (terms are OR-ed).
+Index: for each procedure, the prefix-6 stems (see text.py) of its title, description and
+audience. The summary is the first line of the description, so it is not indexed again. The
+index is built in memory from the procedures table on first use (about 1 s) and rebuilt when the
+table changes (new ingest).
 
-Results: editions of the same yearly call count once and are shown as their latest edition.
-An empty query (or one made only of stop words) lists the filtered procedures by title.
+Ranking: Okapi BM25 with k1 1.2, b 0.75 and field weights title 2, description 1, audience 0.5
+(see PARAMS and bm25.py for the formula). A query matches a procedure that shares at least one
+stem with it. Quality on the seed queries: `python -m app.catalogue.eval_search`.
+
+Filters: tipus, profile, online and organism are applied in SQL before scoring; category path
+prefix is applied in Python. Editions of the same yearly call count once and are shown as their
+latest edition. An empty query (or one made only of stop words) lists the filtered procedures by
+title.
 
 Embeddings and reciprocal rank fusion (issue #6) are not part of this module yet.
 """
 
+import json
+import threading
+from dataclasses import dataclass
+
 from pydantic import BaseModel
 from sqlalchemy import text
 
+from app.catalogue.bm25 import BM25Index, BM25Params
 from app.catalogue.text import stems
 from app.schemas import ProcedureSummary
 
-FTS_TABLE = "procedure_fts"
-# bm25() weights, in column order: id (unindexed), title, description, audience.
-WEIGHTS = (0.0, 2.0, 1.0, 0.5)
+PARAMS = BM25Params(k1=1.2, b=0.75, weights=(2.0, 1.0, 0.5))
 
 # The `tipus` values of the GenCat catalogue (closed list, 2,416 procedures on 2026-12-11).
 PROCEDURE_TYPES = (
@@ -43,6 +50,8 @@ PROCEDURE_TYPES = (
     "Préstecs",
 )
 
+SUMMARY_COLS = "p.id, p.title, p.summary, p.categories, p.profiles, p.online, p.organism"
+
 
 class SearchFilters(BaseModel):
     category: list[str] | None = None  # category path prefix, e.g. ["Educació", "Beques"]
@@ -52,48 +61,70 @@ class SearchFilters(BaseModel):
     tipus: str | None = None  # exact procedure type, one of PROCEDURE_TYPES
 
 
+@dataclass
+class _Catalogue:
+    signature: tuple
+    index: BM25Index
+    latest: dict[str, str]  # id → id of the latest edition of its series (itself if none)
+    categories: dict[str, list[list[str]]]
+
+
+_cache: _Catalogue | None = None
+_lock = threading.Lock()
+
+
 def _engine():
     from app.db import catalogue_engine
 
     return catalogue_engine
 
 
+def _signature(conn) -> tuple | None:
+    """Cheap fingerprint of the procedures table; None when there is nothing to search."""
+    names = {r[0] for r in conn.execute(text("SELECT name FROM sqlite_master WHERE type='table'"))}
+    if "procedures" not in names:
+        return None
+    row = conn.execute(text(
+        "SELECT count(*), total(length(title)), total(length(summary)), max(id) FROM procedures"
+    )).one()
+    return tuple(row) if row[0] else None
+
+
+def _build(conn, signature: tuple) -> _Catalogue:
+    rows = conn.execute(text(
+        "SELECT id, title, detail, categories, latest_edition FROM procedures"
+    )).mappings().all()
+    docs, latest, categories = {}, {}, {}
+    for r in rows:
+        detail = json.loads(r["detail"]) if isinstance(r["detail"], str) else (r["detail"] or {})
+        docs[r["id"]] = {
+            "title": stems(r["title"]),
+            "description": stems(detail.get("description", "")),
+            "audience": stems(detail.get("audience", "")),
+        }
+        latest[r["id"]] = r["latest_edition"] or r["id"]
+        categories[r["id"]] = json.loads(r["categories"]) if isinstance(r["categories"], str) else r["categories"]
+    return _Catalogue(signature, BM25Index(docs), latest, categories)
+
+
 def build_index() -> None:
-    """(Re)build the FTS5 table from the procedures table."""
-    from app.catalogue.models import Procedure
-    from app.db import CatalogueSession
-
-    with CatalogueSession() as db:
-        rows = [
-            (p.id, p.title, (p.detail or {}).get("description", ""), (p.detail or {}).get("audience", ""))
-            for p in db.query(Procedure)
-        ]
-    with _engine().begin() as conn:
-        conn.execute(text(f"DROP TABLE IF EXISTS {FTS_TABLE}"))
-        conn.execute(text(
-            f"CREATE VIRTUAL TABLE {FTS_TABLE} USING fts5("
-            "id UNINDEXED, title, description, audience, tokenize='unicode61')"
-        ))
-        conn.execute(
-            text(f"INSERT INTO {FTS_TABLE} (id, title, description, audience) VALUES (:i, :t, :d, :a)"),
-            [
-                {"i": i, "t": " ".join(stems(t)), "d": " ".join(stems(d)), "a": " ".join(stems(a))}
-                for i, t, d, a in rows
-            ],
-        )
+    """(Re)build the in-memory BM25 index from the procedures table."""
+    global _cache
+    with _lock, _engine().connect() as conn:
+        sig = _signature(conn)
+        _cache = _build(conn, sig) if sig else None
 
 
-def _ready() -> bool:
-    """True when there is something to search; builds the index if only the table is missing."""
-    with _engine().connect() as conn:
-        names = {r[0] for r in conn.execute(text("SELECT name FROM sqlite_master"))}
-        if "procedures" not in names:
-            return False
-        if conn.execute(text("SELECT count(*) FROM procedures")).scalar() == 0:
-            return False
-    if FTS_TABLE not in names:
-        build_index()
-    return True
+def _catalogue() -> _Catalogue | None:
+    """The current index, rebuilt if the procedures table changed since it was built."""
+    global _cache
+    with _lock, _engine().connect() as conn:
+        sig = _signature(conn)
+        if sig is None:
+            _cache = None
+        elif _cache is None or _cache.signature != sig:
+            _cache = _build(conn, sig)
+        return _cache
 
 
 def _filter_sql(filters: SearchFilters) -> tuple[str, dict]:
@@ -119,50 +150,72 @@ def _in_category(categories: list[list[str]], prefix: list[str] | None) -> bool:
     return any(path[: len(prefix)] == prefix for path in categories)
 
 
+def _summaries(conn, ids: list[str], scores: dict[str, float]) -> list[ProcedureSummary]:
+    if not ids:
+        return []
+    marks = ", ".join(f":i{n}" for n in range(len(ids)))
+    rows = conn.execute(
+        text(f"SELECT {SUMMARY_COLS} FROM procedures p WHERE p.id IN ({marks})"),
+        {f"i{n}": i for n, i in enumerate(ids)},
+    ).mappings().all()
+    by_id = {r["id"]: r for r in rows}
+    return [
+        ProcedureSummary(
+            id=i,
+            title=by_id[i]["title"],
+            summary=by_id[i]["summary"],
+            categories=json.loads(by_id[i]["categories"]),
+            profiles=json.loads(by_id[i]["profiles"]),
+            online=bool(by_id[i]["online"]),
+            organism=by_id[i]["organism"],
+            score=round(scores[i], 3) if i in scores else None,
+        )
+        for i in ids
+        if i in by_id
+    ]
+
+
 def search(query: str | None, filters: SearchFilters, limit: int = 20) -> list[ProcedureSummary]:
     """Empty query → filtered listing ordered by title. Otherwise BM25 ranking."""
-    import json
-
-    if not _ready():
+    cat = _catalogue()
+    if cat is None:
         return []
     where, params = _filter_sql(filters)
-    terms = list(dict.fromkeys(stems(query or "")))
-    cols = "p.id, p.title, p.summary, p.categories, p.profiles, p.online, p.organism, p.latest_edition"
-    if terms:
-        params["match"] = " OR ".join(f'"{t}"' for t in terms)
-        sql = (
-            f"SELECT {cols}, -bm25({FTS_TABLE}, {', '.join(map(str, WEIGHTS))}) AS score "
-            f"FROM {FTS_TABLE} f JOIN procedures p ON p.id = f.id "
-            f"WHERE {FTS_TABLE} MATCH :match{where} ORDER BY score DESC"
-        )
-    else:
-        sql = f"SELECT {cols}, NULL AS score FROM procedures p WHERE 1 = 1{where} ORDER BY p.title"
-    with _engine().connect() as conn:
-        rows = conn.execute(text(sql), params).mappings().all()
+    terms = stems(query or "")
 
-    rows = [
-        {**r, "categories": json.loads(r["categories"]), "profiles": json.loads(r["profiles"])}
-        for r in rows
-    ]
-    rows = [r for r in rows if _in_category(r["categories"], filters.category)]
-    by_id = {r["id"]: r for r in rows}
-    out, seen = [], set()
-    for r in rows:
-        key = r["latest_edition"] or r["id"]
-        if key in seen:
-            continue
-        seen.add(key)
-        shown = by_id.get(key, r)  # the latest edition, when it also passes the filters
-        out.append(ProcedureSummary(
-            id=shown["id"],
-            title=shown["title"],
-            summary=shown["summary"],
-            categories=shown["categories"],
-            profiles=shown["profiles"],
-            online=bool(shown["online"]),
-            organism=shown["organism"],
-            score=round(r["score"], 3) if r["score"] is not None else None,
-        ))
-        if len(out) == limit:
-            break
-    return out
+    with _engine().connect() as conn:
+        if not terms:
+            ordered = [r[0] for r in conn.execute(
+                text(f"SELECT p.id FROM procedures p WHERE 1 = 1{where} ORDER BY p.title"), params
+            )]
+            scores: dict[str, float] = {}
+            allowed = set(ordered)
+        else:
+            allowed = None
+            if where:
+                allowed = {r[0] for r in conn.execute(
+                    text(f"SELECT p.id FROM procedures p WHERE 1 = 1{where}"), params
+                )}
+            scores = cat.index.score(terms, PARAMS, allowed)
+            ordered = sorted(scores, key=lambda i: (-scores[i], i))
+
+        def passes(i: str) -> bool:
+            return (allowed is None or i in allowed) and _in_category(cat.categories[i], filters.category)
+
+        shown, seen = [], set()
+        for i in ordered:
+            if not passes(i):
+                continue
+            key = cat.latest.get(i, i)
+            if key in seen:
+                continue
+            seen.add(key)
+            # Show the latest edition when it also passes the filters, with the best score of the
+            # series (that of `i`, the first edition reached in score order).
+            display = key if key != i and passes(key) else i
+            if terms:
+                scores[display] = scores[i]
+            shown.append(display)
+            if len(shown) == limit:
+                break
+        return _summaries(conn, shown, scores)

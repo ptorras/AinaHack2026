@@ -8,6 +8,7 @@ from fastapi.testclient import TestClient
 
 from app.agents.tools import call
 from app.catalogue import search
+from app.catalogue.bm25 import BM25Params
 from app.catalogue.eval_search import evaluate
 from app.catalogue.ingest import BUNDLE_DIR, load_bundle
 from app.catalogue.search import PROCEDURE_TYPES, SearchFilters
@@ -79,8 +80,22 @@ def test_yearly_editions_appear_once_as_the_latest():
 def test_seed_queries_quality():
     res = evaluate()
     assert res["R@10"] >= 0.75 and res["R@5"] >= 0.65 and res["MRR"] >= 0.7
-    assert evaluate((3.0, 1.0, 0.0))["R@10"] >= 0.75  # weights override, then restored
-    assert search.WEIGHTS == (0.0, 2.0, 1.0, 0.5)
+    saved = search.PARAMS
+    assert evaluate(BM25Params(weights=(3.0, 1.0, 0.0)))["R@10"] >= 0.75  # override, then restored
+    assert search.PARAMS == saved
+
+
+def test_index_follows_a_new_ingest():
+    from app.catalogue.ingest import load, read_bundle, to_detail
+
+    records, _ = read_bundle()
+    one = next(r for r in records if r["id"] == "9444")
+    load([to_detail(one)], {"9444": {"tipus": one["tipus"], "latest_edition": ""}})
+    try:
+        assert ids(search.search("preinscripció", SearchFilters(), 5)) == ["9444"]
+    finally:
+        load_bundle()
+    assert len(search.search("preinscripció", SearchFilters(), 20)) > 1
 
 
 def test_agent_tool_uses_tipus_profile_and_limit():

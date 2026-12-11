@@ -1,6 +1,6 @@
 """Catalan text normalisation for search: accent folding, stop words and prefix stemming.
 
-Both the index and the queries go through `stems()`, so FTS5 only ever sees stems. Prefix-6
+Both the index and the queries go through `stems()`, so BM25 (bm25.py) only sees stems. Prefix-6
 stemming (keep the first six letters) gave the best recall on the seed queries of the
 tramits-assistant evaluation: it joins "subvenció"/"subvencions" and "beca"/"beques" without a
 language-specific stemmer.
