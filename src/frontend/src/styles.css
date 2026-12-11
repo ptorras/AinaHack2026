@@ -100,3 +100,15 @@ button.demo-button { cursor: pointer; font: inherit; }
 .map-missing { background: #fff1d6; color: #8a5a00; }
 .map-answered { background: #e3eefc; color: #1d4f91; }
 .map-skipped { background: #eee; color: #666; }
+
+/* Answer card in the chat (#70) */
+.answer-card { margin-top: 8px; background: #fff; border: 1px solid #ccd6f0; border-radius: 8px; padding: 8px; display: flex; flex-direction: column; gap: 8px; white-space: normal; }
+.answer-card.done { border-style: dashed; color: #1d4f91; }
+.answer-row { display: flex; flex-direction: column; gap: 4px; }
+.answer-row > label { font-weight: 600; font-size: 0.85rem; }
+.answer-input { display: flex; gap: 8px; align-items: center; }
+.answer-input input:not([type="checkbox"]), .answer-input select { flex: 1; min-width: 0; }
+.answer-skip { font-size: 0.8rem; color: #666; white-space: nowrap; display: flex; gap: 2px; align-items: center; }
+.answer-actions { display: flex; gap: 8px; align-items: center; justify-content: space-between; }
+.ask-chat { margin-left: 8px; }
+.ask-chat.small { padding: 0 4px; font-size: 0.75rem; }

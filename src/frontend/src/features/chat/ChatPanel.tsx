@@ -5,6 +5,7 @@ import { api } from "../../api/client";
 import { t } from "../../i18n/ca";
 import { useWorkspace, visibleMessages } from "../../state/workspace";
 import { DemoCards } from "../demo/DemoCards";
+import { AnswerCard } from "./AnswerCard";
 import { demoAnswer, demoQuestion, type DemoMessage } from "../demo/demoAnswer";
 
 export function ChatPanel() {
@@ -33,6 +34,7 @@ export function ChatPanel() {
     setDraft("");
     setBusy(true);
     try {
+      // Only role and content: answer cards (#70) keep their data in the browser.
       const history = messages.map(({ role, content, procedure_id, step_id }) => ({ role, content, procedure_id, step_id }));
       const res = await api.chat({ message: content, context: state.context(), history });
       state.addMessage({ ...tag, ...res.message });
@@ -64,6 +66,7 @@ export function ChatPanel() {
           <div key={i} className={`msg msg-${m.role}`}>
             {m.content}
             {(m as DemoMessage).demo && <DemoCards procedures={(m as DemoMessage).demo!} />}
+            {m.missing && m.cardId && <AnswerCard cardId={m.cardId} request={m.missing} />}
           </div>
         ))}
       </div>

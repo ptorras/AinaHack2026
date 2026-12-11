@@ -9,11 +9,13 @@ import type {
   FillPlan,
   FormField,
   FormRef,
+  MissingValueRequest,
   StepStatus,
   UIAction,
   WorkspaceContext,
 } from "../api/types";
 import type { PdfForm } from "../../../shared/pdf-fill/pdf-fill";
+import { t } from "../i18n/ca";
 
 /** A PDF shown in the Workspace viewer: a URL the browser can fetch, or a local file. */
 export type PdfSource = { title: string } & ({ url: string } | { file: File });
@@ -37,6 +39,20 @@ export interface FillSession {
   typed: Record<string, string>; // typed by hand into the form
   skipped: string[];
 }
+
+/**
+ * A chat message that carries an answer card (#70). The card data stays in the browser: the chat
+ * sends only `role` and `content` (the card's question text) as history, never `missing` or answers.
+ */
+export interface CardMessage extends ChatMessage {
+  missing?: MissingValueRequest;
+  cardId?: string;
+}
+
+/** What a submitted card shows instead of its inputs: counts only, no values. */
+export interface CardResult { answered: number; skipped: number }
+
+let cardSeq = 0;
 
 /** Initial statuses from the mapping plan (mirrors FillContext.from_plan in schemas.py). */
 export function baseStatuses(fields: FormField[], plan: FillPlan): Record<string, FillFieldStatus> {
@@ -87,7 +103,8 @@ interface WorkspaceState {
   stepId: string | null;
   caseId: number | null;
   filters: Record<string, unknown>;
-  messages: ChatMessage[];
+  messages: CardMessage[];
+  cards: Record<string, CardResult>; // submitted answer cards (#70)
   pendingFill: Record<string, unknown> | null; // payload of open_fill / request_missing_value
   pdf: PdfSource | null; // PDF open in the Workspace viewer (#47)
   pdfForm: PdfForm | null; // its live form: collectFields / applyValues / undo, for the fill dialog (#26)
@@ -99,7 +116,7 @@ interface WorkspaceState {
   selectStep: (id: string | null) => void;
   setFilters: (f: Record<string, unknown>) => void;
   setCase: (id: number | null) => void;
-  addMessage: (m: ChatMessage) => void;
+  addMessage: (m: CardMessage) => void;
   setPendingFill: (p: Record<string, unknown> | null) => void;
   openPdf: (source: PdfSource) => void;
   closePdf: () => void;
@@ -112,6 +129,10 @@ interface WorkspaceState {
   /** Values the user typed into the form itself (replaces the previous set for these fields). */
   setTyped: (values: Record<string, string>, fieldIds: string[]) => void;
   clearFill: () => void;
+  /** Show an answer card in the chat for these fields (default: every pending one), as the agent
+   *  does with request_missing_values. Until #69, the mapping table's buttons call this. */
+  askInChat: (fieldIds?: string[], reason?: string) => void;
+  submitCard: (cardId: string, values: Record<string, string>, skipped: string[]) => void;
   context: () => WorkspaceContext;
   applyActions: (actions: UIAction[]) => void;
 }
@@ -124,6 +145,7 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
   caseId: null,
   filters: {},
   messages: [],
+  cards: {},
   pendingFill: null,
   pdf: null,
   pdfForm: null,
@@ -184,6 +206,20 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
       return { fill: { ...s.fill, typed, answers } };
     }),
   clearFill: () => set({ fill: null }),
+  askInChat: (fieldIds, reason) => {
+    const { fill, applyActions } = get();
+    if (!fill) return;
+    const wanted = fieldIds ? new Set(fieldIds) : null;
+    const fields = pendingFields(fill).filter((f) => !wanted || wanted.has(f.field_id));
+    if (!fields.length) return;
+    const payload: MissingValueRequest = { form: fill.form, fields, reason: reason ?? null };
+    applyActions([{ type: "request_missing_value", payload: payload as unknown as Record<string, unknown> }]);
+  },
+  submitCard: (cardId, values, skipped) => {
+    get().answerFields(values, skipped);
+    const answered = Object.values(values).filter(Boolean).length;
+    set((s) => ({ cards: { ...s.cards, [cardId]: { answered, skipped: skipped.length } } }));
+  },
 
   context: () => {
     const s = get();
@@ -217,9 +253,21 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
           console.info("set_step_status", p.step_id, p.status as StepStatus);
           break;
         case "open_fill":
-        case "request_missing_value":
           s.setPendingFill({ type: a.type, ...p });
           break;
+        case "request_missing_value": {
+          // Shown as an answer card in the chat (#70). Values typed there go to the fill store only.
+          const req = p as unknown as MissingValueRequest;
+          s.addMessage({
+            role: "assistant",
+            content: req.reason || t.fillAskDefault(req.fields.length),
+            procedure_id: s.procedureId,
+            step_id: s.stepId,
+            missing: req,
+            cardId: `card-${++cardSeq}`,
+          });
+          break;
+        }
       }
     }
   },

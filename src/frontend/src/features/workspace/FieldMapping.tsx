@@ -5,7 +5,7 @@ import { useEffect, useState } from "react";
 import { api } from "../../api/client";
 import type { FillFieldStatus, FillPlan, FormField, FormRef } from "../../api/types";
 import { t } from "../../i18n/ca";
-import { fieldStatus, useWorkspace } from "../../state/workspace";
+import { fieldStatus, pendingFields, useWorkspace } from "../../state/workspace";
 
 const STATUS_LABEL: Record<FillFieldStatus, string> = {
   autofill: t.mapReady,
@@ -35,6 +35,7 @@ export function FieldMapping({
   const [error, setError] = useState<string | null>(null);
   const startFill = useWorkspace((s) => s.startFill);
   const fill = useWorkspace((s) => s.fill);
+  const askInChat = useWorkspace((s) => s.askInChat);
 
   useEffect(() => {
     let cancelled = false;
@@ -64,11 +65,15 @@ export function FieldMapping({
   const statusOf = (id: string): FillFieldStatus =>
     session ? fieldStatus(session, id) : !byField.has(id) ? "unmapped" : plan.missing.includes(id) ? "missing_value" : "autofill";
   const answered = fields.filter((f) => statusOf(f.field_id) === "answered").length;
+  const pending = session ? pendingFields(session).length : 0;
   return (
     <div className="field-mapping">
       <p>
         <strong>{t.mapSummary(fields.length, plan.items.length, plan.missing.length)}</strong>
         {answered > 0 && <> · <strong>{t.fillAnsweredCount(answered)}</strong></>}
+        {pending > 0 && (
+          <button className="ask-chat" onClick={() => askInChat()}>💬 {t.fillAskAll(pending)}</button>
+        )}
         <br />
         <small className="hint">{t.mapPrivacy}</small>
       </p>
@@ -100,6 +105,11 @@ export function FieldMapping({
                   <span className={`map-status ${STATUS_CLASS[statusOf(f.field_id)]}`}>
                     {STATUS_LABEL[statusOf(f.field_id)]}
                   </span>
+                  {session && ["missing_value", "unmapped", "skipped"].includes(statusOf(f.field_id)) && (
+                    <button className="ask-chat small" title={t.fillAskOne} onClick={() => askInChat([f.field_id])}>
+                      💬
+                    </button>
+                  )}
                 </td>
               </tr>
             );

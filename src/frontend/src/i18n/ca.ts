@@ -93,6 +93,22 @@ export const t = {
   mapReady: "a punt",
   fillAnswered: "respost",
   fillSkipped: "omès",
+  fillAskAll: (n: number) => `Pregunta-ho al xat (${n})`,
+  fillAskOne: "Pregunta-ho al xat",
+  fillAskDefault: (n: number) =>
+    n === 1
+      ? "Aquest camp del formulari no és al teu dipòsit. Me'l pots indicar aquí?"
+      : `Aquests ${n} camps del formulari no són al teu dipòsit. Me'ls pots indicar aquí?`,
+  fillSkip: "Omet",
+  fillChoose: "Tria…",
+  fillYes: "Sí",
+  fillNo: "No",
+  fillFileUnsupported: "Adjunta el fitxer directament al formulari",
+  fillCardSubmit: "Omple el formulari",
+  fillCardPrivacy: "Aquestes dades van directament al formulari: l'agent no les veu.",
+  fillCardDone: (answered: number, skipped: number) =>
+    `${answered} ${answered === 1 ? "camp respost" : "camps resposts"}` + (skipped ? ` · ${skipped} omesos` : ""),
+  fillCardClosed: "El formulari d'aquesta pregunta ja no està obert.",
   fillAnsweredCount: (n: number) => `${n} ${n === 1 ? "resposta teva" : "respostes teves"}`,
   mapNoFields: "No s'han trobat camps en aquest formulari.",
   mapPreview: "Mostra les claus al formulari",
