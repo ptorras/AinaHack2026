@@ -5,6 +5,8 @@ import os
 import tempfile
 
 os.environ["DATA_DIR"] = tempfile.mkdtemp(prefix="aina-test-")
+os.environ["EMBEDDING_MODEL"] = ""  # no API calls; dense search is tested with a fake
+os.environ["RERANK_MODEL"] = ""
 
 import pytest
 from sqlalchemy import delete
