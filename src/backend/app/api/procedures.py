@@ -2,7 +2,14 @@ from fastapi import APIRouter, HTTPException, Query
 
 from app.catalogue import service
 from app.catalogue.search import SearchFilters
-from app.schemas import CategoryNode, ProcedureDetail, ProcedureFlow, ProcedureSummary
+from app.schemas import (
+    CategoryNode,
+    FinderResult,
+    FindRequest,
+    ProcedureDetail,
+    ProcedureFlow,
+    ProcedureSummary,
+)
 
 router = APIRouter(prefix="/procedures", tags=["procedures"])
 
@@ -21,6 +28,14 @@ def search(
         category=category, profile=profile, online=online, organism=organism, tipus=tipus
     )
     return service.search_procedures(q, filters, limit)
+
+
+@router.post("/find", response_model=FinderResult)
+def find(body: FindRequest):
+    """Procedure finder (#93): a request in the user's own words → up to 3 procedures."""
+    from app.agents.procedure_finder import find_procedure
+
+    return find_procedure(body.request)
 
 
 @router.get("/categories", response_model=list[CategoryNode])

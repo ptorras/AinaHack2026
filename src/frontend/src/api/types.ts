@@ -19,6 +19,28 @@ export interface CategoryNode {
   children: CategoryNode[];
 }
 
+/** Procedure finder (#93): POST /procedures/find. */
+export interface FoundProcedure {
+  id: string;
+  title: string;
+  url: string | null;
+  reason: string;
+}
+
+export interface FinderSearch {
+  query: string;
+  tipus: string | null;
+  profile: string | null;
+  results: string[];
+}
+
+export interface FinderResult {
+  procedures: FoundProcedure[];
+  question: string | null;
+  searches: FinderSearch[];
+  fallback: "model_unavailable" | "no_answer" | null;
+}
+
 export type ChannelKind =
   | "internet" | "presencial" | "videoatencio" | "telefonic" | "email" | "postal" | "mobil";
 

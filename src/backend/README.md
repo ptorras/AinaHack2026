@@ -8,6 +8,7 @@ cp .env.example .env          # add LLM_API_KEY
 uv sync                       # add --extra search / --extra office when needed
 uv run python -m app.catalogue.ingest   # load the bundled GenCat catalogue (app/catalogue/data)
 uv run python -m app.catalogue.eval_search   # search quality (R@5, R@10, MRR) on the seed queries
+uv run python -m app.agents.eval_finder      # procedure finder vs BM25 top 3 (calls the model API)
 uv run uvicorn app.main:app --reload    # http://localhost:8000/docs
 uv run pytest
 ```

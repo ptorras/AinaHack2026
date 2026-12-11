@@ -3,7 +3,7 @@
 BACKEND := src/backend
 FRONTEND := src/frontend
 
-.PHONY: help setup dev dev-mock backend frontend mock-form ingest eval-search vault-snapshot test lint build clean
+.PHONY: help setup dev dev-mock backend frontend mock-form ingest eval-search eval-finder vault-snapshot test lint build clean
 
 help: ## Show this help
 	@grep -E '^[a-z-]+:.*## ' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*## "}; {printf "  \033[36m%-10s\033[0m %s\n", $$1, $$2}'
@@ -34,6 +34,9 @@ ingest: ## Load the GenCat catalogue into data/
 
 eval-search: ## Search quality (R@5, R@10, MRR) on the seed queries; run ingest first
 	cd $(BACKEND) && uv run python -m app.catalogue.eval_search
+
+eval-finder: ## Procedure finder vs BM25 top 3 on natural-language and seed queries; calls the model API
+	cd $(BACKEND) && uv run python -m app.agents.eval_finder
 
 vault-snapshot: ## Reset the local vault to fixtures/vault/NAME.json (make vault-snapshot NAME=demo)
 	cd $(BACKEND) && uv run python -m app.vault.snapshots $(NAME)

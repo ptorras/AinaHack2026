@@ -37,6 +37,7 @@ export const api = {
   procedures: {
     search: (p: { q?: string; category?: string[]; profile?: string; online?: boolean; limit?: number }) =>
       request<T.ProcedureSummary[]>("GET", `/procedures${qs(p)}`),
+    find: (text: string) => request<T.FinderResult>("POST", "/procedures/find", { request: text }),
     categories: () => request<T.CategoryNode[]>("GET", "/procedures/categories"),
     get: (id: string) => request<T.ProcedureDetail>("GET", `/procedures/${id}`),
     flow: (id: string, modality?: string) =>
