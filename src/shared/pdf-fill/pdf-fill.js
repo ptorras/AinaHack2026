@@ -11,6 +11,9 @@
 //   form.readValues(ids?)     { field_id: string } of non-empty current values (trusted side only:
 //                             the fill store and saving to the vault, never the agent; #71)
 //   form.onUserInput(cb)      cb(field_id) when the user edits a field by hand → unsubscribe()
+//   form.onUserFocus(cb)      cb(field_id) when the user focuses a field in the PDF → unsubscribe()
+//   form.pageOf(id)           1-based page number of a field (null if unknown)
+//   await form.focusField(id) scroll to the field, highlight it and put the cursor in it → found?
 //   await form.save()         → Uint8Array of the filled PDF
 //   form.destroy()
 //
@@ -187,21 +190,56 @@ export async function openPdfForm({ pdfjsLib, viewerLib, container, source, asse
     if (f.source === "acro") for (const w of f.widgets) byWidget.set(String(w.id), f.id);
     else for (const d of f.domIds) byDom.set(String(d), f.id);
   }
-  function onUserInput(cb) {
-    // pdf.js writes the value into its storage in the control's own listener, which runs before
-    // this bubbling one, so readValues() already sees it.
+  function fieldOf(target) {
+    const el = target?.closest?.("[data-element-id], [fieldid]");
+    if (!el) return null;
+    return byWidget.get(el.getAttribute("data-element-id")) ?? byDom.get(el.getAttribute("fieldid")) ?? null;
+  }
+
+  function listen(events, cb) {
     const handler = (e) => {
-      const el = e.target.closest?.("[data-element-id], [fieldid]");
-      if (!el) return;
-      const id = byWidget.get(el.getAttribute("data-element-id")) ?? byDom.get(el.getAttribute("fieldid"));
+      const id = fieldOf(e.target);
       if (id) cb(id);
     };
-    container.addEventListener("input", handler);
-    container.addEventListener("change", handler);
+    for (const ev of events) container.addEventListener(ev, handler);
     return () => {
-      container.removeEventListener("input", handler);
-      container.removeEventListener("change", handler);
+      for (const ev of events) container.removeEventListener(ev, handler);
     };
+  }
+
+  // pdf.js writes the value into its storage in the control's own listener, which runs before
+  // this bubbling one, so readValues() already sees it.
+  const onUserInput = (cb) => listen(["input", "change"], cb);
+  const onUserFocus = (cb) => listen(["focusin"], cb);
+
+  function pageOf(id) {
+    const f = byId.get(id);
+    if (!f) return null;
+    if (f.source === "acro") return Math.min(...f.widgets.map((w) => w.page)) || null;
+    return f.page || null;
+  }
+
+  let focusTimer = null;
+  async function focusField(id, { timeout = 3000 } = {}) {
+    const f = byId.get(id);
+    if (!f) return false;
+    const page = pageOf(id);
+    // Bring the page into view first: pages render lazily, so the field's control may not exist yet.
+    if (page && !domFor(f).length) viewer.scrollPageIntoView({ pageNumber: page });
+    const start = Date.now();
+    let el = null;
+    while (!(el = domFor(f)[0]?.[1]) && Date.now() - start < timeout) {
+      await new Promise((r) => setTimeout(r, 50));
+    }
+    if (!el) return false;
+    el.scrollIntoView({ block: "center", behavior: "smooth" });
+    el.focus({ preventScroll: true });
+    for (const [, e] of domFor(f)) e.classList.add("aina-focus");
+    clearTimeout(focusTimer);
+    focusTimer = setTimeout(() => {
+      for (const [, e] of domFor(f)) e.classList.remove("aina-focus");
+    }, 1600);
+    return true;
   }
 
   return {
@@ -218,6 +256,9 @@ export async function openPdfForm({ pdfjsLib, viewerLib, container, source, asse
     undo,
     readValues,
     onUserInput,
+    onUserFocus,
+    pageOf,
+    focusField,
     save: () => pdf.saveDocument(),
     destroy: () => {
       viewer.setDocument(null);
@@ -256,7 +297,7 @@ async function extractAcroForm(pdf) {
         };
         byName.set(a.fieldName, f);
       }
-      f.widgets.push({ id: a.id, buttonValue: a.buttonValue });
+      f.widgets.push({ id: a.id, buttonValue: a.buttonValue, page: p });
       f.initial.set(a.id, f.type === "radio" ? a.fieldValue === a.buttonValue
         : f.type === "checkbox" ? a.fieldValue === a.exportValue : a.fieldValue);
       if (f.type === "radio" && a.buttonValue && !f.options.some((o) => o.value === a.buttonValue)) {
@@ -276,7 +317,7 @@ function xfaText(node) {
 
 function extractXfa(pdf) {
   const byKey = new Map();
-  const walk = (node, parent) => {
+  const walk = (node, parent, page) => {
     if (!node || typeof node !== "object") return;
     const attrs = node.attributes || {};
     if (CONTROLS.includes(node.name) && (attrs.dataId || attrs.fieldId)) {
@@ -294,6 +335,7 @@ function extractXfa(pdf) {
           type,
           label: (type === "radio" ? attrs["aria-label"] : caption || attrs["aria-label"]) || attrs.title || key,
           source: "xfa",
+          page,
           domIds: [],
           initial: attrs.value ?? (typeof node.value === "string" ? node.value : undefined),
           options:
@@ -312,8 +354,9 @@ function extractXfa(pdf) {
         f.options.push({ value: String(attrs.xfaOn), label: caption || String(attrs.xfaOn) });
       }
     }
-    for (const c of node.children || []) walk(c, node);
+    for (const c of node.children || []) walk(c, node, page);
   };
-  walk(pdf.allXfaHtml, null);
+  // The root's children are the pages, in order.
+  (pdf.allXfaHtml?.children || []).forEach((pageNode, i) => walk(pageNode, pdf.allXfaHtml, i + 1));
   return [...byKey.values()];
 }

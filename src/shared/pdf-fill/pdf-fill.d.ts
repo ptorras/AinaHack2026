@@ -24,6 +24,12 @@ export interface PdfForm {
   readValues(fieldIds?: string[]): Record<string, string>;
   /** Called with the field_id whenever the user edits a field by hand. Returns unsubscribe. */
   onUserInput(callback: (fieldId: string) => void): () => void;
+  /** Called with the field_id whenever the user focuses a field in the PDF. Returns unsubscribe. */
+  onUserFocus(callback: (fieldId: string) => void): () => void;
+  /** 1-based page of a field, or null. */
+  pageOf(fieldId: string): number | null;
+  /** Scroll to the field, highlight it and focus it. Resolves to false if it never rendered. */
+  focusField(fieldId: string, options?: { timeout?: number }): Promise<boolean>;
   save(): Promise<Uint8Array>;
   destroy(): Promise<void>;
 }

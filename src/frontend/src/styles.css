@@ -87,6 +87,7 @@ label.check input { width: auto; }
 .pdf-host { position: relative; flex: 1; min-height: 400px; border: 1px solid #ddd; border-radius: 8px; background: #f4f4f6; }
 .pdf-container { position: absolute; inset: 0; overflow: auto; }
 .pdf-host .aina-filled { background-color: #fff7c2 !important; outline: 2px solid #f0c000; }
+.pdf-host .aina-focus { outline: 3px solid #2f6fdd !important; outline-offset: 1px; box-shadow: 0 0 0 6px rgba(47,111,221,0.25); transition: box-shadow 0.3s; }
 button.demo-button { cursor: pointer; font: inherit; }
 
 /* Field → vault key plan (#64) */
