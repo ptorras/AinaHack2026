@@ -7,7 +7,11 @@ from starlette.background import BackgroundTask
 from app.forms import service
 from app.schemas import (
     ConsentToken,
+    ExplainRequest,
     ExtensionFillValues,
+    FieldAnswer,
+    FieldExplanations,
+    FieldQuestion,
     FillConsent,
     FillPlan,
     FillRequest,
@@ -50,6 +54,24 @@ def inspect(form: FormRef):
         raise HTTPException(400, str(e)) from None
     except NotImplementedError as e:
         raise HTTPException(501, str(e)) from None
+
+
+@router.post("/explain", response_model=FieldExplanations)
+def explain(body: ExplainRequest):
+    """Plain-language Catalan help per field for the fill panel (#78). Value-free."""
+    from app.agents import field_help
+
+    return FieldExplanations(
+        explanations=field_help.explain(body.form, body.fields, body.procedure_title)
+    )
+
+
+@router.post("/ask", response_model=FieldAnswer)
+def ask(body: FieldQuestion):
+    """Single-turn question about one field (#80), until the chat loop (#20) handles it."""
+    from app.agents import field_help
+
+    return field_help.ask(body)
 
 
 @router.post("/map", response_model=FillPlan)

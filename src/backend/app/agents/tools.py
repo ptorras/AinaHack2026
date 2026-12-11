@@ -4,18 +4,37 @@ vault/service.py). `ui_*` tools (and `request_missing_values`) do not act; they 
 returned to the frontend as UIAction objects.
 
 The chat loop uses `schemas()` for the `tools=` argument and `call()` to run a tool call; `call()`
-never raises, so a failing tool becomes an error result the model can recover from.
+never raises, so a failing tool becomes an error result the model can recover from. The loop passes
+the request's `WorkspaceContext` to `call()`; tools that need it (e.g. `request_missing_values`,
+which builds its payload from `context.fill`) read it with `current_context()`. It is not a tool
+parameter, so the model cannot forge it.
 """
 
 import json
 from collections.abc import Callable
+from contextvars import ContextVar
 from dataclasses import dataclass
 from typing import Any
 
 from pydantic import BaseModel
 
 from app.catalogue.search import PROCEDURE_TYPES
-from app.schemas import FormRef, StepStatus, UIAction, UIActionType
+from app.schemas import (
+    FormField,
+    FormRef,
+    MissingValueRequest,
+    StepStatus,
+    UIAction,
+    UIActionType,
+    WorkspaceContext,
+)
+
+_CONTEXT: ContextVar[WorkspaceContext | None] = ContextVar("workspace_context", default=None)
+
+
+def current_context() -> WorkspaceContext | None:
+    """The WorkspaceContext of the chat request whose tool call is running."""
+    return _CONTEXT.get()
 
 
 @dataclass
@@ -68,8 +87,20 @@ class ToolResult:
     ui_action: UIAction | None = None
 
 
-def call(name: str, arguments: str | dict[str, Any] | None) -> ToolResult:
+def call(
+    name: str,
+    arguments: str | dict[str, Any] | None,
+    context: WorkspaceContext | None = None,
+) -> ToolResult:
     """Run one tool call from the model. Errors become `{"error": ...}` results."""
+    token = _CONTEXT.set(context)
+    try:
+        return _call(name, arguments)
+    finally:
+        _CONTEXT.reset(token)
+
+
+def _call(name: str, arguments: str | dict[str, Any] | None) -> ToolResult:
     t = REGISTRY.get(name)
     if t is None:
         return _error(f"unknown tool {name!r}")
@@ -243,12 +274,23 @@ def _ui(action: UIActionType, **payload: Any) -> UIAction:
 
 @tool(
     "request_missing_values",
-    "Open the secure input dialog so the user types data that is not in the vault. Use this "
-    "instead of ever asking for personal data in the chat.",
+    "Ask the user for fields of the open form that the vault could not fill (status "
+    "missing_value or unmapped in the workspace context). Highlights them in the fill panel "
+    "next to the form, where the user types the values; you never see them, only the new statuses. "
+    "Group related fields (e.g. the whole address) in one call. Never ask for personal data in "
+    "the chat text itself.",
     _obj(
         {
-            "field_ids": {"type": "array", "items": _STR, "minItems": 1},
-            "reason": {"type": "string", "description": "Short explanation shown to the user"},
+            "field_ids": {
+                "type": "array",
+                "items": _STR,
+                "minItems": 1,
+                "description": "field_ids from the open form in the workspace context",
+            },
+            "reason": {
+                "type": "string",
+                "description": "Short Catalan explanation shown on the card",
+            },
         },
         ["field_ids"],
     ),
@@ -257,7 +299,19 @@ def _ui(action: UIActionType, **payload: Any) -> UIAction:
 def request_missing_values(field_ids: list[str], reason: str | None = None):
     if not field_ids:
         raise ValueError("field_ids must not be empty")
-    return _ui(UIActionType.REQUEST_MISSING_VALUE, field_ids=list(field_ids), reason=reason)
+    ctx = current_context()
+    if ctx is None or ctx.fill is None:
+        raise ValueError("no form is open in the workspace")
+    askable = {f.field_id: f for f in ctx.fill.pending()}
+    unknown = [i for i in field_ids if i not in askable]
+    if unknown:
+        raise ValueError(f"not pending fields of the open form: {unknown}")
+    fields = [
+        FormField.model_validate(askable[i].model_dump(include=set(FormField.model_fields)))
+        for i in dict.fromkeys(field_ids)
+    ]
+    req = MissingValueRequest(form=ctx.fill.form, fields=fields, reason=reason)
+    return UIAction(type=UIActionType.REQUEST_MISSING_VALUE, payload=req.model_dump(mode="json"))
 
 
 @tool(

@@ -1,6 +1,6 @@
 import { useEffect } from "react";
 import { useWorkspace } from "../../state/workspace";
-import { FormMappingView } from "./FieldMapping";
+import { FormMappingView } from "../fill/FormMappingView";
 import { PdfFormViewer } from "./PdfFormViewer";
 import { ProcedureBrowser } from "./ProcedureBrowser";
 import { ProcedureView } from "./ProcedureView";
