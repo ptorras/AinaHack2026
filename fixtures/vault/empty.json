@@ -1,5 +1,5 @@
 {
-  "description": "Fresh install: the vault is not initialised yet. The first password typed creates it.",
+  "description": "Instal·lació nova: el dipòsit encara no s'ha creat. La primera contrasenya que s'escrigui el crea.",
   "password": null,
   "entries": []
 }

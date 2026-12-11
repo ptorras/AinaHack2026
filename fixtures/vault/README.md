@@ -1,28 +1,30 @@
-# Vault snapshots
+# Instantànies del dipòsit
 
-Dummy vault contents for demos and debugging. **All data here is fictitious**; never put real
-personal data in this folder.
+Continguts de prova del dipòsit de dades per a demostracions i depuració. **Totes les dades són
+fictícies**: no hi poseu mai dades personals reals. El dipòsit conté les dades d'una sola persona.
 
-| Snapshot | Password | Use |
+| Instantània | Contrasenya | Ús |
 | --- | --- | --- |
-| `empty` | (none: the first password typed creates the vault) | First-run flow |
-| `demo` | `demo` | Demo persona and her son; one expired and one expiring entry |
-| `debug` | `debug` | Edge cases: all expiry states, subjects, value types, provenance, long/unicode text |
+| `empty` | (cap: la primera contrasenya que s'escrigui crea el dipòsit) | Primera execució |
+| `demo` | `demo` | Persona de demostració; una dada caducada i una a punt de caducar |
+| `debug` | `debug` | Casos límit: tots els estats de caducitat, tipus de valor, procedència, text llarg i amb caràcters especials |
 
-Format: `password` (`null` = not initialised) and `entries`, each a `VaultEntryWrite`
-(`src/backend/app/schemas.py`) plus an optional `expires_in_days`, resolved relative to the day the
-snapshot is loaded so "expired" and "expiring soon" stay true over time. `description` defaults to
-the taxonomy description.
+Format: `description`, `password` (`null` = dipòsit no creat) i `entries`. Cada entrada és un
+`VaultEntryWrite` (`src/backend/app/schemas.py`) amb un camp opcional `expires_in_days`, que es
+calcula a partir del dia en què es carrega la instantània perquè "caducada" i "caduca aviat"
+continuïn sent certs amb el temps. Si no s'indica `description`, s'agafa la de la taxonomia.
 
-## Loading a snapshot
+## Carregar una instantània
 
-Loading **wipes the local vault** (`data/app.sqlite`: entries, master password, audit log) and
-leaves it locked.
+Carregar una instantània **esborra el dipòsit local** (`data/app.sqlite`: dades, contrasenya
+mestra i registre d'auditoria) i el deixa bloquejat.
 
-- At start-up: `make dev SNAPSHOT=demo`.
-- Any time, with the backend stopped: `make vault-snapshot NAME=demo` (no `NAME` lists them).
-- With the backend running in dev mode (`make dev` turns on `DEV_MODE`):
-  `curl -X POST localhost:8000/api/dev/vault/snapshots/demo`, or the switcher in the Vault tab.
-  `GET /api/dev/vault/snapshots` lists them. Without `DEV_MODE` these routes return 404.
+- En arrencar: `make dev SNAPSHOT=demo`.
+- En qualsevol moment, amb el backend aturat: `make vault-snapshot NAME=demo` (sense `NAME` les
+  llista).
+- Amb el backend en mode de desenvolupament (`make dev` activa `DEV_MODE`):
+  `curl -X POST localhost:8000/api/dev/vault/snapshots/demo`, o el selector de la pestanya del
+  dipòsit. `GET /api/dev/vault/snapshots` les llista. Sense `DEV_MODE` aquestes rutes retornen 404.
 
-Add a snapshot by dropping a new `<name>.json` here. `make test` validates every file.
+Per afegir-ne una, deseu un fitxer `<nom>.json` en aquesta carpeta. `make test` valida tots els
+fitxers.

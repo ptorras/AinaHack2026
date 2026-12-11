@@ -14,7 +14,6 @@ import argparse
 from datetime import date, timedelta
 
 from pydantic import BaseModel, Field
-from sqlalchemy import delete
 
 from app.config import BACKEND_DIR
 from app.schemas import VaultEntryWrite
@@ -53,18 +52,18 @@ def load(name: str) -> Snapshot:
 
 def apply(name: str, today: date | None = None) -> Snapshot:
     """Replace the local vault (entries, master password, audit log) with a snapshot."""
-    from app.db import AppSession, init_db
+    from app.db import AppBase, app_engine, init_db
     from app.vault import service, session
     from app.vault.models import AuditLog, VaultEntry, VaultMeta
 
     snapshot = load(name)
     today = today or date.today()
-    init_db()
     session.lock()
-    with AppSession() as db:
-        for model in (VaultEntry, VaultMeta, AuditLog):
-            db.execute(delete(model))
-        db.commit()
+    # Recreate the vault tables rather than emptying them, so a local DB created by an older
+    # schema (e.g. with entry subjects) is brought up to date as well.
+    tables = [m.__table__ for m in (VaultEntry, VaultMeta, AuditLog)]
+    AppBase.metadata.drop_all(app_engine, tables=tables)
+    init_db()
     if snapshot.password is not None:
         session.unlock(snapshot.password)  # first unlock initialises the vault
         try:

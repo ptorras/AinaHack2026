@@ -1,5 +1,5 @@
 {
-  "description": "Edge cases for development: every expiry state, several subjects, all value types, provenance, unicode and long text, a key outside the taxonomy. Password: debug.",
+  "description": "Casos límit per al desenvolupament: tots els estats de caducitat, tots els tipus de valor, procedència, text llarg i amb caràcters especials, i una clau fora de la taxonomia. Contrasenya: debug.",
   "password": "debug",
   "entries": [
     { "key": "identity.first_name", "value": "Núria Àngels" },
@@ -20,14 +20,11 @@
     { "key": "family.large_family", "value_type": "boolean", "value": "true", "expires_in_days": 365 },
     { "key": "documents.id_scan", "value_type": "file", "value": "fixture:id_scan.pdf", "source": "doc:3" },
     { "key": "documents.photo", "value_type": "file", "value": "fixture:photo.jpg" },
-    { "key": "custom.legacy_reference", "value_type": "number", "value": "42", "description": "Key outside the taxonomy, to check how the UI copes" },
-    { "key": "identity.first_name", "subject": "partner", "value": "Jordi" },
-    { "key": "identity.nif", "subject": "partner", "value": "11111111H", "expires_in_days": 12 },
-    { "key": "identity.first_name", "subject": "child:1", "value": "Arnau" },
-    { "key": "identity.birth_date", "subject": "child:1", "value_type": "date", "value": "2015-06-01" },
-    { "key": "identity.first_name", "subject": "child:2", "value": "Laia" },
-    { "key": "health.cip", "subject": "child:2", "value": "DEBU1180101001", "expires_in_days": -365 },
-    { "key": "company.name", "subject": "company:1", "value": "Debug Serveis Informàtics, SL" },
-    { "key": "company.nif", "subject": "company:1", "value": "B00000000", "description": "Company tax ID (NIF). This description is deliberately long to check wrapping in the table and in the edit dialog without breaking the layout or pushing the action buttons off screen." }
+    { "key": "custom.legacy_reference", "value_type": "number", "value": "42", "description": "Clau fora de la taxonomia, per comprovar com ho gestiona la interfície" },
+    { "key": "identity.birth_place", "value": "Sant Feliu de Guíxols (Girona)" },
+    { "key": "identity.nationality", "value": "Andorrana", "expires_in_days": 12 },
+    { "key": "address.floor_door", "value": "Àtic 1a" },
+    { "key": "address.municipality", "value": "L'Hospitalet de Llobregat", "expires_in_days": -365 },
+    { "key": "address.country", "value": "Espanya", "description": "País de residència. Aquesta descripció és expressament llarga per comprovar que s'ajusta bé a la taula i al diàleg d'edició sense trencar la disposició ni empènyer els botons d'acció fora de la pantalla." }
   ]
 }

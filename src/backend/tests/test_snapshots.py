@@ -1,4 +1,4 @@
-"""The dummy vault snapshots (fixtures/vault) are shared with the frontend mock: keep them valid."""
+"""The dummy vault snapshots (fixtures/vault) must stay loadable."""
 
 from datetime import date
 
@@ -19,8 +19,8 @@ def test_snapshot_is_valid(name):
         assert not snapshot.entries, "an uninitialised vault cannot hold entries"
     seen = set()
     for entry in snapshot.entries:
-        assert (entry.key, entry.subject) not in seen, f"duplicate {entry.key} for {entry.subject}"
-        seen.add((entry.key, entry.subject))
+        assert entry.key not in seen, f"duplicate {entry.key}"
+        seen.add(entry.key)
         tax = BY_KEY.get(entry.key)
         if tax is not None:
             assert entry.value_type == tax.value_type, entry.key
@@ -45,8 +45,8 @@ def test_apply_loads_entries_locked():
     assert session.status()[:2] == (True, False)
     keys = service.list_keys()
     assert len(keys) == len(snapshot.entries)
-    nif = next(k for k in keys if k.key == "identity.nif" and k.subject == "self")
-    assert nif.description == "Spanish ID number (DNI/NIF) or NIE"
+    nif = next(k for k in keys if k.key == "identity.nif")
+    assert nif.description == "Número de DNI/NIF o NIE"
     session.unlock(snapshot.password)
     assert service.reveal(nif.id).value == "12345678Z"
 
