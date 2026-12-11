@@ -14,7 +14,7 @@ If you change a contract, update this file in the same PR and post a `📐 DECIS
 | D4 | Agent tools | Internal tools only: the backend agent uses OpenAI-style function calling against the BSC endpoint. No MCP server for now; the tool layer is a plain Python module so an MCP wrapper can be added later. |
 | D5 | Threat model | The LLM provider and the agent are untrusted with personal data. The local backend, the local UI and the user are trusted. Personal values never enter a prompt, a tool result, a log line or the chat history. |
 | D6 | Privacy-preserving fill | The agent sees only form field descriptors and vault key metadata. It returns a **mapping** `field_id → vault key`. Deterministic code resolves values, the user approves the full list in the UI, and code writes the values. |
-| D7 | Missing values | Values not in the vault are requested through a secure input dialog in the UI, never through the chat. The chat agent is instructed to redirect users who type personal data, and the backend redacts obvious identifiers (DNI/NIE, IBAN, phone, email) from chat input before it reaches the model. |
+| D7 | Missing values | The agent **asks** for fields the vault could not fill (status `missing_value` or `unmapped` in `WorkspaceContext.fill`) in the chat, by calling `request_missing_values`. The user **answers** in a secure card shown in the chat panel, or by typing straight into the form. The value goes from the UI to the fill store, and to `/forms/fill` as `answers`. It never enters a prompt, a tool result or the chat history: the agent only sees the field's status change to `answered` or `skipped`. Saving answers to the vault is a separate step that the user confirms (#72). The agent is told to redirect users who type personal data in the chat, and the backend redacts obvious identifiers (DNI/NIE, IBAN, phone, email) from chat input before it reaches the model. Issues: #68–#72. |
 | D8 | Vault schema | Entries have a canonical dotted key from a shared taxonomy (`identity.nif`, `address.postal_code`…), a value type, provenance, and validity dates. The vault holds one individual's data, so each key appears at most once (no dependants or companies for now). Descriptions describe the key, never the value. |
 | D9 | Vault crypto | Master password → Argon2id → key that encrypts each value with AES-GCM. The vault is unlocked per session and locks automatically after inactivity. Every value release is written to an audit log (key, purpose, time; never the value). |
 | D10 | Chat ↔ Workspace sync | Every chat request carries the current `WorkspaceContext`. The agent changes the UI only through `ui_actions` returned alongside its reply. Messages are tagged with `procedure_id` and `step_id`, and the chat panel filters on them. |
@@ -65,7 +65,7 @@ Each package is owned by one area label (`area:vault`, `area:workspace`…). Pac
 | GET / POST | `/cases`, `/cases/{id}` | List, create and update cases and step status |
 | POST | `/forms/inspect` | Upload or reference a form → `FormField[]` (no values) |
 | POST | `/forms/map` | `FormField[]` → `FillPlan` (agent mapping, D6) |
-| POST | `/forms/fill` | `FillPlan` + `consent_token` → filled file |
+| POST | `/forms/fill` | `FormFillRequest {consent_token, answers}` → filled file. `answers` holds values the user typed for fields with no vault value (D7) |
 | POST | `/chat` | `ChatRequest` → `ChatResponse` (SSE streaming later) |
 | POST | `/extension/pair`, `/extension/fill-values` | Extension pairing, and resolving a consented `FillPlan` to values for the content script |
 
@@ -75,13 +75,14 @@ Each package is owned by one area label (`area:vault`, `area:workspace`…). Pac
 - `FormField {field_id, label, field_type, context, options?}`: what the agent sees of a form.
 - `FillPlan {form_ref, items: [{field_id, vault_key, confidence}], missing: [field_id]}`: agent output, value-free.
 - `FillConsent {plan, approved_field_ids}` → backend issues a single-use `consent_token`.
-- `WorkspaceContext {tab, procedure_id?, modality_id?, step_id?, case_id?}`
+- `WorkspaceContext {tab, procedure_id?, modality_id?, step_id?, case_id?, filters, fill?}`
+- `FillContext {form, fields: [FillFieldState]}`, where `FillFieldState` is a `FormField` plus `status` (`autofill | missing_value | unmapped | answered | skipped`) and `vault_key?`. It is built from the `FillPlan` with `FillContext.from_plan`, then updated by the UI as the user answers. Never carries a value.
 - `ChatRequest {message, context, history_ids?}` / `ChatResponse {message, ui_actions: UIAction[]}`
-- `UIAction {type: "select_procedure" | "select_step" | "set_filters" | "set_step_status" | "open_fill" | "request_missing_value", payload}`
+- `UIAction {type: "select_procedure" | "select_step" | "set_filters" | "set_step_status" | "open_fill" | "request_missing_value", payload}`. For `request_missing_value`, the payload is a `MissingValueRequest {form, fields: FormField[], reason?}` that the backend builds from `WorkspaceContext.fill`, so the agent can't invent fields.
 
 ### Agent tools (function calling, D4)
 
-`search_procedures(query, filters)`, `get_procedure(id)`, `get_flow(id, modality)`, `list_vault_keys()`, `propose_fill_plan(form_ref)`, `request_missing_values(field_ids)`, plus one `ui_*` tool per `UIAction`. No tool returns a vault value.
+`search_procedures(query, filters)`, `get_procedure(id)`, `get_flow(id, modality)`, `list_vault_keys()`, `propose_fill_plan(form_ref)`, `request_missing_values(field_ids, reason?)`, plus one `ui_*` tool per `UIAction`. No tool returns a vault value. The chat loop passes the request's `WorkspaceContext` to `tools.call(..., context=)`. Tools read it with `current_context()`, and it is never a tool parameter.
 
 ### Extension ↔ backend
 
