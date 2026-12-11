@@ -22,7 +22,7 @@ from app.schemas import FieldAnswer, FieldQuestion, FormField, FormRef
 
 log = logging.getLogger(__name__)
 
-BATCH = 40  # fields per LLM call: big XFA forms have 100+
+BATCH = 20  # fields per LLM call, run in parallel (llm.PARALLEL): big XFA forms have 100+
 MAX_LEN = 300
 
 # (form ref, field_id, label, context) → explanation. In memory: rebuilt cheaply, no personal data.
@@ -106,13 +106,19 @@ def explain(form: FormRef, fields: list[FormField], procedure: str | None = None
     todo = [f for f in fields if f.field_id not in out]
     if not todo or not get_settings().llm_api_key:
         return out
+    from app.agents import llm
+
     by_id = {f.field_id: f for f in todo}
-    for i in range(0, len(todo), BATCH):
+
+    def batch(chunk: list[FormField]) -> _Out | None:
         try:
-            res = _ask(todo[i : i + BATCH], procedure)
+            return _ask(chunk, procedure)
         except Exception:  # network or API errors: the panel works without explanations
             log.exception("field_help: LLM call failed")
-            continue
+            return None
+
+    chunks = [todo[i : i + BATCH] for i in range(0, len(todo), BATCH)]
+    for res in llm.parallel_map(batch, chunks):
         for it in res.items if res else []:
             f = by_id.get(it.field_id)
             text = " ".join(it.explanation.split())[:MAX_LEN]
