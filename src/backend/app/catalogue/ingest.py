@@ -17,7 +17,6 @@ Dataset facts (checked 2026-12-11):
 - Downloadable forms: `canal_presencial_formulari_2` (mostly PDFs, ~527 ca rows).
 """
 
-import gzip
 import json
 from collections.abc import Iterable, Iterator
 from datetime import date
@@ -60,8 +59,7 @@ def group_rows(rows: Iterable[dict[str, Any]]) -> list[ProcedureDetail]:
 
 def read_bundle(bundle_dir: Path = BUNDLE_DIR) -> tuple[list[dict[str, Any]], dict[str, str]]:
     """Cleaned records and the map older edition id → latest edition id."""
-    with gzip.open(bundle_dir / f"tramits_{LANGUAGE}.json.gz", "rt", encoding="utf-8") as f:
-        records = json.load(f)
+    records = json.loads((bundle_dir / f"tramits_{LANGUAGE}.json").read_text(encoding="utf-8"))
     series_path = bundle_dir / f"series_{LANGUAGE}.json"
     latest = {}
     if series_path.exists():
