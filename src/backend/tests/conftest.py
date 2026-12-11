@@ -1,0 +1,26 @@
+"""Point the app at a throwaway data dir before anything imports app.db (engines are created at
+import time), and give each test a clean, locked vault."""
+
+import os
+import tempfile
+
+os.environ["DATA_DIR"] = tempfile.mkdtemp(prefix="aina-test-")
+
+import pytest
+from sqlalchemy import delete
+
+from app.db import AppSession, init_db
+from app.vault import session as vault_session
+from app.vault.models import AuditLog, VaultEntry, VaultMeta
+
+
+@pytest.fixture(autouse=True)
+def clean_vault():
+    init_db()
+    vault_session.lock()
+    with AppSession() as db:
+        for model in (VaultEntry, VaultMeta, AuditLog):
+            db.execute(delete(model))
+        db.commit()
+    yield
+    vault_session.lock()

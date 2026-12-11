@@ -122,7 +122,6 @@ class VaultKeyMeta(BaseModel):
 
     id: int
     key: str = Field(..., examples=["identity.nif"])
-    subject: str = Field("self", examples=["self", "child:1", "company:1"])
     value_type: ValueType = ValueType.STRING
     description: str = ""
     created_at: datetime
@@ -133,7 +132,6 @@ class VaultKeyMeta(BaseModel):
 
 class VaultEntryWrite(BaseModel):
     key: str
-    subject: str = "self"
     value_type: ValueType = ValueType.STRING
     value: str
     description: str | None = None
@@ -189,7 +187,6 @@ class FormRef(BaseModel):
 class FillPlanItem(BaseModel):
     field_id: str
     vault_key: str
-    subject: str = "self"
     confidence: float = 1.0
 
 

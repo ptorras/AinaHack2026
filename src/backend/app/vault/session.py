@@ -1,28 +1,97 @@
 """In-memory unlock state (D9). The derived key lives only in process memory and is dropped on
 lock, on idle timeout, and on shutdown. Single local user, so one global session is enough."""
 
-from datetime import datetime
+import threading
+from datetime import UTC, datetime, timedelta
+
+from sqlalchemy import select
+
+from app.config import get_settings
+from app.db import AppSession
+from app.vault import crypto
+from app.vault.models import VaultMeta
+
+_VERIFIER_AD = b"vault-verifier"
+
+_lock = threading.Lock()
+_key: bytes | None = None
+_deadline: datetime | None = None
 
 
 class VaultLocked(Exception):
     pass
 
 
+def _now() -> datetime:
+    return datetime.now(UTC)
+
+
+def _idle() -> timedelta:
+    return timedelta(minutes=get_settings().vault_idle_lock_minutes)
+
+
+def _expire_if_idle() -> None:
+    """Caller holds _lock."""
+    global _key, _deadline
+    if _deadline is not None and _now() >= _deadline:
+        _key, _deadline = None, None
+
+
 def unlock(password: str) -> datetime:
     """First call initialises the vault (creates VaultMeta). Returns the auto-lock deadline.
     Raises ValueError on a wrong password."""
-    raise NotImplementedError
+    global _key, _deadline
+    if not password:
+        raise ValueError("Empty password")
+    with AppSession() as db:
+        meta = db.scalars(select(VaultMeta)).first()
+        if meta is None:
+            salt, params = crypto.new_salt(), crypto.DEFAULT_KDF
+            key = crypto.derive_key(password, salt, params)
+            db.add(VaultMeta(
+                kdf_salt=salt,
+                kdf_params=params.to_json(),
+                verifier=crypto.encrypt(key, crypto.VERIFIER_PLAINTEXT, _VERIFIER_AD),
+            ))
+            db.commit()
+        else:
+            key = crypto.derive_key(password, meta.kdf_salt, crypto.KdfParams.from_json(meta.kdf_params))
+            try:
+                ok = crypto.decrypt(key, meta.verifier, _VERIFIER_AD) == crypto.VERIFIER_PLAINTEXT
+            except crypto.DecryptionError:
+                ok = False
+            if not ok:
+                raise ValueError("Wrong password")
+    with _lock:
+        _key, _deadline = key, _now() + _idle()
+        return _deadline
 
 
 def lock() -> None:
-    raise NotImplementedError
+    global _key, _deadline
+    with _lock:
+        _key, _deadline = None, None
 
 
 def current_key() -> bytes:
     """Return the key and refresh the idle timer. Raises VaultLocked."""
-    raise NotImplementedError
+    global _deadline
+    with _lock:
+        _expire_if_idle()
+        if _key is None:
+            raise VaultLocked()
+        _deadline = _now() + _idle()
+        return _key
+
+
+def is_initialised() -> bool:
+    with AppSession() as db:
+        return db.scalars(select(VaultMeta.id)).first() is not None
 
 
 def status() -> tuple[bool, bool, datetime | None]:
     """(initialised, unlocked, auto_lock_at)"""
-    raise NotImplementedError
+    with _lock:
+        _expire_if_idle()
+        unlocked, deadline = _key is not None, _deadline
+    return is_initialised(), unlocked, deadline

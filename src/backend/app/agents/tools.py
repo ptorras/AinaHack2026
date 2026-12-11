@@ -191,21 +191,14 @@ def get_flow(procedure_id: str, modality_id: str | None = None):
 
 @tool(
     "list_vault_keys",
-    "Which personal data keys the user has stored (e.g. identity.nif), with subject and expiry. "
+    "Which personal data keys the user has stored (e.g. identity.nif), with expiry. "
     "Never returns the values themselves.",
-    _obj(
-        {
-            "subject": {
-                "type": "string",
-                "description": "'self', 'child:1', 'company:1'… Omit for all subjects.",
-            }
-        }
-    ),
+    _obj({}),
 )
-def list_vault_keys(subject: str | None = None):
+def list_vault_keys():
     from app.vault import service
 
-    return service.list_keys(subject)
+    return service.list_keys()
 
 
 @tool(
