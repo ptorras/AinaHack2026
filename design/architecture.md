@@ -65,7 +65,9 @@ Each package is owned by one area label (`area:vault`, `area:workspace`…). Pac
 | GET / POST | `/cases`, `/cases/{id}` | List, create and update cases and step status |
 | POST | `/forms/inspect` | Upload or reference a form → `FormField[]` (no values) |
 | POST | `/forms/map` | `FormField[]` → `FillPlan` (agent mapping, D6) |
+| POST | `/forms/consent` | `FillConsent` → `ConsentToken` (D6). 400 if an approved field is not in the plan or its entry has no value; 423 if locked |
 | POST | `/forms/fill` | `FillPlan` + `consent_token` → filled file |
+| POST | `/forms/fill-values` | `{consent_token}` → `{values: {field_id: value}}` for the approved fields, for the in-browser PDF viewer. Redeems the token (403 on reuse or expiry) |
 | POST | `/chat` | `ChatRequest` → `ChatResponse` (SSE streaming later) |
 | POST | `/extension/pair`, `/extension/fill-values` | Extension pairing, and resolving a consented `FillPlan` to values for the content script |
 
@@ -74,7 +76,7 @@ Each package is owned by one area label (`area:vault`, `area:workspace`…). Pac
 - `VaultKeyMeta {id, key, value_type, description, created_at, expires_at, source, has_value}`: never contains the value.
 - `FormField {field_id, label, field_type, context, options?}`: what the agent sees of a form.
 - `FillPlan {form_ref, items: [{field_id, vault_key, confidence}], missing: [field_id]}`: agent output, value-free.
-- `FillConsent {plan, approved_field_ids}` → backend issues a single-use `consent_token`.
+- `FillConsent {plan, approved_field_ids}` → backend issues a single-use `consent_token`. The token is bound to a frozen copy of the approved `(field_id, vault keys)` pairs, validated at issue. It expires after `CONSENT_TTL_SECONDS` (300) and when the vault session ends (lock, idle, unlock). Unapproved fields are never decrypted. `vault.resolve_values` audits one row per entry read (`fill_pdf` / `fill_web`, purpose `form:<ref>`). The review flow is decided on #26.
 - `WorkspaceContext {tab, procedure_id?, modality_id?, step_id?, case_id?}`
 - `ChatRequest {message, context, history_ids?}` / `ChatResponse {message, ui_actions: UIAction[]}`
 - `UIAction {type: "select_procedure" | "select_step" | "set_filters" | "set_step_status" | "open_fill" | "request_missing_value", payload}`
