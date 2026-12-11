@@ -28,7 +28,8 @@ from app.schemas import ProcedureSummary
 from app.search.bm25 import BM25Index, BM25Params
 from app.search.text import stems
 
-PARAMS = BM25Params(k1=1.2, b=0.75, weights=(2.0, 1.0, 0.5))
+FIELDS = ("title", "description", "audience")
+PARAMS = BM25Params(k1=1.2, b=0.75, weights=(2.0, 1.0, 0.5))  # weights in FIELDS order
 
 # The `tipus` values of the GenCat catalogue (closed list, 2,416 procedures on 2026-12-11).
 PROCEDURE_TYPES = (
@@ -104,7 +105,7 @@ def _build(conn, signature: tuple) -> _Catalogue:
         }
         latest[r["id"]] = r["latest_edition"] or r["id"]
         categories[r["id"]] = json.loads(r["categories"]) if isinstance(r["categories"], str) else r["categories"]
-    return _Catalogue(signature, BM25Index(docs), latest, categories)
+    return _Catalogue(signature, BM25Index(docs, FIELDS), latest, categories)
 
 
 def build_index() -> None:
