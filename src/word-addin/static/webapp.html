@@ -1,0 +1,74 @@
+<!DOCTYPE html>
+<html lang="ca">
+<head>
+  <meta charset="utf-8">
+  <title>Form data (prototype)</title>
+  <style>
+    body { font-family: system-ui, sans-serif; max-width: 860px; margin: 2rem auto; padding: 0 1rem; color: #1b1b1b; }
+    header { display: flex; align-items: center; justify-content: space-between; gap: 1rem; }
+    h1 { font-size: 1.3rem; margin: 0; }
+    .meta { color: #666; font-size: .9rem; }
+    .field { margin: 1rem 0; }
+    label { display: block; font-size: .9rem; font-weight: 600; margin-bottom: .3rem; }
+    textarea { width: 100%; box-sizing: border-box; min-height: 3.2rem; font: inherit; padding: .4rem; }
+    .actions { position: sticky; top: 0; background: #fff; padding: .6rem 0; border-bottom: 1px solid #ddd; display: flex; gap: .5rem; align-items: center; }
+    button { font: inherit; padding: .4rem .9rem; cursor: pointer; }
+    #status { color: #0a7d32; font-size: .9rem; }
+  </style>
+</head>
+<body>
+  <header>
+    <h1>Form data</h1>
+    <span class="meta" id="doc"></span>
+  </header>
+  <p class="meta">Edit the values and press <b>Save</b>. The Word add-in picks up the change and fills the document.</p>
+  <div class="actions">
+    <button id="save">Save</button>
+    <button id="random">New random data</button>
+    <span id="status"></span>
+  </div>
+  <form id="form"></form>
+
+<script>
+const form = document.getElementById('form');
+const status = document.getElementById('status');
+
+function render(data) {
+  document.getElementById('doc').textContent = `${data.document} · version ${data.version}`;
+  form.innerHTML = '';
+  for (const f of data.fields) {
+    const div = document.createElement('div');
+    div.className = 'field';
+    const label = document.createElement('label');
+    label.textContent = `${f.index + 1}. ${f.label}`;
+    const ta = document.createElement('textarea');
+    ta.name = String(f.index);
+    ta.value = f.value;
+    div.append(label, ta);
+    form.append(div);
+  }
+}
+
+async function call(path, body) {
+  const res = await fetch(path, body === undefined ? {} : {
+    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),
+  });
+  return res.json();
+}
+
+function flash(msg) { status.textContent = msg; setTimeout(() => status.textContent = '', 2500); }
+
+document.getElementById('save').onclick = async () => {
+  const values = Object.fromEntries(new FormData(form));
+  render(await call('/api/fields', { values }));
+  flash('Saved, Word will update');
+};
+document.getElementById('random').onclick = async () => {
+  render(await call('/api/randomize', {}));
+  flash('New random data');
+};
+
+call('/api/fields').then(render);
+</script>
+</body>
+</html>
