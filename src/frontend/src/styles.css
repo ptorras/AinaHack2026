@@ -24,3 +24,18 @@ input { width: 100%; padding: 8px; border: 1px solid #ccc; border-radius: 6px; f
 .error { color: #b00020; }
 table { width: 100%; border-collapse: collapse; }
 th, td { text-align: left; padding: 6px; border-bottom: 1px solid #eee; }
+
+/* TEMPORARY demo answer (#50) */
+.chat-header { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.demo-trigger { border: 1px dashed #999; background: #fffbe6; border-radius: 6px; padding: 4px 8px; cursor: pointer; }
+.demo-cards { display: flex; flex-direction: column; gap: 8px; margin-top: 8px; white-space: normal; }
+.demo-card { background: #fff; border: 1px solid #ddd; border-radius: 8px; padding: 8px; display: flex; flex-direction: column; gap: 4px; }
+.demo-card p { margin: 0; }
+.demo-form { border-top: 1px solid #eee; padding-top: 6px; display: flex; flex-direction: column; gap: 4px; }
+.demo-form small { color: #666; }
+.demo-kind { display: inline-block; font-size: 0.75rem; font-weight: 600; padding: 1px 6px; border-radius: 4px; color: #fff; width: fit-content; }
+.demo-kind-web { background: #1f6feb; }
+.demo-kind-pdf { background: #b60205; }
+.demo-kind-docx { background: #2b579a; }
+.demo-actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.demo-button { background: #eef; border: 1px solid #ccd; border-radius: 6px; padding: 4px 8px; text-decoration: none; color: inherit; }

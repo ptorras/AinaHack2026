@@ -4,6 +4,8 @@ import { useState } from "react";
 import { api } from "../../api/client";
 import { t } from "../../i18n/ca";
 import { useWorkspace, visibleMessages } from "../../state/workspace";
+import { DemoCards } from "../demo/DemoCards";
+import { demoAnswer, demoQuestion, type DemoMessage } from "../demo/demoAnswer";
 
 export function ChatPanel() {
   const state = useWorkspace();
@@ -19,7 +21,8 @@ export function ChatPanel() {
     setDraft("");
     setBusy(true);
     try {
-      const res = await api.chat({ message: content, context: state.context(), history: messages });
+      const history = messages.map(({ role, content, procedure_id, step_id }) => ({ role, content, procedure_id, step_id }));
+      const res = await api.chat({ message: content, context: state.context(), history });
       state.addMessage({ ...tag, ...res.message });
       state.applyActions(res.ui_actions);
     } catch (e) {
@@ -29,12 +32,27 @@ export function ChatPanel() {
     }
   }
 
+  // TEMPORARY (#50): canned answer with real web/PDF/DOCX forms. Remove with features/demo/.
+  function demo() {
+    const tag = { procedure_id: state.procedureId, step_id: state.stepId };
+    state.addMessage({ role: "user", content: demoQuestion, ...tag });
+    state.addMessage({ ...tag, ...demoAnswer() } as DemoMessage);
+  }
+
   return (
     <div className="chat-panel">
-      <h2>{t.chatTitle}</h2>
+      <div className="chat-header">
+        <h2>{t.chatTitle}</h2>
+        <button className="demo-trigger" onClick={demo} title="Resposta de prova (temporal)">
+          🧪 Demo
+        </button>
+      </div>
       <div className="messages">
         {messages.map((m, i) => (
-          <div key={i} className={`msg msg-${m.role}`}>{m.content}</div>
+          <div key={i} className={`msg msg-${m.role}`}>
+            {m.content}
+            {(m as DemoMessage).demo && <DemoCards procedures={(m as DemoMessage).demo!} />}
+          </div>
         ))}
       </div>
       <small className="hint">{t.chatNoPersonalData}</small>

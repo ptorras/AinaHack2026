@@ -1,0 +1,80 @@
+// TEMPORARY demo (#50): a canned chat answer with real GenCat forms, one per fill channel, so the
+// web / PDF / DOCX use cases can be tested in the app before the chat agent (#20) and the
+// procedure view (#23) exist. Delete this folder once real answers render procedures and forms.
+// Sample files live in public/demo/ (blank copies of the official forms).
+import type { ChatMessage } from "../../api/types";
+
+export interface DemoForm {
+  kind: "web" | "pdf" | "docx";
+  title: string;
+  note: string;
+  open: { label: string; href: string }[];
+  source?: string;
+}
+
+export interface DemoProcedure {
+  title: string;
+  description: string;
+  page?: string;
+  form: DemoForm;
+}
+
+export type DemoMessage = ChatMessage & { demo?: DemoProcedure[] };
+
+export const demoQuestion = "Vull presentar una sol·licitud a la Generalitat. Quins formularis he d'emplenar?";
+
+export const demoProcedures: DemoProcedure[] = [
+  {
+    title: "Petició genèrica",
+    description:
+      "Per presentar una sol·licitud quan no hi ha cap formulari específic per al tràmit. Es fa en línia.",
+    page: "https://web.gencat.cat/ca/seu-electronica/tramitacio/10124-peticio-generica-",
+    form: {
+      kind: "web",
+      title: "Formulari web",
+      note: "El real demana identificació a ovt.gencat.cat. Per provar l'extensió, fes servir el formulari de prova local (make dev-mock).",
+      open: [
+        {
+          label: "Obre el formulari en línia",
+          href: "https://ovt.gencat.cat/gsitgf/AppJava/traint/renderitzar.do?reqCode=inicial&set-locale=ca_ES&idioma=ca_ES&idServei=ING001HTML",
+        },
+        { label: "Formulari de prova local", href: "http://localhost:8080/" },
+      ],
+    },
+  },
+  {
+    title: "Subvencions per a la capitalització de cooperatives i societats laborals (Línia Capitalcoop)",
+    description: "Ajut per a aportacions al capital social de cooperatives i societats laborals.",
+    form: {
+      kind: "pdf",
+      title: "Sol·licitud en PDF (XFA)",
+      note: "Formulari XFA de la Generalitat: el servidor no el pot emplenar, cal el visor pdf.js (#45, #47). Chrome i Firefox no el mostren bé sense aquest visor.",
+      open: [
+        { label: "Descarrega el PDF", href: "/demo/capitalcoop-sollicitud.pdf" },
+        { label: "PDF de prova (AcroForm)", href: "/demo/test-acroform.pdf" },
+      ],
+    },
+  },
+  {
+    title: "Subvencions per a l'organització a Catalunya de festivals i mostres audiovisuals",
+    description: "Ajuts de l'ICEC per preparar, celebrar i difondre festivals i mostres audiovisuals.",
+    page: "https://cultura.gencat.cat/ca/tramits/tramits-temes/Subvencions-a-lorganitzacio-a-Catalunya-de-festivals-i-mostres-audiovisuals-aixi-com-la-seva-promocio-i-difusio?moda=1",
+    form: {
+      kind: "docx",
+      title: "Memòria del festival o mostra (Word)",
+      note: "Document Word amb 25 controls de contingut que s'han d'emplenar.",
+      open: [{ label: "Descarrega el Word", href: "/demo/TEC038_memoriaM1_2026.docx" }],
+      source:
+        "https://www.accio.gencat.cat/web/shared/OVT/Departaments/CLT/ICEC/Documents/AUDIOVISUAL/TEC038_memoriaM1_2026.docx",
+    },
+  },
+];
+
+export function demoAnswer(): DemoMessage {
+  return {
+    role: "assistant",
+    content:
+      "Depèn del tràmit. Aquí tens tres exemples reals, un per a cada tipus de formulari: web, PDF i Word.",
+    demo: demoProcedures,
+  };
+}
