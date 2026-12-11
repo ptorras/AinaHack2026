@@ -1,0 +1,80 @@
+{
+  // Debug configurations. Start everything at once with "Full stack" (F5).
+  // Requires `make setup` first. Extensions: Python + Python Debugger (ms-python.*).
+  "version": "0.2.0",
+  "configurations": [
+    {
+      "name": "Backend: FastAPI",
+      "type": "debugpy",
+      "request": "launch",
+      "module": "uvicorn",
+      "args": ["app.main:app", "--port", "8000", "--reload"],
+      "cwd": "${workspaceFolder}/src/backend",
+      "python": "${workspaceFolder}/src/backend/.venv/bin/python",
+      "envFile": "${workspaceFolder}/src/backend/.env",
+      "subProcess": true,
+      "justMyCode": true,
+      "console": "integratedTerminal"
+    },
+    {
+      "name": "Backend: pytest (all)",
+      "type": "debugpy",
+      "request": "launch",
+      "module": "pytest",
+      "args": ["-x"],
+      "cwd": "${workspaceFolder}/src/backend",
+      "python": "${workspaceFolder}/src/backend/.venv/bin/python",
+      "console": "integratedTerminal"
+    },
+    {
+      "name": "Backend: pytest (current file)",
+      "type": "debugpy",
+      "request": "launch",
+      "module": "pytest",
+      "args": ["-x", "${file}"],
+      "cwd": "${workspaceFolder}/src/backend",
+      "python": "${workspaceFolder}/src/backend/.venv/bin/python",
+      "console": "integratedTerminal"
+    },
+    {
+      "name": "Backend: GenCat ingest",
+      "type": "debugpy",
+      "request": "launch",
+      "module": "app.catalogue.ingest",
+      "cwd": "${workspaceFolder}/src/backend",
+      "python": "${workspaceFolder}/src/backend/.venv/bin/python",
+      "envFile": "${workspaceFolder}/src/backend/.env",
+      "console": "integratedTerminal"
+    },
+    {
+      "name": "Frontend: Chrome",
+      "type": "chrome",
+      "request": "launch",
+      "url": "http://localhost:5173",
+      "webRoot": "${workspaceFolder}/src/frontend",
+      "preLaunchTask": "frontend: dev"
+    },
+    {
+      "name": "Extension: Chrome + mock form",
+      "type": "chrome",
+      "request": "launch",
+      "url": "http://localhost:8080",
+      "webRoot": "${workspaceFolder}/src/extension",
+      "runtimeArgs": ["--load-extension=${workspaceFolder}/src/extension"],
+      "userDataDir": true,
+      "preLaunchTask": "mock form"
+    }
+  ],
+  "compounds": [
+    {
+      "name": "Full stack",
+      "configurations": ["Backend: FastAPI", "Frontend: Chrome"],
+      "stopAll": true
+    },
+    {
+      "name": "Full stack + extension",
+      "configurations": ["Backend: FastAPI", "Frontend: Chrome", "Extension: Chrome + mock form"],
+      "stopAll": true
+    }
+  ]
+}
