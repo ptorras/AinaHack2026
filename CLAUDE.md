@@ -13,6 +13,8 @@ The framing of the project is to help people interact with the public administra
 - Each person works on separate branches, main should be used as prod.
 - Commits should be granular.
 - Use the issues skill to interact with the repository and ensure the task is not being worked on first.
+- We should create a plan before implementing each issue.
+- Once an issue (or collection of) is implemented, a PR should be requested.
 
 
 ## Running
