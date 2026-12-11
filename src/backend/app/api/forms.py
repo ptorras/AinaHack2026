@@ -2,7 +2,7 @@ from fastapi import APIRouter, HTTPException, UploadFile
 from fastapi.responses import FileResponse
 
 from app.forms import service
-from app.schemas import ConsentToken, FillConsent, FillPlan, FillRequest, FormField, FormRef
+from app.schemas import ConsentToken, FillConsent, FillPlan, FormField, FormFillRequest, FormRef
 from app.vault import consent
 
 router = APIRouter(prefix="/forms", tags=["forms"])
@@ -45,6 +45,6 @@ def give_consent(body: FillConsent):
 
 
 @router.post("/fill")
-def fill(body: FillRequest):
-    path = service.fill(body.consent_token)
+def fill(body: FormFillRequest):
+    path = service.fill(body.consent_token, body.answers)
     return FileResponse(path, filename=path.name)

@@ -67,6 +67,7 @@ def propose_plan(form: FormRef, fields: list[FormField]) -> FillPlan:
     return mapping.propose_fill_plan(form, fields)
 
 
-def fill(consent_token: str) -> Path:
-    """consent.redeem → vault.resolve_values → adapter.fill → stored output file."""
+def fill(consent_token: str, answers: dict[str, str] | None = None) -> Path:
+    """consent.redeem → vault.resolve_values → merge `answers` (values the user typed for fields
+    the vault could not fill, D7; never logged or stored) → adapter.fill → stored output file."""
     raise NotImplementedError

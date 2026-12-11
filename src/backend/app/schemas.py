@@ -1,8 +1,9 @@
 """Shared API contracts. Mirrored in src/frontend/src/api/types.ts; change both together.
 
-Privacy rule (D5/D6): no model in this file that is sent to the agent may carry a vault value.
-Only `VaultEntryWrite`, `RevealedValue` and `ExtensionFillValues` carry values, and they travel
-only between the backend and the UI or the extension.
+Privacy rule (D5/D6/D7): no model in this file that is sent to the agent may carry a personal
+value. Only `VaultEntryWrite`, `RevealedValue`, `ExtensionFillValues` and `FormFillRequest` carry
+values, and they travel only between the backend and the UI or the extension. Everything reachable
+from `WorkspaceContext` and `UIAction` is value-free (tests/test_schemas_privacy.py).
 """
 
 from __future__ import annotations
@@ -193,7 +194,68 @@ class FillPlanItem(BaseModel):
 class FillPlan(BaseModel):
     form: FormRef
     items: list[FillPlanItem] = Field(default_factory=list)
-    missing: list[str] = Field(default_factory=list, description="field_ids with no vault key")
+    missing: list[str] = Field(
+        default_factory=list,
+        description="field_ids with no usable value: unmapped ones, plus mapped ones whose key "
+        "has no (unexpired) entry. The latter are also in `items`.",
+    )
+
+
+class FillFieldStatus(StrEnum):
+    """Where a field of the open form stands (D7). Never says what the value is."""
+
+    AUTOFILL = "autofill"  # mapped to a vault key that has a usable value
+    MISSING_VALUE = "missing_value"  # mapped to a key, but the vault has no usable value
+    UNMAPPED = "unmapped"  # no vault key ("cap" in the mapping table)
+    ANSWERED = "answered"  # the user gave a value: chat answer card or typed into the form
+    SKIPPED = "skipped"  # the user chose not to answer
+
+
+class FillFieldState(FormField):
+    """A field of the open form as the agent sees it: descriptor + status + key name, no value."""
+
+    status: FillFieldStatus
+    vault_key: str | None = None
+
+
+class FillContext(BaseModel):
+    """The form being filled, as sent to the agent in `WorkspaceContext.fill`. Value-free."""
+
+    form: FormRef
+    fields: list[FillFieldState] = Field(default_factory=list)
+
+    @classmethod
+    def from_plan(cls, fields: list[FormField], plan: FillPlan) -> FillContext:
+        """Initial statuses from the mapping agent's plan (before the user answers anything)."""
+        keys = {i.field_id: i.vault_key for i in plan.items}
+        missing = set(plan.missing)
+        states = []
+        for f in fields:
+            key = keys.get(f.field_id)
+            if key is None:
+                status = FillFieldStatus.UNMAPPED
+            elif f.field_id in missing:
+                status = FillFieldStatus.MISSING_VALUE
+            else:
+                status = FillFieldStatus.AUTOFILL
+            states.append(FillFieldState(**f.model_dump(), status=status, vault_key=key))
+        return cls(form=plan.form, fields=states)
+
+    def pending(self) -> list[FillFieldState]:
+        """Fields the agent may still ask for."""
+        return [f for f in self.fields if f.status in _ASKABLE]
+
+
+_ASKABLE = {FillFieldStatus.MISSING_VALUE, FillFieldStatus.UNMAPPED, FillFieldStatus.SKIPPED}
+
+
+class MissingValueRequest(BaseModel):
+    """Payload of the `request_missing_value` UI action: what the chat answer card renders.
+    Built by the backend from `WorkspaceContext.fill`, so the agent cannot invent fields."""
+
+    form: FormRef
+    fields: list[FormField]
+    reason: str | None = None
 
 
 class FillConsent(BaseModel):
@@ -208,6 +270,15 @@ class ConsentToken(BaseModel):
 
 class FillRequest(BaseModel):
     consent_token: str
+
+
+class FormFillRequest(FillRequest):
+    """`/forms/fill` only. `answers` are values the user typed for fields the vault could not
+    fill (chat answer card or the form itself, D7). They come from the trusted UI, are written
+    into the file and never logged, stored or sent to the agent. Saving them to the vault is a
+    separate, explicit user action."""
+
+    answers: dict[str, str] = Field(default_factory=dict, description="field_id → typed value")
 
 
 class ExtensionFillValues(BaseModel):
@@ -258,6 +329,7 @@ class WorkspaceContext(BaseModel):
     step_id: str | None = None
     case_id: int | None = None
     filters: dict[str, Any] = Field(default_factory=dict)
+    fill: FillContext | None = Field(None, description="The form being filled, if any (D7)")
 
 
 class UIActionType(StrEnum):
