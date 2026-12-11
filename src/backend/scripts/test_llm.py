@@ -14,7 +14,6 @@ Reads LLM_BASE_URL, LLM_MODEL, LLM_API_KEY from env or src/backend/.env.
   uv run src/backend/scripts/test_llm.py --models        # list served models
 """
 import argparse
-import json
 import os
 import sys
 from pathlib import Path
@@ -70,14 +69,14 @@ def main() -> None:
         base_url=os.environ.get("LLM_BASE_URL", "https://hackathon-api.applied-intelligence.bsc.es/v1"),
         api_key=key,
     )
-    model = os.environ.get("LLM_MODEL", "langtech-innovation/Prelude-9B-fc-evo-2611")
+    model = os.environ.get("LLM_MODEL", "prelude-9b")
 
     if a.models:
         for m in client.models.list():
             print(m.id)
         return
 
-    opts = dict(model=model, temperature=a.temperature, max_tokens=a.max_tokens)
+    opts = {"model": model, "temperature": a.temperature, "max_tokens": a.max_tokens}
 
     if a.tools:
         prompt = a.prompt
