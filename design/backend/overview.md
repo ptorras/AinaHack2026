@@ -35,7 +35,7 @@ Each database has its own SQLAlchemy engine, session factory and `Base`, so no q
 
 ## Core principle: the model sees keys, never values
 
-The agent works with **vault keys** (e.g. `person.nif`, `address.postal_code`) and their metadata (present or missing, expired or not). When a form has to be filled, the agent produces a *mapping* from form fields to vault keys. The backend resolves that mapping to real values outside the LLM loop, and they go only to the frontend or the output document. See [vault.md](vault.md#mcp-tools).
+The agent works with **vault keys** (e.g. `identitat.nif`, `adreca.codi_postal`; see [vault-keys.md](vault-keys.md)) and their metadata (present or missing, expired or not). When a form has to be filled, the agent produces a *mapping* from form fields to vault keys. The backend resolves that mapping to real values outside the LLM loop, and they go only to the frontend or the output document. See [vault.md](vault.md#agent-tools).
 
 ## Agent ↔ Workspace sync
 
@@ -70,7 +70,7 @@ src/backend/
 
 ## Open questions
 
-- Vault encryption scheme (see [vault.md](vault.md#encryption-open)).
+- ~~Vault encryption scheme~~: decided, D9 (see [vault.md](vault.md#encryption-d9)).
 - How well field extraction works on real forms (flat PDFs, DOCX without content controls). See [forms.md](forms.md).
 - Whether chat history and user cases ("expedients", for reusing last year's answers) are stored, and in which database.
 - LLM provider and model for the agent.

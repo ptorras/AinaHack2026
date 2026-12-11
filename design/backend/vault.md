@@ -1,54 +1,54 @@
-# Backend: personal data vault (`vault.db`)
+# Backend: personal data vault
 
-A password-manager-like store of the user's personal data. The agent can **use** the data (check what exists, map it into forms) without the values ever appearing in its context.
+A password-manager-like store of the user's personal data. The agent can **use** the data (check what exists, map it into forms) without the values ever appearing in its context (D5, D6).
 
-## Entries
+This page describes what is implemented. Keys as an open set, and how new keys are created and found, are in [vault-keys.md](vault-keys.md) and [search.md](search.md) (drafts, #60).
 
-Each entry is one piece of data addressed by a canonical **key**:
+## Storage
 
+The vault lives in the private app database, `DATA_DIR/app.sqlite`, next to cases and the audit log. The public catalogue is in a separate `catalogue.sqlite` (two engines, so no query can join them).
+
+```text
+vault_meta      kdf_salt, kdf_params, verifier             -- one row: master password check
+vault_entries   id, key (unique), value_type, value_ciphertext,
+                description, created_at, updated_at, expires_at, source
+vault_audit     at, entry_id, action, purpose              -- every release of a value
 ```
-vault_entry     id, user_id, key, value (opaque, see Encryption),
-                value_type (text|date|number|id_document|address|file),
-                label, expires_at (nullable), source (user|form|import),
-                created_at, updated_at
-vault_history   entry_id, value (opaque), valid_from, valid_to   -- keeps older values (e.g. last year's)
-```
 
-- **Keys** are dotted and come from a shared vocabulary, e.g. `person.first_name`, `person.nif`, `person.birth_date`, `address.street`, `address.postal_code`, `contact.email`, `work.iae_epigraph`, `bank.iban`. The same vocabulary is used in `form_schema` fields (`vault_key`), and that's how autofill matches the two. The vocabulary should live in one module (`vault/keys.py`) and be extendable.
-- **Expiry**: `expires_at` covers documents such as a DNI or certificates. The API and tools report `expired` or `expires_soon` so the agent can ask the user to update.
-- **History** keeps previous values so next year's run can see what was used before.
-- Single demo user for now. `user_id` is kept for later.
+- **One entry per key:** the vault holds one person's data (D8). Keys are dotted (`namespace.nom`). The seed list is `app/vault/taxonomy.py`; vault-keys.md replaces it with an open catalogue whose ids are Catalan.
+- **Value types:** `string`, `date`, `number`, `boolean`, `file`. `file` has no storage behind it yet (#67).
+- **Expiry:** `expires_at` covers documents such as a DNI or certificates. The UI shows expired and expiring-soon entries, and the mapping agent treats an expired entry as missing.
+- **Source:** free text today (`manual`, `doc:N`, `case:N`). vault-keys.md §8 closes it to `manual` | `snapshot`, because `doc:N` and `case:N` point at nothing yet.
+- **No value history:** an update overwrites the value (#66).
+- **Single user:** there is no `user_id`.
+
+## Encryption (D9)
+
+The master password goes through Argon2id to produce a key, and each value is encrypted with AES-256-GCM, using the entry's key as associated data so ciphertexts cannot be swapped between rows (`vault/crypto.py`). The derived key lives only in process memory (`vault/session.py`). The first unlock initialises the vault. It locks on request, after `VAULT_IDLE_LOCK_MINUTES` of inactivity, and when the backend restarts.
+
+Only `value_ciphertext` is secret. Keys, descriptions, types, dates and sources are plain metadata that agents may see, so they must never contain personal data.
 
 ## API (frontend, trusted)
 
 | Method | Path | Purpose |
 | --- | --- | --- |
-| GET | `/vault/entries` | List entries (metadata). Values are revealed only with `?reveal=true` |
-| PUT | `/vault/entries/{key}` | Create or update a value (moves the old one to history) |
-| DELETE | `/vault/entries/{key}` | Delete an entry |
-| POST | `/vault/resolve` | Body: `{field → vault_key}` mapping. Returns `{field → value}` to fill the form in the UI |
+| GET | `/vault/status` | Initialised, unlocked, auto-lock time |
+| POST | `/vault/unlock`, `/vault/lock` | Unlock with the master password (first unlock initialises), lock |
+| GET | `/vault/taxonomy` | Seed key list (replaced by `/vault/catalog`, vault-keys.md §7) |
+| GET | `/vault/keys` | Entry metadata, never values. Works while locked |
+| POST | `/vault/entries` | Create an entry (requires unlocked) |
+| PATCH / DELETE | `/vault/entries/{id}` | Update or delete (requires unlocked) |
+| POST | `/vault/entries/{id}/reveal` | Return one value to the UI. Audited as `reveal` |
+| GET / POST | `/dev/vault/snapshots`, `/dev/vault/snapshots/{name}` | Dev mode only: list and load `fixtures/vault/*.json` |
 
-These endpoints return real values and are called **only by the frontend**, never by the agent.
+Not implemented yet: consent tokens and `resolve_values` for fills (`vault/consent.py`, #14).
 
-## MCP tools
+## Agent tools
 
-The tools return metadata only, never values:
+The agent uses internal function-calling tools (D4), not MCP. Those that touch the vault return metadata only, never values:
 
-- `vault_list_keys()`: keys present, with `value_type`, `label` and expiry status.
-- `vault_check(keys[])`: for each key, `present | missing | expired`.
-- `vault_propose_mapping(form_schema_id, mapping)`: the agent proposes `{form_field → vault_key}`. The backend validates it and emits a `set_field_mapping` workspace event. The frontend then calls `/vault/resolve` and shows the filled form for the user to confirm.
-- `vault_request_input(keys[], reason)`: asks the user (through the UI) to fill missing data, which is then saved to the vault.
+- `list_vault_keys()`: keys present, with type, description and expiry.
+- `propose_fill_plan(form_ref)`: runs the mapping agent (`agents/mapping.py`). It returns `field_id → key` plus the fields with no usable value.
+- `request_missing_values(field_ids, reason)`: a UI action that opens the secure input dialog (D7). Values typed there go straight to the vault.
 
-As a result, the LLM only ever handles key names and statuses.
-
-Possible stretch: a value-preserving redactor (see the PII links in `design/frontend.md`) for free text the user types into the chat.
-
-## Encryption (open)
-
-Not decided yet. The `vault` module defines a small interface, `encrypt(plaintext) -> blob` and `decrypt(blob) -> plaintext`, so a scheme can be plugged in later. Options:
-
-1. **Server-side, master-password-derived key**: Argon2 key derivation, AES-GCM per value, unlocked per session.
-2. **Server-side, key from `.env`**: simplest, protects only against the DB file leaking.
-3. **Client-side (zero-knowledge)**: the server stores ciphertext only. `/vault/resolve` would move to the frontend.
-
-For the first implementation, a no-op or option 2 behind the interface is enough.
+As a result, the LLM only ever handles key names, descriptions and statuses.

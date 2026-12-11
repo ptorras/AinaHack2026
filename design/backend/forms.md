@@ -32,15 +32,15 @@ class FormAdapter(Protocol):
 `FormSchema` is what gets stored in `form_schema.schema` (see [procedures.md](procedures.md)):
 
 ```json
-{ "fields": [ { "id": "sdt:-261534412", "label": "Nom de l'empresa o entitat",
-                "type": "text", "required": true, "vault_key": "org.name" } ] }
+{ "fields": [ { "id": "sdt:-261534412", "label": "Nom de la persona sol·licitant",
+                "type": "text", "required": true, "vault_key": "identitat.nom" } ] }
 ```
 
 ## The fill flow
 
 1. **Capture.** The source is a file URL from `step_channel` or an uploaded file, or a web page captured by the extension.
 2. **Extract.** The adapter builds a `FormSchema` and caches it per form URL and version.
-3. **Map.** The agent proposes `{field_id → vault_key}` using only labels, keys and statuses (see [vault.md](vault.md#mcp-tools)).
+3. **Map.** The agent proposes `{field_id → vault_key}` using only labels, keys and statuses (see [vault.md](vault.md#agent-tools)). Exact label/synonym matches come first; the LLM only sees the leftovers and may answer `null`. A field mapped to a key with no usable entry (absent or expired) is in both `items` and `missing`, so step 4 knows which key to ask for (`agents/mapping.py`). Planned (#60): a field with no matching key gets a proposed new key instead of being dropped, using the same search and decision as the vault ([vault-keys.md](vault-keys.md), [search.md](search.md)).
 4. **Fill the gaps.** Missing or expired keys trigger `vault_request_input`. The answers are stored in the vault.
 5. **Confirm.** The user checks the mapping and the preview in the Workspace.
 6. **Resolve and fill.** The backend resolves the values locally and calls `fill`. Values never pass through the LLM.
