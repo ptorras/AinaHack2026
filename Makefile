@@ -1,0 +1,47 @@
+# Developer entry points. Run `make help` for the list.
+.DEFAULT_GOAL := help
+BACKEND := src/backend
+FRONTEND := src/frontend
+
+.PHONY: help setup dev dev-mock backend frontend mock-form ingest test lint build clean
+
+help: ## Show this help
+	@grep -E '^[a-z-]+:.*## ' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*## "}; {printf "  \033[36m%-10s\033[0m %s\n", $$1, $$2}'
+
+setup: ## Install backend and frontend dependencies, create .env files
+	@test -f $(BACKEND)/.env || (cp $(BACKEND)/.env.example $(BACKEND)/.env && echo "Created $(BACKEND)/.env: add LLM_API_KEY")
+	@test -f $(FRONTEND)/.env || cp $(FRONTEND)/.env.example $(FRONTEND)/.env
+	cd $(BACKEND) && uv sync
+	cd $(FRONTEND) && npm ci
+
+dev: ## Run backend (:8000) and frontend (:5173) together
+	scripts/dev.sh
+
+dev-mock: ## Same as dev, plus the extension mock form on :8080
+	scripts/dev.sh --mock
+
+backend: ## Run only the backend with auto-reload
+	cd $(BACKEND) && uv run uvicorn app.main:app --reload --port 8000
+
+frontend: ## Run only the frontend dev server
+	cd $(FRONTEND) && npm run dev
+
+mock-form: ## Serve the extension mock form on :8080
+	python3 -m http.server -d src/extension/mock-form 8080
+
+ingest: ## Load the GenCat catalogue into data/
+	cd $(BACKEND) && uv run python -m app.catalogue.ingest
+
+test: ## Backend tests
+	cd $(BACKEND) && uv run pytest
+
+lint: ## Ruff + TypeScript type-check
+	cd $(BACKEND) && uv run ruff check app tests
+	cd $(FRONTEND) && npm run typecheck
+
+build: ## Production build of the frontend
+	cd $(FRONTEND) && npm run build
+
+clean: ## Remove build outputs and caches (keeps data/ and dependencies)
+	rm -rf $(FRONTEND)/dist $(BACKEND)/.pytest_cache $(BACKEND)/.ruff_cache
+	find $(BACKEND) -name __pycache__ -type d -prune -exec rm -rf {} +
