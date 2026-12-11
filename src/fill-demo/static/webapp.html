@@ -1,0 +1,151 @@
+<!DOCTYPE html>
+<html lang="ca">
+<head>
+  <meta charset="utf-8">
+  <title>Form data (prototype)</title>
+  <style>
+    body { font-family: system-ui, sans-serif; margin: 0; color: #1b1b1b; display: grid; grid-template-columns: 280px 1fr; min-height: 100vh; }
+    nav { background: #f4f5f7; border-right: 1px solid #ddd; padding: 1rem; }
+    nav h2 { font-size: .8rem; text-transform: uppercase; color: #666; margin: 0 0 .6rem; }
+    nav button { display: block; width: 100%; text-align: left; border: 0; background: none; padding: .5rem .6rem; border-radius: 6px; cursor: pointer; font: inherit; }
+    nav button.active { background: #dde6f3; }
+    nav .kind { font-size: .7rem; font-weight: 700; color: #fff; background: #1f5eaa; border-radius: 3px; padding: 0 .3rem; margin-right: .3rem; }
+    nav .count { color: #666; font-size: .8rem; display: block; }
+    main { padding: 1rem 2rem; max-width: 860px; }
+    h1 { font-size: 1.2rem; margin: 0 0 .2rem; }
+    .meta { color: #666; font-size: .85rem; word-break: break-all; }
+    .actions { position: sticky; top: 0; background: #fff; padding: .6rem 0; border-bottom: 1px solid #ddd; display: flex; gap: .5rem; align-items: center; z-index: 1; }
+    button.primary, .actions button { font: inherit; padding: .4rem .9rem; cursor: pointer; }
+    .field { margin: .9rem 0; }
+    .field > label { display: block; font-size: .9rem; font-weight: 600; margin-bottom: .3rem; }
+    .field .fid { font-weight: 400; color: #888; font-size: .75rem; margin-left: .3rem; }
+    textarea, input[type=text], input[type=date], select { width: 100%; box-sizing: border-box; font: inherit; padding: .4rem; }
+    textarea { min-height: 3.2rem; }
+    #status { color: #0a7d32; font-size: .9rem; }
+    .empty { color: #666; }
+  </style>
+</head>
+<body>
+  <nav>
+    <h2>Forms</h2>
+    <div id="forms"></div>
+    <p class="meta" style="margin-top:1rem">New forms appear here when the Word add-in or the browser extension opens them.</p>
+  </nav>
+  <main>
+    <div id="view" class="empty">Pick a form on the left.</div>
+  </main>
+
+<script>
+let forms = [];
+let current = null;        // form id being edited
+let shownVersion = null;   // version rendered in the editor
+
+async function api(path, body) {
+  const res = await fetch(path, body === undefined ? {} : {
+    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),
+  });
+  return res.json();
+}
+
+function renderNav() {
+  const nav = document.getElementById('forms');
+  nav.innerHTML = '';
+  for (const f of forms) {
+    const b = document.createElement('button');
+    b.className = f.id === current ? 'active' : '';
+    b.innerHTML = `<span class="kind">${f.kind.toUpperCase()}</span>`;
+    b.append(f.title || f.id);
+    const c = document.createElement('span');
+    c.className = 'count';
+    c.textContent = `${f.fields} fields · v${f.version}`;
+    b.append(c);
+    b.onclick = () => open(f.id);
+    nav.append(b);
+  }
+}
+
+function input(field) {
+  const name = field.id;
+  if (field.type === 'checkbox') {
+    const el = document.createElement('input');
+    el.type = 'checkbox'; el.name = name; el.checked = !!field.value;
+    return el;
+  }
+  if ((field.type === 'select' || field.type === 'radio') && field.options?.length) {
+    const el = document.createElement('select');
+    el.name = name;
+    for (const o of field.options) el.add(new Option(o.label || o.value, o.value, false, o.value === field.value));
+    return el;
+  }
+  const el = document.createElement(field.type === 'textarea' ? 'textarea' : 'input');
+  if (el.tagName === 'INPUT') el.type = field.type === 'date' ? 'date' : 'text';
+  el.name = name; el.value = field.value ?? '';
+  return el;
+}
+
+function renderForm(form) {
+  shownVersion = form.version;
+  const view = document.getElementById('view');
+  view.className = '';
+  view.innerHTML = '';
+  const h = document.createElement('h1'); h.textContent = form.title || form.id;
+  const meta = document.createElement('div'); meta.className = 'meta';
+  meta.textContent = `${form.kind} · version ${form.version}${form.url ? ' · ' + form.url : ''}`;
+  const actions = document.createElement('div'); actions.className = 'actions';
+  actions.innerHTML = '<button id="save">Save</button><button id="random">New random data</button><span id="status"></span>';
+  const el = document.createElement('form'); el.id = 'fields';
+  for (const f of form.fields) {
+    const div = document.createElement('div'); div.className = 'field';
+    const label = document.createElement('label');
+    label.textContent = f.label || f.name || f.id;
+    const fid = document.createElement('span'); fid.className = 'fid'; fid.textContent = `(${f.type})`;
+    label.append(fid);
+    div.append(label, input(f));
+    el.append(div);
+  }
+  view.append(h, meta, actions, el);
+  document.getElementById('save').onclick = save;
+  document.getElementById('random').onclick = randomize;
+}
+
+function flash(msg) {
+  const s = document.getElementById('status');
+  if (s) { s.textContent = msg; setTimeout(() => s.textContent = '', 2500); }
+}
+
+async function save() {
+  const values = {};
+  for (const el of document.getElementById('fields').elements) {
+    values[el.name] = el.type === 'checkbox' ? el.checked : el.value;
+  }
+  renderForm(await api(`/api/form/values?id=${encodeURIComponent(current)}`, { values }));
+  flash('Saved, the document will update');
+}
+
+async function randomize() {
+  renderForm(await api(`/api/form/randomize?id=${encodeURIComponent(current)}`, {}));
+  flash('New random data');
+}
+
+async function open(id) {
+  current = id;
+  renderNav();
+  renderForm(await api(`/api/form?id=${encodeURIComponent(id)}`));
+}
+
+async function refresh() {
+  forms = await api('/api/forms');
+  renderNav();
+  if (!current && forms.length) open(forms[forms.length - 1].id);
+  // Re-render if the form changed elsewhere (e.g. new fields registered) and nothing is focused.
+  const f = forms.find((x) => x.id === current);
+  if (f && f.version !== shownVersion && !document.activeElement?.closest?.('#fields')) {
+    renderForm(await api(`/api/form?id=${encodeURIComponent(current)}`));
+  }
+}
+
+refresh();
+setInterval(refresh, 2000);
+</script>
+</body>
+</html>

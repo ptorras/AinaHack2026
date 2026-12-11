@@ -1,0 +1,122 @@
+<!DOCTYPE html>
+<html lang="ca">
+<head>
+  <meta charset="utf-8">
+  <meta http-equiv="X-UA-Compatible" content="IE=Edge">
+  <title>Form filler</title>
+  <script src="https://appsforoffice.microsoft.com/lib/1/hosted/office.js"></script>
+  <style>
+    body { font-family: system-ui, sans-serif; font-size: 13px; padding: .8rem; color: #1b1b1b; }
+    h1 { font-size: 15px; margin: 0 0 .6rem; }
+    button { font: inherit; padding: .45rem .8rem; margin: .2rem 0; width: 100%; cursor: pointer; }
+    .row { display: flex; align-items: center; gap: .4rem; margin: .6rem 0; }
+    #log { margin-top: .8rem; white-space: pre-wrap; font-family: ui-monospace, monospace; font-size: 11px;
+           background: #f4f4f4; padding: .5rem; max-height: 50vh; overflow: auto; }
+    .muted { color: #666; }
+  </style>
+</head>
+<body>
+  <h1>Form filler (prototype)</h1>
+  <div class="muted" id="conn">Connecting…</div>
+  <button id="fill">Fill document from app</button>
+  <button id="inspect">List form fields in document</button>
+  <div class="row"><input type="checkbox" id="auto" checked><label for="auto">Fill automatically when the app changes</label></div>
+  <div id="log"></div>
+
+<script>
+const API = location.origin;          // same server hosts the app and this pane
+const logEl = document.getElementById('log');
+let lastVersion = null;
+
+function log(msg) {
+  const line = `[${new Date().toLocaleTimeString()}] ${msg}\n`;
+  logEl.textContent = line + logEl.textContent;
+  // Mirror to the server console so problems inside Word are visible there.
+  fetch(`${API}/api/log`, { method: 'POST', headers: { 'Content-Type': 'application/json' },
+                            body: JSON.stringify({ msg }) }).catch(() => {});
+}
+
+async function getFields() {
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), 5000);
+  const res = await fetch(`${API}/api/fields`, { cache: 'no-store', signal: ctrl.signal })
+    .finally(() => clearTimeout(timer));
+  if (!res.ok) throw new Error(`HTTP ${res.status}`);
+  return res.json();
+}
+
+// Body content controls in document order, matched to the app's fields by
+// content control id first and by position as a fallback.
+async function fill() {
+  const data = await getFields();
+  await Word.run(async (ctx) => {
+    const ccs = ctx.document.body.contentControls;
+    ccs.load('items/id,items/title,items/tag');
+    await ctx.sync();
+    const byId = new Map(ccs.items.map((cc) => [cc.id, cc]));
+    let filled = 0;
+    for (const f of data.fields) {
+      const cc = byId.get(f.sdt_id) || ccs.items[f.index];
+      if (!cc) continue;
+      cc.insertText(f.value, 'Replace');
+      filled++;
+    }
+    await ctx.sync();
+    log(`Filled ${filled}/${data.fields.length} fields (app version ${data.version}).`);
+  });
+  lastVersion = data.version;
+}
+
+async function inspect() {
+  await Word.run(async (ctx) => {
+    const ccs = ctx.document.body.contentControls;
+    ccs.load('items/id,items/text,items/cannotEdit,items/type');
+    await ctx.sync();
+    const lines = ccs.items.map((cc, i) =>
+      `${i}: id=${cc.id} type=${cc.type} cannotEdit=${cc.cannotEdit} "${(cc.text || '').slice(0, 40)}"`);
+    log(`${ccs.items.length} content controls:\n` + lines.join('\n'));
+  });
+}
+
+function explain(err) {
+  let msg = err && err.message ? err.message : String(err);
+  if (err && err.debugInfo) msg += `\n${JSON.stringify(err.debugInfo)}`;
+  if (/access|protect/i.test(msg)) {
+    msg += '\nThe document may be protected (Review > Restrict Editing). Open the unprotected copy from the app or stop protection.';
+  }
+  return msg;
+}
+
+async function poll() {
+  try {
+    const data = await getFields();
+    document.getElementById('conn').textContent = `Connected to ${API} · ${data.document} · ${data.fields.length} fields`;
+    const changed = lastVersion !== null && data.version !== lastVersion;
+    lastVersion = data.version;  // record first so a failing fill is not retried in a loop
+    if (changed && document.getElementById('auto').checked) {
+      log(`App changed (version ${data.version}), filling…`);
+      await fill().catch((e) => log('Error: ' + explain(e)));
+    }
+  } catch (e) {
+    const msg = `Cannot reach ${API}: ${explain(e)}`;
+    if (document.getElementById('conn').textContent !== msg) log(msg);
+    document.getElementById('conn').textContent = msg;
+  }
+}
+
+Office.onReady((info) => {
+  if (info.host !== Office.HostType.Word) {
+    document.getElementById('conn').innerHTML =
+      'This page is the Word add-in: open it from Word (Home → Add-ins → My Add-ins). ' +
+      'The editable data is the web app at <a href="/">' + API + '/</a>.';
+    return;
+  }
+  log(`Ready in Word (${info.platform}), API ${API}.`);
+  document.getElementById('fill').onclick = () => fill().catch((e) => log('Error: ' + explain(e)));
+  document.getElementById('inspect').onclick = () => inspect().catch((e) => log('Error: ' + explain(e)));
+  poll();
+  setInterval(poll, 1500);
+});
+</script>
+</body>
+</html>

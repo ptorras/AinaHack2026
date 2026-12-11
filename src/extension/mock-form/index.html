@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="ca">
+  <head><meta charset="UTF-8" /><title>Sol·licitud genèrica (formulari de prova)</title></head>
+  <body style="font-family: system-ui; max-width: 640px; margin: 2rem auto">
+    <!-- Local stand-in for a Generalitat online form (real ones require idCAT/Cl@ve login, D2).
+         Serve with: python3 -m http.server -d src/extension/mock-form 8080 -->
+    <h1>Sol·licitud genèrica</h1>
+    <form>
+      <fieldset>
+        <legend>Dades de la persona sol·licitant</legend>
+        <label>Nom <input name="nom" /></label><br />
+        <label>Primer cognom <input name="cognom1" /></label><br />
+        <label>Segon cognom <input name="cognom2" /></label><br />
+        <label>DNI/NIE <input name="doc_identitat" /></label><br />
+        <label>Data de naixement <input type="date" name="data_naixement" /></label><br />
+      </fieldset>
+      <fieldset>
+        <legend>Dades de contacte</legend>
+        <label>Adreça electrònica <input type="email" name="email" /></label><br />
+        <label>Telèfon <input type="tel" name="telefon" /></label><br />
+        <label>Codi postal <input name="cp" /></label><br />
+        <label>Municipi <input name="municipi" /></label><br />
+      </fieldset>
+      <fieldset>
+        <legend>Dades bancàries</legend>
+        <label>IBAN <input name="iban" /></label>
+      </fieldset>
+      <button type="submit">Envia</button>
+    </form>
+  </body>
+</html>

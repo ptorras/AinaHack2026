@@ -1,0 +1,30 @@
+<!DOCTYPE html>
+<html lang="ca">
+<head>
+  <meta charset="utf-8">
+  <title>Form filler · PDF</title>
+  <link rel="stylesheet" href="vendor/pdf_viewer.css">
+  <link rel="stylesheet" href="viewer.css">
+  <script type="module" src="viewer.js"></script>
+</head>
+<body>
+  <header id="toolbar">
+    <strong>Form filler</strong>
+    <span id="title"></span>
+    <span id="status">Loading…</span>
+    <span class="spacer"></span>
+    <label><input type="checkbox" id="auto" checked> Fill automatically</label>
+    <button id="openLocal">Open local PDF…</button>
+    <input type="file" id="pick" accept="application/pdf,.pdf" hidden>
+    <button id="fill" disabled>Fill now</button>
+    <button id="download" disabled>Download filled PDF</button>
+    <a id="app" href="http://127.0.0.1:3001/" target="_blank">Edit data in app ↗</a>
+  </header>
+  <div id="hint" hidden>
+    <p>Click <b>Open local PDF…</b> or drop a PDF file here.</p>
+  </div>
+  <div id="viewerContainer">
+    <div id="viewer" class="pdfViewer"></div>
+  </div>
+</body>
+</html>

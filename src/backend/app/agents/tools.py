@@ -1,0 +1,313 @@
+"""Agent tool registry (D4). Each tool: an OpenAI function schema + a Python handler that
+returns JSON-serialisable data. Tools may only call metadata functions of the vault (see
+vault/service.py). `ui_*` tools (and `request_missing_values`) do not act; they are collected and
+returned to the frontend as UIAction objects.
+
+The chat loop uses `schemas()` for the `tools=` argument and `call()` to run a tool call; `call()`
+never raises, so a failing tool becomes an error result the model can recover from.
+"""
+
+import json
+from collections.abc import Callable
+from dataclasses import dataclass
+from typing import Any
+
+from pydantic import BaseModel
+
+from app.schemas import FormRef, StepStatus, UIAction, UIActionType
+
+
+@dataclass
+class Tool:
+    name: str
+    description: str
+    parameters: dict[str, Any]
+    handler: Callable[..., Any]
+    ui_action: UIActionType | None = None
+
+    @property
+    def is_ui_action(self) -> bool:
+        return self.ui_action is not None
+
+    def schema(self) -> dict[str, Any]:
+        return {
+            "type": "function",
+            "function": {
+                "name": self.name,
+                "description": self.description,
+                "parameters": self.parameters,
+            },
+        }
+
+
+REGISTRY: dict[str, Tool] = {}
+
+
+def tool(
+    name: str,
+    description: str,
+    parameters: dict[str, Any],
+    *,
+    ui_action: UIActionType | None = None,
+):
+    def decorator(fn: Callable[..., Any]) -> Callable[..., Any]:
+        REGISTRY[name] = Tool(name, description, parameters, fn, ui_action)
+        return fn
+
+    return decorator
+
+
+def schemas() -> list[dict[str, Any]]:
+    return [t.schema() for t in REGISTRY.values()]
+
+
+@dataclass
+class ToolResult:
+    content: str  # JSON string for the `tool` message
+    ui_action: UIAction | None = None
+
+
+def call(name: str, arguments: str | dict[str, Any] | None) -> ToolResult:
+    """Run one tool call from the model. Errors become `{"error": ...}` results."""
+    t = REGISTRY.get(name)
+    if t is None:
+        return _error(f"unknown tool {name!r}")
+    try:
+        args = json.loads(arguments) if isinstance(arguments, str) else dict(arguments or {})
+    except ValueError as e:
+        return _error(f"invalid arguments: {e}")
+    if not isinstance(args, dict):
+        return _error("invalid arguments: must be a JSON object")
+    try:
+        result = t.handler(**args)
+    except (TypeError, ValueError) as e:
+        return _error(f"invalid arguments: {e}")
+    except NotImplementedError:
+        return _error(f"{name} is not available yet")
+    except Exception as e:  # noqa: BLE001 — surface to the model, keep the loop alive
+        return _error(f"{name} failed: {type(e).__name__}")
+    if isinstance(result, UIAction):
+        return ToolResult(json.dumps({"ok": True, "ui_action": result.type.value}), result)
+    return ToolResult(json.dumps(_jsonable(result), ensure_ascii=False))
+
+
+def _error(msg: str) -> ToolResult:
+    return ToolResult(json.dumps({"error": msg}, ensure_ascii=False))
+
+
+def _jsonable(x: Any) -> Any:
+    if isinstance(x, BaseModel):
+        return x.model_dump(mode="json", exclude_none=True)
+    if isinstance(x, list | tuple):
+        return [_jsonable(i) for i in x]
+    if isinstance(x, dict):
+        return {k: _jsonable(v) for k, v in x.items()}
+    return x
+
+
+# --- shared schema fragments ----------------------------------------------------------------
+
+_STR = {"type": "string"}
+_FORM_REF = {
+    "type": "object",
+    "description": "A form: kind + stored file id, download URL or page URL (from get_flow)",
+    "properties": {
+        "kind": {"type": "string", "enum": ["pdf", "web", "docx", "xlsx"]},
+        "ref": _STR,
+    },
+    "required": ["kind", "ref"],
+}
+_FILTERS = {
+    "category": {
+        "type": "array",
+        "items": _STR,
+        "description": "Category path prefix, e.g. ['Educació', 'Beques']",
+    },
+    "profile": {"type": "string", "description": "Audience profile, e.g. 'Ciutadania'"},
+    "online": {"type": "boolean", "description": "Only procedures that can be done online"},
+    "organism": {"type": "string", "description": "Responsible body"},
+}
+
+
+def _obj(properties: dict[str, Any], required: list[str] | None = None) -> dict[str, Any]:
+    return {"type": "object", "properties": properties, "required": required or []}
+
+
+# --- data tools ----------------------------------------------------------------------------
+
+
+@tool(
+    "search_procedures",
+    "Search the catalogue of Generalitat de Catalunya procedures (tràmits). Returns summaries "
+    "with id, title and categories. Use it before answering any question about a procedure.",
+    _obj(
+        {
+            "query": {"type": "string", "description": "Free text in Catalan"},
+            **_FILTERS,
+            "limit": {"type": "integer", "minimum": 1, "maximum": 20, "default": 8},
+        },
+        ["query"],
+    ),
+)
+def search_procedures(
+    query: str,
+    category: list[str] | None = None,
+    profile: str | None = None,
+    online: bool | None = None,
+    organism: str | None = None,
+    limit: int = 8,
+):
+    from app.catalogue import service
+    from app.catalogue.search import SearchFilters
+
+    filters = SearchFilters(category=category, profile=profile, online=online, organism=organism)
+    return service.search_procedures(query, filters, min(max(int(limit), 1), 20))
+
+
+@tool(
+    "get_procedure",
+    "Full detail of one procedure: description, audience, official source URLs and modalities "
+    "with their steps, deadlines, fees and required documentation.",
+    _obj({"procedure_id": _STR}, ["procedure_id"]),
+)
+def get_procedure(procedure_id: str):
+    from app.catalogue import service
+
+    detail = service.get_procedure(procedure_id)
+    return detail if detail is not None else {"error": f"procedure {procedure_id!r} not found"}
+
+
+@tool(
+    "get_flow",
+    "Structured flow of a procedure modality: ordered steps with their requirements (forms to "
+    "fill, documents to present, payments, appointments). Defaults to the first modality.",
+    _obj({"procedure_id": _STR, "modality_id": _STR}, ["procedure_id"]),
+)
+def get_flow(procedure_id: str, modality_id: str | None = None):
+    from app.catalogue import service
+
+    return service.get_flow(procedure_id, modality_id)
+
+
+@tool(
+    "list_vault_keys",
+    "Which personal data keys the user has stored (e.g. identity.nif), with subject and expiry. "
+    "Never returns the values themselves.",
+    _obj(
+        {
+            "subject": {
+                "type": "string",
+                "description": "'self', 'child:1', 'company:1'… Omit for all subjects.",
+            }
+        }
+    ),
+)
+def list_vault_keys(subject: str | None = None):
+    from app.vault import service
+
+    return service.list_keys(subject)
+
+
+@tool(
+    "propose_fill_plan",
+    "Map the fields of a form to the user's vault keys. Returns a value-free plan "
+    "(field_id → vault key) and the fields with no stored data (missing). Follow it with "
+    "ui_open_fill so the user can review and approve.",
+    _obj({"form_ref": _FORM_REF}, ["form_ref"]),
+)
+def propose_fill_plan(form_ref: dict[str, Any]):
+    from app.forms import service
+
+    form = FormRef.model_validate(form_ref)
+    return service.propose_plan(form, service.inspect(form))
+
+
+# --- UI actions (D10): the handler only validates and packs the payload -------------------
+
+
+def _ui(action: UIActionType, **payload: Any) -> UIAction:
+    return UIAction(type=action, payload={k: v for k, v in payload.items() if v is not None})
+
+
+@tool(
+    "request_missing_values",
+    "Open the secure input dialog so the user types data that is not in the vault. Use this "
+    "instead of ever asking for personal data in the chat.",
+    _obj(
+        {
+            "field_ids": {"type": "array", "items": _STR, "minItems": 1},
+            "reason": {"type": "string", "description": "Short explanation shown to the user"},
+        },
+        ["field_ids"],
+    ),
+    ui_action=UIActionType.REQUEST_MISSING_VALUE,
+)
+def request_missing_values(field_ids: list[str], reason: str | None = None):
+    if not field_ids:
+        raise ValueError("field_ids must not be empty")
+    return _ui(UIActionType.REQUEST_MISSING_VALUE, field_ids=list(field_ids), reason=reason)
+
+
+@tool(
+    "ui_select_procedure",
+    "Open a procedure in the user's workspace.",
+    _obj({"procedure_id": _STR, "modality_id": _STR}, ["procedure_id"]),
+    ui_action=UIActionType.SELECT_PROCEDURE,
+)
+def ui_select_procedure(procedure_id: str, modality_id: str | None = None):
+    return _ui(UIActionType.SELECT_PROCEDURE, procedure_id=procedure_id, modality_id=modality_id)
+
+
+@tool(
+    "ui_select_step",
+    "Focus one step of the open procedure's flow.",
+    _obj({"step_id": _STR}, ["step_id"]),
+    ui_action=UIActionType.SELECT_STEP,
+)
+def ui_select_step(step_id: str):
+    return _ui(UIActionType.SELECT_STEP, step_id=step_id)
+
+
+@tool(
+    "ui_set_filters",
+    "Set the filters of the procedure browser.",
+    _obj(dict(_FILTERS)),
+    ui_action=UIActionType.SET_FILTERS,
+)
+def ui_set_filters(
+    category: list[str] | None = None,
+    profile: str | None = None,
+    online: bool | None = None,
+    organism: str | None = None,
+):
+    return _ui(
+        UIActionType.SET_FILTERS,
+        category=category,
+        profile=profile,
+        online=online,
+        organism=organism,
+    )
+
+
+@tool(
+    "ui_set_step_status",
+    "Mark a step of the user's case as pending, in progress, done or skipped.",
+    _obj(
+        {"step_id": _STR, "status": {"type": "string", "enum": [s.value for s in StepStatus]}},
+        ["step_id", "status"],
+    ),
+    ui_action=UIActionType.SET_STEP_STATUS,
+)
+def ui_set_step_status(step_id: str, status: str):
+    return _ui(UIActionType.SET_STEP_STATUS, step_id=step_id, status=StepStatus(status).value)
+
+
+@tool(
+    "ui_open_fill",
+    "Open the fill dialog for a form so the user reviews the plan and consents to filling it.",
+    _obj({"form_ref": _FORM_REF, "step_id": _STR}, ["form_ref"]),
+    ui_action=UIActionType.OPEN_FILL,
+)
+def ui_open_fill(form_ref: dict[str, Any], step_id: str | None = None):
+    form = FormRef.model_validate(form_ref)
+    return _ui(UIActionType.OPEN_FILL, form_ref=form.model_dump(), step_id=step_id)
