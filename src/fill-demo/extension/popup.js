@@ -30,9 +30,12 @@ $('fillPage').onclick = async () => {
 $('openPdf').onclick = async () => {
   const tab = await activeTab();
   // Firefox shows PDFs in its own viewer but keeps the PDF's URL on the tab.
-  if (tab?.url && /^https?:/.test(tab.url)) openViewer(tab.url);
+  if (tab?.url && /^(https?|file):/.test(tab.url)) openViewer(tab.url);
   else { $('conn').textContent = 'This tab is not a web PDF. Paste its URL below.'; $('conn').className = 'err'; }
 };
+
+// The file picker lives in the viewer page (a popup closes as soon as a file dialog opens).
+$('openLocal').onclick = () => { chrome.tabs.create({ url: chrome.runtime.getURL('viewer.html') }); window.close(); };
 
 $('openUrl').onclick = () => { if ($('pdfUrl').value.trim()) openViewer($('pdfUrl').value.trim()); };
 $('pdfUrl').onkeydown = (e) => { if (e.key === 'Enter') $('openUrl').click(); };

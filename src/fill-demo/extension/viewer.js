@@ -13,8 +13,11 @@ const POLL_MS = 1500;
 
 const $ = (id) => document.getElementById(id);
 const params = new URLSearchParams(location.search);
-const fileUrl = params.get('file');
-const formId = `pdf:${fileUrl}`;
+const basename = (url) => decodeURIComponent(new URL(url).pathname.split('/').pop() || 'form.pdf');
+// The PDF being shown: a web URL (?file=…) or a local file picked by the user.
+let fileUrl = params.get('file');
+let docName = fileUrl ? basename(fileUrl) : null;
+let formId = fileUrl ? `pdf:${fileUrl}` : null;
 
 let pdf;              // PDFDocumentProxy
 let fields = [];      // schema sent to the app, plus how to reach each field
@@ -180,7 +183,7 @@ async function poll() {
 
 async function download() {
   const bytes = await pdf.saveDocument();
-  const name = (new URL(fileUrl).pathname.split('/').pop() || 'form.pdf').replace(/\.pdf$/i, '') + '_filled.pdf';
+  const name = docName.replace(/\.pdf$/i, '') + '_filled.pdf';
   const a = document.createElement('a');
   a.href = URL.createObjectURL(new Blob([bytes], { type: 'application/pdf' }));
   a.download = name;
@@ -191,12 +194,57 @@ async function download() {
 
 // ------------------------------------------------------------------------- main
 
-async function main() {
-  if (!fileUrl) return status('No PDF given (?file=…)', true);
-  $('title').textContent = decodeURIComponent(new URL(fileUrl).pathname.split('/').pop());
+// Local files: chosen with the picker or dropped on the page (extensions can't read file:// URLs).
+async function openLocal(file) {
+  if (!file) return;
+  if (pdf) {
+    // One PDF per tab: open another viewer tab for the next file.
+    window.open(location.pathname, '_blank');
+    return;
+  }
+  fileUrl = `local:${file.name}`;
+  docName = file.name;
+  formId = `pdf:local:${file.name}`;
+  await openPdf({ data: new Uint8Array(await file.arrayBuffer()) });
+}
 
+function setUpLocalPicking() {
+  $('openLocal').onclick = () => (pdf ? window.open(location.pathname, '_blank') : $('pick').click());
+  $('pick').onchange = () => openLocal($('pick').files[0]).catch(fail);
+  document.addEventListener('dragover', (e) => e.preventDefault());
+  document.addEventListener('drop', (e) => {
+    e.preventDefault();
+    const file = [...e.dataTransfer.files].find((f) => /\.pdf$/i.test(f.name) || f.type === 'application/pdf');
+    if (file) openLocal(file).catch(fail);
+  });
+}
+
+async function main() {
+  setUpLocalPicking();
+  if (params.has('localtest')) {
+    // Self-test of the local-file path: load bytes as if the user had picked the file.
+    const url = params.get('localtest');
+    const blob = await (await fetch(url)).blob();
+    return openLocal(new File([blob], basename(url), { type: 'application/pdf' }));
+  }
+  if (!fileUrl) {
+    $('hint').hidden = false;
+    return status('Choose a PDF');
+  }
+  if (new URL(fileUrl).protocol === 'file:') {
+    $('hint').hidden = false;
+    fileUrl = null;
+    return status('This is a file on your computer: click “Open local PDF…” or drop it here', true);
+  }
+  await openPdf({ url: sourceUrl(fileUrl) });
+}
+
+async function openPdf(source) {
+  $('hint').hidden = true;
+  $('title').textContent = docName;
+  status('Loading…');
   pdf = await pdfjsLib.getDocument({
-    url: sourceUrl(fileUrl),
+    ...source,
     enableXfa: true,
     cMapUrl: 'vendor/cmaps/',
     cMapPacked: true,
@@ -262,12 +310,14 @@ async function selftest() {
   const bytes = await pdf.saveDocument();
   let bin = '';
   for (let i = 0; i < bytes.length; i += 0x8000) bin += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
-  const name = (new URL(fileUrl).pathname.split('/').pop() || 'form.pdf').replace(/\.pdf$/i, '') + '_filled.pdf';
+  const name = docName.replace(/\.pdf$/i, '') + '_filled.pdf';
   await app('/api/selftest', { name, data: btoa(bin) });
   log('selftest: done');
 }
 
-main().catch((e) => {
+function fail(e) {
   status(e.message, true);
   log(`error: ${e.stack || e}`);
-});
+}
+
+main().catch(fail);

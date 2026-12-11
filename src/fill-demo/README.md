@@ -45,6 +45,7 @@ python3 src/fill-demo/server.py          # optional: path/to/form.docx
 Then click the extension's toolbar icon (pin it if it's hidden):
 - **Fill the form on this page**: on the test web form, or any page with a form.
 - **Open this tab's PDF in Form filler**, or paste a PDF URL, or click **Test PDF form**. You can also right-click a PDF link and choose **Open PDF in Form filler**.
+- **Open a local PDF…**: opens the viewer, where you pick a file from your computer, or drag a PDF onto the page. Browsers don't let extensions read `file://` paths, so the file is read through the picker and filled entirely in the browser.
 
 Edit values in the web app and click **Save**: the page or PDF updates within about 2 seconds.
 
@@ -66,7 +67,7 @@ If *Restrict Editing* blocks writing, use https://localhost:3000/api/unprotected
 
 The server also serves the extension's pages at `/ext/…`, so the viewer and content-script logic can run in a normal tab:
 
-- PDF: `http://127.0.0.1:3001/ext/viewer.html?file=<url-encoded PDF URL>&selftest=1` logs its checks to the server console and writes the saved PDF to `selftest-out/`.
+- PDF: `http://127.0.0.1:3001/ext/viewer.html?file=<url-encoded PDF URL>&selftest=1` (or `?localtest=<url>&selftest=1` to go through the local-file path) logs its checks to the server console and writes the saved PDF to `selftest-out/`.
 - Web: `http://127.0.0.1:3001/test/web-form-selftest.html` is the test form with `content.js` injected. It logs what it filled.
 
 Verified this way: the test AcroForm PDF (11 fields, saved values checked with macOS PDFKit), a real GenCat XFA PDF (`G346NCTC-057-00`: 101 fields with their captions as labels, values read back after re-opening), and the test web form (14 fields, including select, radio and checkbox).
