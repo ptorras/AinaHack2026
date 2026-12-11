@@ -20,7 +20,7 @@ If you change a contract, update this file in the same PR and post a `📐 DECIS
 | D10 | Chat ↔ Workspace sync | Every chat request carries the current `WorkspaceContext`. The agent changes the UI only through `ui_actions` returned alongside its reply. Messages are tagged with `procedure_id` and `step_id`, and the chat panel filters on them. |
 | D11 | Cases | A **case** is a user's instance of a procedure (selected modality, per-step status, filled documents). Cases are persisted so a procedure can be redone next year from the previous case. |
 | D12 | Search | Hybrid search: SQLite FTS5 (BM25) plus a local multilingual embedding model, merged with reciprocal rank fusion. Filters: category path, profile, online-available, organism. Catalan rows (`idioma = 'ca'`) only. |
-| D13 | Models | `langtech-innovation/Prelude-9B-fc-evo-2611` for tool calling. ALIA-40B is optional for long-text extraction (D1), selectable by config. |
+| D13 | Models | `prelude-9b` for everything: chat with tool calling, form-field mapping (D6) and flow extraction (D1). `alia-40b` is a config-only fallback for extraction (`LLM_EXTRACTION_MODEL`). Both are reasoning models: pass `reasoning_effort="none"` for JSON tasks; keep reasoning on for the chat loop. Prelude: put the JSON schema in the prompt and validate (strict `json_schema` yields malformed JSON); never use bare `json_object`. Spike results: issue #8. |
 | D14 | Fairness ("unbiased, democratic") | Answers about procedures cite the official source URL. A plain-language mode uses the dataset's `modalitat_comunicacio_clara` text when present. No user profiling beyond what the user puts in the vault. |
 
 ## Components

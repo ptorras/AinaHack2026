@@ -12,7 +12,7 @@ class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_file=BACKEND_DIR / ".env", extra="ignore")
 
     llm_base_url: str = "https://hackathon-api.applied-intelligence.bsc.es/v1"
-    llm_model: str = "langtech-innovation/Prelude-9B-fc-evo-2611"
+    llm_model: str = "prelude-9b"
     llm_api_key: str = ""
     llm_extraction_model: str = ""
 
