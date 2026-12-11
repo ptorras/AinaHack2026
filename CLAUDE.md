@@ -13,3 +13,10 @@ The framing of the project is to help people interact with the public administra
 - Each person works on separate branches, main should be used as prod.
 - Commits should be granular.
 - Use the issues skill to interact with the repository and ensure the task is not being worked on first.
+
+
+## Running
+
+- `make setup` once, then `make dev` (backend :8000 + frontend :5173; `make dev-mock` adds the extension mock form on :8080). `make help` lists everything.
+- `make test` and `make lint` before opening a PR.
+- Debugging: VS Code launch configs in `.vscode/` ("Full stack" compound). Design and contracts: `design/architecture.md`.
