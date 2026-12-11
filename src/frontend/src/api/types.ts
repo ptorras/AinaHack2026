@@ -1,0 +1,182 @@
+// Mirror of src/backend/app/schemas.py. Change both together (see design/architecture.md).
+
+// ---------- catalogue
+export interface ProcedureSummary {
+  id: string;
+  title: string;
+  summary: string;
+  categories: string[][];
+  profiles: string[];
+  online: boolean;
+  organism: string;
+  score?: number | null;
+}
+
+export interface CategoryNode {
+  name: string;
+  path: string[];
+  count: number;
+  children: CategoryNode[];
+}
+
+export type ChannelKind =
+  | "internet" | "presencial" | "videoatencio" | "telefonic" | "email" | "postal" | "mobil";
+
+export interface Channel {
+  kind: ChannelKind;
+  description: string;
+  notice: string;
+  url?: string | null;
+  form_title?: string | null;
+  form_url?: string | null;
+}
+
+export interface Step {
+  id: string;
+  title: string;
+  description: string;
+  notice: string;
+  deadlines: [string | null, string | null][];
+  channels: Channel[];
+}
+
+export interface Modality {
+  id: string;
+  title: string;
+  deadlines: string;
+  fees: string;
+  documentation: string;
+  other_documentation: string;
+  requirements: string;
+  plain_language: boolean;
+  steps: Step[];
+}
+
+export interface ProcedureDetail extends ProcedureSummary {
+  description: string;
+  audience: string;
+  source_urls: string[];
+  modalities: Modality[];
+}
+
+export type RequirementKind = "form" | "document" | "in_person" | "payment" | "info";
+
+export interface Requirement {
+  id: string;
+  kind: RequirementKind;
+  title: string;
+  description: string;
+  form_url?: string | null;
+  form_format?: "pdf" | "web" | "docx" | "xlsx" | "unknown" | null;
+  submit_to?: string | null;
+  regulation?: string | null;
+}
+
+export interface FlowNode {
+  step_id: string;
+  title: string;
+  kind: RequirementKind;
+  requirements: Requirement[];
+  next: string[];
+}
+
+export interface ProcedureFlow {
+  procedure_id: string;
+  modality_id: string;
+  nodes: FlowNode[];
+  source: "curated" | "llm" | "raw";
+  generated_at?: string | null;
+}
+
+// ---------- vault
+export type ValueType = "string" | "date" | "number" | "boolean" | "file";
+
+export interface VaultKeyMeta {
+  id: number;
+  key: string;
+  subject: string;
+  value_type: ValueType;
+  description: string;
+  created_at: string;
+  expires_at?: string | null;
+  source?: string | null;
+  has_value: boolean;
+}
+
+export interface VaultEntryWrite {
+  key: string;
+  subject?: string;
+  value_type?: ValueType;
+  value: string;
+  description?: string | null;
+  expires_at?: string | null;
+  source?: string | null;
+}
+
+export interface VaultEntryUpdate {
+  value?: string | null;
+  description?: string | null;
+  expires_at?: string | null;
+}
+
+export interface RevealedValue { id: number; value: string }
+export interface TaxonomyKey { key: string; description: string; value_type: ValueType }
+export interface VaultStatus { initialised: boolean; unlocked: boolean; expires_at?: string | null }
+
+// ---------- forms
+export interface FormField {
+  field_id: string;
+  label: string;
+  field_type: "text" | "date" | "number" | "checkbox" | "radio" | "select" | "file";
+  context: string;
+  options?: string[] | null;
+}
+
+export interface FormRef { kind: "pdf" | "web" | "docx" | "xlsx"; ref: string }
+export interface FillPlanItem { field_id: string; vault_key: string; subject: string; confidence: number }
+export interface FillPlan { form: FormRef; items: FillPlanItem[]; missing: string[] }
+export interface FillConsent { plan: FillPlan; approved_field_ids: string[] }
+export interface ConsentToken { token: string; expires_at: string }
+
+// ---------- cases
+export type StepStatus = "pending" | "in_progress" | "done" | "skipped";
+
+export interface Case {
+  id: number;
+  procedure_id: string;
+  modality_id?: string | null;
+  title: string;
+  created_at: string;
+  step_status: Record<string, StepStatus>;
+  documents: string[];
+  previous_case_id?: number | null;
+}
+
+export interface CaseCreate { procedure_id: string; modality_id?: string | null; previous_case_id?: number | null }
+export interface CaseUpdate { modality_id?: string | null; step_status?: Record<string, StepStatus> | null }
+
+// ---------- chat
+export interface WorkspaceContext {
+  tab: "workspace" | "vault";
+  procedure_id?: string | null;
+  modality_id?: string | null;
+  step_id?: string | null;
+  case_id?: number | null;
+  filters: Record<string, unknown>;
+}
+
+export type UIActionType =
+  | "select_procedure" | "select_step" | "set_filters"
+  | "set_step_status" | "open_fill" | "request_missing_value";
+
+export interface UIAction { type: UIActionType; payload: Record<string, unknown> }
+
+export interface ChatMessage {
+  role: "user" | "assistant";
+  content: string;
+  procedure_id?: string | null;
+  step_id?: string | null;
+}
+
+export interface ChatRequest { message: string; context: WorkspaceContext; history: ChatMessage[] }
+export interface ChatResponse { message: ChatMessage; ui_actions: UIAction[]; redacted: boolean }

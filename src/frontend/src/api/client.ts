@@ -1,0 +1,69 @@
+// Typed API client. One function per backend endpoint (design/architecture.md#http-api-prefix-api).
+import type * as T from "./types";
+
+export class ApiError extends Error {
+  constructor(public status: number, message: string) {
+    super(message);
+  }
+  get notImplemented() { return this.status === 501; }
+  get locked() { return this.status === 423; }
+}
+
+async function request<R>(method: string, path: string, body?: unknown): Promise<R> {
+  const res = await fetch(`/api${path}`, {
+    method,
+    headers: body === undefined ? undefined : { "Content-Type": "application/json" },
+    body: body === undefined ? undefined : JSON.stringify(body),
+  });
+  if (!res.ok) {
+    const detail = await res.json().then((j) => j.detail, () => res.statusText);
+    throw new ApiError(res.status, typeof detail === "string" ? detail : JSON.stringify(detail));
+  }
+  return res.status === 204 ? (undefined as R) : res.json();
+}
+
+function qs(params: Record<string, string | number | boolean | string[] | null | undefined>) {
+  const sp = new URLSearchParams();
+  for (const [k, v] of Object.entries(params)) {
+    if (v === null || v === undefined || v === "") continue;
+    if (Array.isArray(v)) v.forEach((x) => sp.append(k, x));
+    else sp.set(k, String(v));
+  }
+  const s = sp.toString();
+  return s ? `?${s}` : "";
+}
+
+export const api = {
+  procedures: {
+    search: (p: { q?: string; category?: string[]; profile?: string; online?: boolean; limit?: number }) =>
+      request<T.ProcedureSummary[]>("GET", `/procedures${qs(p)}`),
+    categories: () => request<T.CategoryNode[]>("GET", "/procedures/categories"),
+    get: (id: string) => request<T.ProcedureDetail>("GET", `/procedures/${id}`),
+    flow: (id: string, modality?: string) =>
+      request<T.ProcedureFlow>("GET", `/procedures/${id}/flow${qs({ modality })}`),
+  },
+  vault: {
+    status: () => request<T.VaultStatus>("GET", "/vault/status"),
+    unlock: (password: string) => request<T.VaultStatus>("POST", "/vault/unlock", { password }),
+    lock: () => request<void>("POST", "/vault/lock"),
+    taxonomy: () => request<T.TaxonomyKey[]>("GET", "/vault/taxonomy"),
+    keys: (subject?: string) => request<T.VaultKeyMeta[]>("GET", `/vault/keys${qs({ subject })}`),
+    create: (e: T.VaultEntryWrite) => request<T.VaultKeyMeta>("POST", "/vault/entries", e),
+    update: (id: number, p: T.VaultEntryUpdate) => request<T.VaultKeyMeta>("PATCH", `/vault/entries/${id}`, p),
+    remove: (id: number) => request<void>("DELETE", `/vault/entries/${id}`),
+    reveal: (id: number) => request<T.RevealedValue>("POST", `/vault/entries/${id}/reveal`),
+  },
+  cases: {
+    list: (procedure_id?: string) => request<T.Case[]>("GET", `/cases${qs({ procedure_id })}`),
+    create: (c: T.CaseCreate) => request<T.Case>("POST", "/cases", c),
+    get: (id: number) => request<T.Case>("GET", `/cases/${id}`),
+    update: (id: number, p: T.CaseUpdate) => request<T.Case>("PATCH", `/cases/${id}`, p),
+  },
+  forms: {
+    inspect: (form: T.FormRef) => request<T.FormField[]>("POST", "/forms/inspect", form),
+    map: (form: T.FormRef, fields: T.FormField[]) => request<T.FillPlan>("POST", "/forms/map", { form, fields }),
+    consent: (c: T.FillConsent) => request<T.ConsentToken>("POST", "/forms/consent", c),
+    // /forms/upload and /forms/fill deal with files: implement with FormData / blob() in the forms issue.
+  },
+  chat: (r: T.ChatRequest) => request<T.ChatResponse>("POST", "/chat", r),
+};
