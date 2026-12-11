@@ -1,0 +1,47 @@
+"""Application settings, read from environment variables or src/backend/.env."""
+
+from functools import lru_cache
+from pathlib import Path
+
+from pydantic_settings import BaseSettings, SettingsConfigDict
+
+BACKEND_DIR = Path(__file__).resolve().parents[1]
+
+
+class Settings(BaseSettings):
+    model_config = SettingsConfigDict(env_file=BACKEND_DIR / ".env", extra="ignore")
+
+    llm_base_url: str = "https://hackathon-api.applied-intelligence.bsc.es/v1"
+    llm_model: str = "langtech-innovation/Prelude-9B-fc-evo-2611"
+    llm_api_key: str = ""
+    llm_extraction_model: str = ""
+
+    data_dir: Path = BACKEND_DIR / "../../data"
+    gencat_dataset_url: str = "https://analisi.transparenciacatalunya.cat/resource/mpt8-vn6c.json"
+
+    vault_idle_lock_minutes: int = 15
+    cors_origins: str = "http://localhost:5173"  # comma-separated
+
+    @property
+    def cors_origin_list(self) -> list[str]:
+        return [o.strip() for o in self.cors_origins.split(",") if o.strip()]
+
+    @property
+    def data_path(self) -> Path:
+        path = (BACKEND_DIR / self.data_dir).resolve() if not self.data_dir.is_absolute() else self.data_dir
+        path.mkdir(parents=True, exist_ok=True)
+        return path
+
+    @property
+    def catalogue_db_url(self) -> str:
+        return f"sqlite:///{self.data_path / 'catalogue.sqlite'}"
+
+    @property
+    def app_db_url(self) -> str:
+        """Vault, cases and audit log. Vault values are encrypted at field level (D9)."""
+        return f"sqlite:///{self.data_path / 'app.sqlite'}"
+
+
+@lru_cache
+def get_settings() -> Settings:
+    return Settings()

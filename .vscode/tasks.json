@@ -1,0 +1,37 @@
+{
+  "version": "2.0.0",
+  "tasks": [
+    {
+      "label": "frontend: dev",
+      "type": "shell",
+      "command": "npm run dev -- --port 5173 --strictPort",
+      "options": { "cwd": "${workspaceFolder}/src/frontend" },
+      "isBackground": true,
+      "problemMatcher": {
+        "owner": "vite",
+        "pattern": { "regexp": "^__never_matches__$" },
+        "background": { "activeBegins": true, "beginsPattern": "vite", "endsPattern": "Local:" }
+      }
+    },
+    {
+      "label": "mock form",
+      "type": "shell",
+      "command": "python3 -u -m http.server -d src/extension/mock-form 8080",
+      "isBackground": true,
+      "problemMatcher": {
+        "owner": "mock",
+        "pattern": { "regexp": "^__never_matches__$" },
+        "background": { "activeBegins": true, "beginsPattern": "Serving HTTP", "endsPattern": "Serving HTTP" }
+      }
+    },
+    {
+      "label": "dev: all (no debugger)",
+      "type": "shell",
+      "command": "make dev",
+      "isBackground": true,
+      "problemMatcher": []
+    },
+    { "label": "test", "type": "shell", "command": "make test", "group": "test", "problemMatcher": [] },
+    { "label": "lint", "type": "shell", "command": "make lint", "problemMatcher": [] }
+  ]
+}
