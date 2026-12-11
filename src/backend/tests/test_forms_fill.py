@@ -20,7 +20,7 @@ from app.vault import service as vault
 from app.vault.models import AuditLog
 from tests.fixtures.make_pdf import write_sample
 
-SECRETS = {"identity.nif": "99887766K", "identity.name": "Aina-Secreta"}
+SECRETS = {"identitat.nif": "99887766K", "identitat.nom": "Aina-Secreta"}
 ANSWER = "Cognom-Teclejat"
 
 
@@ -48,8 +48,8 @@ def secrets():
 
 def _token(form: FormRef, approved=("nom", "nif")) -> str:
     plan = FillPlan(form=form, items=[
-        FillPlanItem(field_id="nom", vault_key="identity.name"),
-        FillPlanItem(field_id="nif", vault_key="identity.nif"),
+        FillPlanItem(field_id="nom", vault_key="identitat.nom"),
+        FillPlanItem(field_id="nif", vault_key="identitat.nif"),
     ], missing=["cognoms"])
     return consent.issue(FillConsent(plan=plan, approved_field_ids=list(approved))).token
 
@@ -156,7 +156,7 @@ def test_fill_writes_vault_values_and_answers_then_deletes_output(client, secret
     assert r.headers["cache-control"] == "no-store"
 
     fields = PdfReader(io.BytesIO(r.content)).get_fields()
-    assert fields["nom"]["/V"] == SECRETS["identity.name"]
+    assert fields["nom"]["/V"] == SECRETS["identitat.nom"]
     assert fields["cognoms"]["/V"] == ANSWER
     assert fields["nif"]["/V"] == "11111111H"  # the typed answer wins over the vault value
     assert outputs and not outputs[0].exists()
