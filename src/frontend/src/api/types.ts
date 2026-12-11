@@ -102,13 +102,15 @@ export interface VaultKeyMeta {
   has_value: boolean;
 }
 
+export type EntrySource = "manual" | "snapshot" | "form";
+
 export interface VaultEntryWrite {
   key: string;
   value_type?: ValueType;
   value: string;
   description?: string | null;
   expires_at?: string | null;
-  source?: string | null;
+  source?: EntrySource;
 }
 
 export interface VaultEntryUpdate {
@@ -133,11 +135,42 @@ export interface FormField {
   options?: string[] | null;
 }
 
-export interface FormRef { kind: "pdf" | "web" | "docx" | "xlsx"; ref: string }
+/** pdf_kind (PDFs, set on upload/fetch): acroform → /forms/fill, xfa → browser viewer + /forms/fill-values, flat → by hand. */
+export type PdfKind = "acroform" | "xfa" | "flat";
+export interface FormRef { kind: "pdf" | "web" | "docx" | "xlsx"; ref: string; pdf_kind?: PdfKind | null }
 export interface FillPlanItem { field_id: string; vault_key: string; confidence: number }
+/** `missing`: unmapped fields, plus mapped ones whose key has no usable value (also in `items`). */
 export interface FillPlan { form: FormRef; items: FillPlanItem[]; missing: string[] }
 export interface FillConsent { plan: FillPlan; approved_field_ids: string[] }
 export interface ConsentToken { token: string; expires_at: string }
+/** /forms/fill. `answers`: values the user typed for fields the vault could not fill (D7). */
+export interface FormFillRequest { consent_token: string; answers: Record<string, string> }
+
+// Fill state sent to the agent in WorkspaceContext.fill (#68). Value-free by contract.
+export type FillFieldStatus = "autofill" | "missing_value" | "unmapped" | "answered" | "skipped";
+export interface FillFieldState extends FormField { status: FillFieldStatus; vault_key?: string | null }
+/** `focus_field_id`: the field the user is asking about (#80), so "this field" is unambiguous. */
+export interface FillContext { form: FormRef; fields: FillFieldState[]; focus_field_id?: string | null }
+/** /forms/explain (#78): plain-language Catalan help per field. Value-free. */
+export interface ExplainRequest { form: FormRef; fields: FormField[]; procedure_title?: string | null }
+export interface FieldExplanations { explanations: Record<string, string> }
+/** /forms/ask (#80): a question about one field. The backend redacts personal data first. */
+export interface FieldTurn { role: "user" | "assistant"; content: string }
+export interface FieldQuestion {
+  form: FormRef;
+  field: FormField;
+  question: string;
+  explanation?: string | null;
+  procedure_title?: string | null;
+  history: FieldTurn[];
+}
+export interface FieldAnswer { answer: string; redacted: boolean; error?: string | null }
+/** Payload of the `request_missing_value` UI action: the fields to highlight in the fill panel (#79). */
+export interface MissingValueRequest { form: FormRef; fields: FormField[]; reason?: string | null }
+/** /forms/fill-values: values for the approved fields only. Single use per consent token. */
+export interface FillValues { values: Record<string, string> }
+/** /forms/fill only. answers: values the user typed (fill panel or the form); never sent to the agent. */
+export interface FormFillRequest { consent_token: string; answers: Record<string, string> }
 
 // ---------- cases
 export type StepStatus = "pending" | "in_progress" | "done" | "skipped";
@@ -164,6 +197,7 @@ export interface WorkspaceContext {
   step_id?: string | null;
   case_id?: number | null;
   filters: Record<string, unknown>;
+  fill?: FillContext | null; // the form being filled (D7); never contains values
 }
 
 export type UIActionType =

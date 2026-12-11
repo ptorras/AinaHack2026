@@ -5,6 +5,9 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { openPdfForm, type PdfForm } from "../../../../shared/pdf-fill/pdf-fill";
 import { t } from "../../i18n/ca";
 import { useWorkspace } from "../../state/workspace";
+import type { FormRef } from "../../api/types";
+import { useFillSync } from "./useFillSync";
+import { FillPanel } from "../fill/FillPanel";
 
 type PdfjsLibs = { pdfjsLib: unknown; viewerLib: unknown };
 let pdfjs: Promise<PdfjsLibs> | null = null;
@@ -32,7 +35,8 @@ const KIND_LABEL: Record<PdfForm["kind"], string> = {
 };
 
 export function PdfFormViewer() {
-  const { pdf, pdfForm, openPdf, closePdf, setPdfForm } = useWorkspace();
+  const { pdf, pdfForm, openPdf, closePdf, setPdfForm, panelOpen, setPanelOpen } = useWorkspace();
+  const plan = useWorkspace((s) => s.fill?.plan ?? null);
   const host = useRef<HTMLDivElement>(null);
   const picker = useRef<HTMLInputElement>(null);
   const [error, setError] = useState<string | null>(null);
@@ -68,7 +72,27 @@ export function PdfFormViewer() {
     };
   }, [pdf, setPdfForm]);
 
-  const fieldCount = useMemo(() => pdfForm?.collectFields().length ?? 0, [pdfForm]);
+  const fields = useMemo(() => pdfForm?.collectFields() ?? [], [pdfForm]);
+  useFillSync(pdfForm);
+  const fieldCount = fields.length;
+  const formRef = useMemo<FormRef | null>(
+    () => (pdf ? { kind: "pdf", ref: "url" in pdf ? pdf.url : pdf.title } : null),
+    [pdf],
+  );
+
+  /** Writes each mapped key's name (not its value) into the text fields, to check the plan by eye. */
+  function preview() {
+    if (!pdfForm || !plan) return;
+    const text = new Set(fields.filter((f) => f.field_type === "text").map((f) => f.field_id));
+    const values = Object.fromEntries(
+      plan.items.filter((i) => text.has(i.field_id)).map((i) => [i.field_id, i.vault_key]),
+    );
+    const n = pdfForm.applyValues(values).applied.length;
+    // That apply replaced the previous one: put the user's answers back on top (#71).
+    const fill = useWorkspace.getState().fill;
+    if (fill) pdfForm.applyValues({ ...fill.answers, ...fill.typed }, { merge: true });
+    setNote(t.mapPreviewed(n));
+  }
 
   async function download() {
     if (!pdfForm || !pdf) return;
@@ -100,6 +124,12 @@ export function PdfFormViewer() {
         )}
         {note && <span className="hint">{note}</span>}
         <span className="spacer" />
+        <button className={panelOpen ? "" : "primary"} disabled={!fieldCount} onClick={() => setPanelOpen(!panelOpen)}>
+          {panelOpen ? t.mapHide : t.mapAnalyse}
+        </button>
+        {panelOpen && (
+          <button disabled={!plan?.items.length} onClick={preview}>{t.mapPreview}</button>
+        )}
         <button disabled={!pdfForm || pdfForm.kind === "flat"} onClick={undo}>{t.pdfUndo}</button>
         <button disabled={!pdfForm} onClick={() => download().catch((e) => setError(String(e)))}>
           {t.pdfDownload}
@@ -120,7 +150,14 @@ export function PdfFormViewer() {
       </div>
       {error && <p className="error">{t.pdfError}: {error}</p>}
       {pdfForm?.kind === "flat" && <p className="hint">{t.pdfFlatHint}</p>}
-      <div ref={host} className="pdf-host" />
+      <div className="pdf-body">
+        <div ref={host} className="pdf-host" />
+        {panelOpen && formRef && (
+          <aside className="fill-side">
+            <FillPanel title={pdf.title} form={formRef} fields={fields} pdfForm={pdfForm} />
+          </aside>
+        )}
+      </div>
     </div>
   );
 }

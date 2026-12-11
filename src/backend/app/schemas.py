@@ -1,8 +1,9 @@
 """Shared API contracts. Mirrored in src/frontend/src/api/types.ts; change both together.
 
-Privacy rule (D5/D6): no model in this file that is sent to the agent may carry a vault value.
-Only `VaultEntryWrite`, `RevealedValue` and `ExtensionFillValues` carry values, and they travel
-only between the backend and the UI or the extension.
+Privacy rule (D5/D6/D7): no model in this file that is sent to the agent may carry a personal
+value. Only `VaultEntryWrite`, `RevealedValue`, `ExtensionFillValues` and `FormFillRequest` carry
+values, and they travel only between the backend and the UI or the extension. Everything reachable
+from `WorkspaceContext` and `UIAction` is value-free (tests/test_schemas_privacy.py).
 """
 
 from __future__ import annotations
@@ -11,7 +12,7 @@ from datetime import date, datetime
 from enum import StrEnum
 from typing import Any, Literal
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 
 # --------------------------------------------------------------------------- catalogue
 
@@ -121,22 +122,35 @@ class VaultKeyMeta(BaseModel):
     """Everything the agent may know about a vault entry. Never includes the value."""
 
     id: int
-    key: str = Field(..., examples=["identity.nif"])
+    key: str = Field(..., examples=["identitat.nif"])
     value_type: ValueType = ValueType.STRING
     description: str = ""
     created_at: datetime
     expires_at: date | None = None
-    source: str | None = Field(None, description="Provenance: 'manual', 'case:12', 'doc:3'")
+    # Read side stays a plain string, so entries written before #83 (`doc:N`, `case:N`) still load.
+    source: str | None = Field(None, description="Provenance: manual | snapshot | form")
     has_value: bool = True
 
 
+EntrySource = Literal["manual", "snapshot", "form"]  # app.vault.keys.ENTRY_SOURCES
+
+
 class VaultEntryWrite(BaseModel):
-    key: str
+    key: str = Field(..., examples=["identitat.nif"])
     value_type: ValueType = ValueType.STRING
     value: str
     description: str | None = None
     expires_at: date | None = None
-    source: str | None = "manual"
+    source: EntrySource = "manual"
+
+    @field_validator("key")
+    @classmethod
+    def _valid_key(cls, key: str) -> str:
+        from app.vault.keys import key_error
+
+        if (error := key_error(key)) is not None:
+            raise ValueError(error)
+        return key
 
 
 class VaultEntryUpdate(BaseModel):
@@ -182,6 +196,11 @@ class FormField(BaseModel):
 class FormRef(BaseModel):
     kind: Literal["pdf", "web", "docx", "xlsx"]
     ref: str = Field(..., description="Stored file id, URL or page URL for web forms")
+    pdf_kind: Literal["acroform", "xfa", "flat"] | None = Field(
+        None,
+        description="PDFs only, set on upload/fetch. acroform: filled server-side (/forms/fill). "
+        "xfa: filled in the browser viewer (/forms/fill-values). flat: filled by hand.",
+    )
 
 
 class FillPlanItem(BaseModel):
@@ -193,7 +212,107 @@ class FillPlanItem(BaseModel):
 class FillPlan(BaseModel):
     form: FormRef
     items: list[FillPlanItem] = Field(default_factory=list)
-    missing: list[str] = Field(default_factory=list, description="field_ids with no vault key")
+    missing: list[str] = Field(
+        default_factory=list,
+        description="field_ids with no usable value: unmapped ones, plus mapped ones whose key "
+        "has no (unexpired) entry. The latter are also in `items`.",
+    )
+
+
+class FillFieldStatus(StrEnum):
+    """Where a field of the open form stands (D7). Never says what the value is."""
+
+    AUTOFILL = "autofill"  # mapped to a vault key that has a usable value
+    MISSING_VALUE = "missing_value"  # mapped to a key, but the vault has no usable value
+    UNMAPPED = "unmapped"  # no vault key ("cap" in the mapping table)
+    ANSWERED = "answered"  # the user gave a value: fill panel or typed into the form
+    SKIPPED = "skipped"  # the user chose not to answer
+
+
+class FillFieldState(FormField):
+    """A field of the open form as the agent sees it: descriptor + status + key name, no value."""
+
+    status: FillFieldStatus
+    vault_key: str | None = None
+
+
+class FillContext(BaseModel):
+    """The form being filled, as sent to the agent in `WorkspaceContext.fill`. Value-free."""
+
+    form: FormRef
+    fields: list[FillFieldState] = Field(default_factory=list)
+    focus_field_id: str | None = Field(
+        None, description='The field the user is asking about (#80): what "this field" means'
+    )
+
+    @classmethod
+    def from_plan(cls, fields: list[FormField], plan: FillPlan) -> FillContext:
+        """Initial statuses from the mapping agent's plan (before the user answers anything)."""
+        keys = {i.field_id: i.vault_key for i in plan.items}
+        missing = set(plan.missing)
+        states = []
+        for f in fields:
+            key = keys.get(f.field_id)
+            if key is None:
+                status = FillFieldStatus.UNMAPPED
+            elif f.field_id in missing:
+                status = FillFieldStatus.MISSING_VALUE
+            else:
+                status = FillFieldStatus.AUTOFILL
+            states.append(FillFieldState(**f.model_dump(), status=status, vault_key=key))
+        return cls(form=plan.form, fields=states)
+
+    def pending(self) -> list[FillFieldState]:
+        """Fields the agent may still ask for."""
+        return [f for f in self.fields if f.status in _ASKABLE]
+
+
+_ASKABLE = {FillFieldStatus.MISSING_VALUE, FillFieldStatus.UNMAPPED, FillFieldStatus.SKIPPED}
+
+
+class ExplainRequest(BaseModel):
+    """`/forms/explain` (#78): field descriptors only, never values."""
+
+    form: FormRef
+    fields: list[FormField]
+    procedure_title: str | None = None
+
+
+class FieldExplanations(BaseModel):
+    explanations: dict[str, str] = Field(
+        default_factory=dict, description="field_id → Catalan text"
+    )
+
+
+class FieldTurn(BaseModel):
+    role: Literal["user", "assistant"]
+    content: str
+
+
+class FieldQuestion(BaseModel):
+    """`/forms/ask` (#80): a free question about one field. Redacted before the LLM sees it."""
+
+    form: FormRef
+    field: FormField
+    question: str
+    explanation: str | None = None
+    procedure_title: str | None = None
+    history: list[FieldTurn] = Field(default_factory=list, description="Earlier turns about it")
+
+
+class FieldAnswer(BaseModel):
+    answer: str
+    redacted: bool = False
+    error: str | None = None
+
+
+class MissingValueRequest(BaseModel):
+    """Payload of the `request_missing_value` UI action: the fields to highlight in the fill panel.
+    Built by the backend from `WorkspaceContext.fill`, so the agent cannot invent fields."""
+
+    form: FormRef
+    fields: list[FormField]
+    reason: str | None = None
 
 
 class FillConsent(BaseModel):
@@ -210,8 +329,18 @@ class FillRequest(BaseModel):
     consent_token: str
 
 
+class FormFillRequest(FillRequest):
+    """`/forms/fill` only. `answers` are values the user typed for fields the vault could not
+    fill (fill panel or the form itself, D7). They come from the trusted UI, are written
+    into the file and never logged, stored or sent to the agent. Saving them to the vault is a
+    separate, explicit user action."""
+
+    answers: dict[str, str] = Field(default_factory=dict, description="field_id → typed value")
+
+
 class ExtensionFillValues(BaseModel):
-    """Returned only to the paired extension, only for approved fields."""
+    """Returned only to the web UI (/forms/fill-values) or the paired extension, only for
+    approved fields."""
 
     values: dict[str, str]
 
@@ -258,6 +387,7 @@ class WorkspaceContext(BaseModel):
     step_id: str | None = None
     case_id: int | None = None
     filters: dict[str, Any] = Field(default_factory=dict)
+    fill: FillContext | None = Field(None, description="The form being filled, if any (D7)")
 
 
 class UIActionType(StrEnum):

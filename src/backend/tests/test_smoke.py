@@ -17,7 +17,7 @@ def test_unimplemented_endpoints_return_501():
 def test_taxonomy_is_served_without_values():
     with TestClient(app) as client:
         keys = client.get("/api/vault/taxonomy").json()
-    assert any(k["key"] == "identity.nif" for k in keys)
+    assert any(k["key"] == "identitat.nif" for k in keys)
 
 
 def test_redaction():

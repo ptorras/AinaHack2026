@@ -50,18 +50,18 @@ MOCK_FIELDS = [
 ]
 
 EXPECTED = {
-    "nom": "identity.first_name",
-    "cognom1": "identity.surname_1",
-    "cognom2": "identity.surname_2",
-    "doc_identitat": "identity.nif",
-    "data_naixement": "identity.birth_date",
-    "email": "contact.email",
-    "telefon": "contact.phone",
-    "cp": "address.postal_code",
-    "municipi": "address.municipality",
-    "provincia": "address.province",
-    "sexe": "identity.sex",
-    "iban": "bank.iban",
+    "nom": "identitat.nom",
+    "cognom1": "identitat.primer_cognom",
+    "cognom2": "identitat.segon_cognom",
+    "doc_identitat": "identitat.nif",
+    "data_naixement": "identitat.data_naixement",
+    "email": "contacte.correu_electronic",
+    "telefon": "contacte.telefon",
+    "cp": "adreca.codi_postal",
+    "municipi": "adreca.municipi",
+    "provincia": "adreca.provincia",
+    "sexe": "identitat.sexe",
+    "iban": "banc.iban",
 }
 
 
@@ -124,9 +124,9 @@ def test_exact_matcher_maps_core_mock_fields(no_llm):
 def test_missing_only_lists_fields_without_usable_value(no_llm):
     seed(
         [
-            {"key": "identity.first_name", "value": "Anna"},
-            {"key": "identity.nif", "value": SECRET, "expires_at": "2000-01-01"},  # expired
-            {"key": "contact.email", "value": "a@b.cat"},
+            {"key": "identitat.nom", "value": "Anna"},
+            {"key": "identitat.nif", "value": SECRET, "expires_at": "2000-01-01"},  # expired
+            {"key": "contacte.correu_electronic", "value": "a@b.cat"},
         ]
     )
     plan = mapping.propose_fill_plan(FORM, MOCK_FIELDS)
@@ -152,23 +152,23 @@ def test_llm_handles_leftovers_and_output_is_validated(fake_llm):
     ]
     reply = {
         "items": [
-            {"field_id": "NOM1", "vault_key": "identity.first_name", "confidence": 0.9},
-            {"field_id": "NOM1", "vault_key": "identity.surname_1", "confidence": 0.9},  # duplicate
-            {"field_id": "TEL", "vault_key": "contact.phone", "confidence": 1.7},  # clamped
+            {"field_id": "NOM1", "vault_key": "identitat.nom", "confidence": 0.9},
+            {"field_id": "NOM1", "vault_key": "identitat.primer_cognom", "confidence": 0.9},  # duplicate
+            {"field_id": "TEL", "vault_key": "contacte.telefon", "confidence": 1.7},  # clamped
             {"field_id": "X", "vault_key": "made.up", "confidence": 0.9},  # unknown key
-            {"field_id": "nope", "vault_key": "contact.email", "confidence": 0.9},  # unknown field
-            {"field_id": "Y", "vault_key": "contact.email", "confidence": 0.6},  # low confidence
+            {"field_id": "nope", "vault_key": "contacte.correu_electronic", "confidence": 0.9},  # unknown field
+            {"field_id": "Y", "vault_key": "contacte.correu_electronic", "confidence": 0.6},  # low confidence
             {"field_id": "X", "vault_key": None, "confidence": 0.9},  # explicit "no key"
-            {"field_id": "chk", "vault_key": "family.large_family", "confidence": 0.8},
-            {"field_id": "chk2", "vault_key": "contact.email", "confidence": 0.9},  # type mismatch
+            {"field_id": "chk", "vault_key": "familia.familia_nombrosa", "confidence": 0.8},
+            {"field_id": "chk2", "vault_key": "contacte.correu_electronic", "confidence": 0.9},  # type mismatch
         ]
     }
     fake = fake_llm("```json\n" + json.dumps(reply) + "\n```\n</tool_call>")
     plan = mapping.propose_fill_plan(FORM, fields)
     assert plan_map(plan) == {
-        "NOM1": "identity.first_name",
-        "TEL": "contact.phone",
-        "chk": "family.large_family",
+        "NOM1": "identitat.nom",
+        "TEL": "contacte.telefon",
+        "chk": "familia.familia_nombrosa",
     }
     assert {i.field_id: i.confidence for i in plan.items}["TEL"] == 1.0
     assert len(fake.requests) == 1
@@ -184,14 +184,14 @@ def test_invalid_json_retries_once_then_gives_up(fake_llm):
 
 
 def test_retry_can_succeed(fake_llm):
-    ok = json.dumps({"items": [{"field_id": "X", "vault_key": "bank.iban", "confidence": 0.8}]})
+    ok = json.dumps({"items": [{"field_id": "X", "vault_key": "banc.iban", "confidence": 0.8}]})
     fake_llm("oops", ok)
     plan = mapping.propose_fill_plan(FORM, [F("X", "Compte", context="Número de compte bancari")])
-    assert plan_map(plan) == {"X": "bank.iban"}
+    assert plan_map(plan) == {"X": "banc.iban"}
 
 
 def test_llm_only_sees_leftovers_and_never_values(fake_llm):
-    seed([{"key": "identity.nif", "value": SECRET}, {"key": "contact.email", "value": SECRET}])
+    seed([{"key": "identitat.nif", "value": SECRET}, {"key": "contacte.correu_electronic", "value": SECRET}])
     fake = fake_llm('{"items": []}')
     plan = mapping.propose_fill_plan(FORM, MOCK_FIELDS)
     prompt = json.dumps(fake.requests[0]["messages"], ensure_ascii=False)

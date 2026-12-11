@@ -1,26 +1,77 @@
-from fastapi import APIRouter, UploadFile
+from pathlib import Path
+
+from fastapi import APIRouter, HTTPException, UploadFile
 from fastapi.responses import FileResponse
+from starlette.background import BackgroundTask
 
 from app.forms import service
-from app.schemas import ConsentToken, FillConsent, FillPlan, FillRequest, FormField, FormRef
+from app.schemas import (
+    ConsentToken,
+    ExplainRequest,
+    ExtensionFillValues,
+    FieldAnswer,
+    FieldExplanations,
+    FieldQuestion,
+    FillConsent,
+    FillPlan,
+    FillRequest,
+    FormField,
+    FormFillRequest,
+    FormRef,
+)
 from app.vault import consent
+from app.vault import service as vault
 
 router = APIRouter(prefix="/forms", tags=["forms"])
 
 
 @router.post("/upload", response_model=FormRef)
 async def upload(file: UploadFile):
-    return service.store_upload(file.filename or "form", await file.read())
+    try:
+        return service.store_upload(file.filename or "form", await file.read())
+    except ValueError as e:
+        raise HTTPException(400, str(e)) from None
 
 
 @router.post("/fetch", response_model=FormRef)
 def fetch(url: str):
-    return service.fetch_form(url)
+    """Download a PDF form from a catalogue link (gencat.cat only)."""
+    try:
+        return service.fetch_form(url)
+    except ValueError as e:
+        raise HTTPException(400, str(e)) from None
+    except service.FetchError as e:
+        raise HTTPException(502, str(e)) from None
 
 
 @router.post("/inspect", response_model=list[FormField])
 def inspect(form: FormRef):
-    return service.inspect(form)
+    try:
+        return service.inspect(form)
+    except FileNotFoundError:
+        raise HTTPException(404, "Form not found") from None
+    except ValueError as e:
+        raise HTTPException(400, str(e)) from None
+    except NotImplementedError as e:
+        raise HTTPException(501, str(e)) from None
+
+
+@router.post("/explain", response_model=FieldExplanations)
+def explain(body: ExplainRequest):
+    """Plain-language Catalan help per field for the fill panel (#78). Value-free."""
+    from app.agents import field_help
+
+    return FieldExplanations(
+        explanations=field_help.explain(body.form, body.fields, body.procedure_title)
+    )
+
+
+@router.post("/ask", response_model=FieldAnswer)
+def ask(body: FieldQuestion):
+    """Single-turn question about one field (#80), until the chat loop (#20) handles it."""
+    from app.agents import field_help
+
+    return field_help.ask(body)
 
 
 @router.post("/map", response_model=FillPlan)
@@ -31,10 +82,42 @@ def map_fields(form: FormRef, fields: list[FormField]):
 @router.post("/consent", response_model=ConsentToken)
 def give_consent(body: FillConsent):
     """Called by the UI when the user approves the list of entries to insert."""
-    return consent.issue(body)
+    try:
+        return consent.issue(body)
+    except consent.ConsentError as e:
+        raise HTTPException(400, str(e)) from None
 
 
-@router.post("/fill")
-def fill(body: FillRequest):
-    path = service.fill(body.consent_token)
-    return FileResponse(path, filename=path.name)
+@router.post("/fill-values", response_model=ExtensionFillValues)
+def fill_values(body: FillRequest):
+    """Values for the approved fields, for the in-browser PDF viewer (pdf.js applies them).
+    Redeems the consent token: a second call with the same token is refused."""
+    try:
+        grant = consent.redeem(body.consent_token)
+    except PermissionError as e:
+        raise HTTPException(403, str(e)) from None
+    values = vault.resolve_values(grant, action="fill_pdf", purpose=f"form:{grant.form.ref}")
+    return ExtensionFillValues(values=values)
+
+
+@router.post("/fill", response_class=FileResponse)
+def fill(body: FormFillRequest):
+    """Filled AcroForm PDF for the approved fields plus the user's typed `answers`. Redeems the
+    consent token. The file is deleted once sent: nothing filled is kept on the server."""
+    try:
+        path = service.fill(body.consent_token, body.answers)
+    except PermissionError as e:
+        raise HTTPException(403, str(e)) from None
+    except FileNotFoundError:
+        raise HTTPException(404, "Form not found") from None
+    except ValueError as e:
+        raise HTTPException(400, str(e)) from None
+    except NotImplementedError as e:
+        raise HTTPException(501, str(e)) from None
+    return FileResponse(
+        path,
+        media_type="application/pdf",
+        filename="formulari-emplenat.pdf",
+        headers={"Cache-Control": "no-store"},
+        background=BackgroundTask(Path(path).unlink, missing_ok=True),
+    )

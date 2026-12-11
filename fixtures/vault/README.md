@@ -7,12 +7,15 @@ fictícies**: no hi poseu mai dades personals reals. El dipòsit conté les dade
 | --- | --- | --- |
 | `empty` | (cap: la primera contrasenya que s'escrigui crea el dipòsit) | Primera execució |
 | `demo` | `demo` | Persona de demostració; una dada caducada i una a punt de caducar |
-| `debug` | `debug` | Casos límit: tots els estats de caducitat, tipus de valor, procedència, text llarg i amb caràcters especials |
+| `debug` | `debug` | Casos límit: tots els estats de caducitat, tipus de valor, text llarg i amb caràcters especials, una clau fora de la llista inicial |
 
 Format: `description`, `password` (`null` = dipòsit no creat) i `entries`. Cada entrada és un
 `VaultEntryWrite` (`src/backend/app/schemas.py`) amb un camp opcional `expires_in_days`, que es
 calcula a partir del dia en què es carrega la instantània perquè "caducada" i "caduca aviat"
 continuïn sent certs amb el temps. Si no s'indica `description`, s'agafa la de la taxonomia.
+Les claus segueixen la regla de noms (`espai_de_noms.nom`, en català i sense caràcters
+especials, amb un espai de noms de la llista tancada de `taxonomy.py`). No indiqueu `source`:
+el carregador desa totes les entrades amb `source = snapshot`.
 
 ## Carregar una instantània
 

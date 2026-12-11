@@ -1,14 +1,97 @@
 """Consent tokens for fills (D6). The UI shows the user the list of entries a FillPlan will
 use; on approval the backend issues a short-lived single-use token bound to the approved
-plan items. Only a valid token lets `resolve_values` decrypt anything for a fill."""
+plan items. Only a valid token lets `resolve_values` decrypt anything for a fill.
 
-from app.schemas import ConsentToken, FillConsent
+The token is bound to a frozen copy of the approved items, validated against the vault at
+issue time, never to the plan the client sends later. It dies on first use, after
+`consent_ttl_seconds`, and when the vault session that issued it ends (lock, idle, unlock).
+Grants live in process memory only, like the vault key (single local user)."""
+
+import secrets
+import threading
+from dataclasses import dataclass
+from datetime import UTC, datetime, timedelta
+
+from app.config import get_settings
+from app.schemas import ConsentToken, FillConsent, FormRef
+from app.vault import session
+
+
+class ConsentError(ValueError):
+    """The consent request is malformed or names entries that cannot be released."""
+
+
+@dataclass(frozen=True)
+class GrantItem:
+    field_id: str
+    keys: tuple[str, ...]  # vault keys the field's value is built from; one for a plain item
+
+
+@dataclass(frozen=True)
+class ConsentGrant:
+    form: FormRef
+    items: tuple[GrantItem, ...]
+    expires_at: datetime
+    epoch: int
+
+
+_lock = threading.Lock()
+_grants: dict[str, ConsentGrant] = {}
+
+
+def _now() -> datetime:
+    return datetime.now(UTC)
 
 
 def issue(consent: FillConsent) -> ConsentToken:
-    raise NotImplementedError
+    """Validate the approval and store a grant for exactly the approved items.
+    Raises VaultLocked if locked, ConsentError if the approval is invalid."""
+    from app.vault.service import keys_with_values
+
+    session.current_key()  # consent means the user is here, with the vault open
+    approved = consent.approved_field_ids
+    if not approved:
+        raise ConsentError("No s'ha aprovat cap camp")
+    if len(set(approved)) != len(approved):
+        raise ConsentError("Camps aprovats duplicats")
+    by_field = {}
+    for item in consent.plan.items:
+        by_field.setdefault(item.field_id, item)
+    unknown = [f for f in approved if f not in by_field]
+    if unknown:
+        raise ConsentError(f"Camps aprovats que no són al pla: {', '.join(unknown)}")
+    items = tuple(GrantItem(f, (by_field[f].vault_key,)) for f in approved)
+    needed = {k for item in items for k in item.keys}
+    absent = sorted(needed - keys_with_values(needed))
+    if absent:
+        raise ConsentError(f"Dades inexistents o buides: {', '.join(absent)}")
+
+    now = _now()
+    grant = ConsentGrant(
+        form=consent.plan.form,
+        items=items,
+        expires_at=now + timedelta(seconds=get_settings().consent_ttl_seconds),
+        epoch=session.epoch(),
+    )
+    token = secrets.token_urlsafe(32)
+    with _lock:
+        for t in [t for t, g in _grants.items() if g.expires_at <= now]:
+            del _grants[t]
+        _grants[token] = grant
+    return ConsentToken(token=token, expires_at=grant.expires_at)
 
 
-def redeem(token: str) -> FillConsent:
-    """Consume the token (single use). Raises PermissionError if invalid or expired."""
-    raise NotImplementedError
+def redeem(token: str) -> ConsentGrant:
+    """Consume the token (single use, even when the check fails). Raises PermissionError if
+    it is unknown, used, expired, or from a vault session that has ended."""
+    with _lock:
+        grant = _grants.pop(token, None)
+    if grant is None or grant.expires_at <= _now() or grant.epoch != session.epoch():
+        raise PermissionError("Consentiment invàlid o caducat")
+    return grant
+
+
+def clear() -> None:
+    """Drop every outstanding grant (tests, shutdown)."""
+    with _lock:
+        _grants.clear()

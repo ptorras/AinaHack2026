@@ -1,19 +1,36 @@
-// Sortable, filterable table of vault key metadata. Values stay hidden; "reveal" fetches one
-// (audited by the backend) and hides it again after REVEAL_MS.
+// Your vault as grouped rows (#76): the same row look as the fill panel, grouped by key namespace.
+// Values stay hidden; "reveal" fetches one (audited by the backend) and hides it again after
+// REVEAL_MS.
 import { useEffect, useMemo, useState } from "react";
 import { ApiError, api } from "../../api/client";
-import type { VaultKeyMeta } from "../../api/types";
+import type { EntrySource, VaultKeyMeta } from "../../api/types";
 import { t } from "../../i18n/ca";
+import { DataGroup, DataRow } from "../fill/DataRow";
 import { expiryState } from "./expiry";
 
 const REVEAL_MS = 10_000;
 
-type SortCol = "description" | "expires_at" | "source";
-const COLUMNS: [SortCol, string][] = [
-  ["description", t.colData],
-  ["expires_at", t.colExpires],
-  ["source", t.colSource],
-];
+// Namespace of a key ("identity.nif" → "identity"), shown in Catalan. Both the current English
+// seed ids and the Catalan ones proposed in #60 are covered.
+const NAMESPACES: Record<string, string> = {
+  identity: "Identitat", identitat: "Identitat",
+  contact: "Contacte", contacte: "Contacte",
+  address: "Adreça", adreca: "Adreça",
+  family: "Família", familia: "Família",
+  work: "Feina", feina: "Feina",
+  education: "Formació", formacio: "Formació",
+  health: "Salut", salut: "Salut",
+  social_security: "Seguretat Social", seguretat_social: "Seguretat Social",
+  tax: "Fiscal", fiscal: "Fiscal",
+  bank: "Banc", banc: "Banc",
+  vehicle: "Vehicle",
+  housing: "Habitatge", habitatge: "Habitatge",
+  documents: "Documents",
+};
+const namespaceOf = (key: string) => {
+  const ns = key.split(".")[0];
+  return NAMESPACES[ns] ?? (key.includes(".") ? ns : t.vaultOther);
+};
 
 export function EntryTable({ entries, onEdit, onChanged, onLocked }: {
   entries: VaultKeyMeta[];
@@ -23,20 +40,19 @@ export function EntryTable({ entries, onEdit, onChanged, onLocked }: {
 }) {
   const [query, setQuery] = useState("");
   const [onlyExpiring, setOnlyExpiring] = useState(false);
-  const [sort, setSort] = useState<{ col: SortCol; dir: 1 | -1 }>({ col: "description", dir: 1 });
 
-  const rows = useMemo(() => {
+  const groups = useMemo(() => {
     const q = query.trim().toLowerCase();
     const filtered = entries.filter((e) =>
       (!onlyExpiring || expiryState(e.expires_at) !== null) &&
-      (!q || [e.key, e.description, sourceLabel(e.source)].some((f) => f.toLowerCase().includes(q))));
-    // Empty values (no expiry, no source) always sort last; ties fall back to the key.
-    return filtered.sort((a, b) => {
-      const va = a[sort.col] ?? "", vb = b[sort.col] ?? "";
-      if (va !== vb) return !va ? 1 : !vb ? -1 : va.localeCompare(vb, "ca") * sort.dir;
-      return a.key.localeCompare(b.key);
-    });
-  }, [entries, query, onlyExpiring, sort]);
+      (!q || [e.key, e.description, sourceLabel(e.source), namespaceOf(e.key)].some((f) => f.toLowerCase().includes(q))));
+    const byNs = new Map<string, VaultKeyMeta[]>();
+    for (const e of filtered.sort((a, b) => (a.description || a.key).localeCompare(b.description || b.key, "ca"))) {
+      const ns = namespaceOf(e.key);
+      byNs.set(ns, [...(byNs.get(ns) ?? []), e]);
+    }
+    return [...byNs.entries()].sort(([a], [b]) => a.localeCompare(b, "ca"));
+  }, [entries, query, onlyExpiring]);
 
   async function remove(e: VaultKeyMeta) {
     if (!confirm(`${t.confirmRemove}\n\n${e.description || e.key}`)) return;
@@ -59,49 +75,57 @@ export function EntryTable({ entries, onEdit, onChanged, onLocked }: {
           {t.onlyExpiring}
         </label>
       </div>
-      <table className="vault-table">
-        <thead>
-          <tr>
-            {COLUMNS.map(([col, label]) => (
-              <th key={col} className="sortable" aria-sort={sort.col === col ? (sort.dir === 1 ? "ascending" : "descending") : "none"}
-                onClick={() => setSort((s) => ({ col, dir: s.col === col ? (-s.dir as 1 | -1) : 1 }))}>
-                {label} {sort.col === col ? (sort.dir === 1 ? "▲" : "▼") : ""}
-              </th>
+      <div className="vault-rows">
+        {groups.map(([ns, rows]) => (
+          <DataGroup key={ns} title={ns} count={rows.length}>
+            {rows.map((e) => (
+              <DataRow
+                key={e.id}
+                title={e.description || e.key}
+                meta={
+                  <>
+                    <code>{e.key}</code>
+                    {sourceLabel(e.source) && <> · {sourceLabel(e.source)}</>}
+                    {e.expires_at && <> · {t.colExpires}: <Expiry date={e.expires_at} /></>}
+                  </>
+                }
+                badges={<ExpiryBadge date={e.expires_at} />}
+                actions={
+                  <>
+                    <button onClick={() => onEdit(e)}>{t.edit}</button>
+                    <button className="danger" onClick={() => remove(e)}>{t.remove}</button>
+                  </>
+                }
+              >
+                <RevealCell id={e.id} onLocked={onLocked} />
+              </DataRow>
             ))}
-            <th>{t.colValue}</th>
-            <th />
-          </tr>
-        </thead>
-        <tbody>
-          {rows.map((e) => (
-            <tr key={e.id}>
-              <td className="desc">
-                {e.description || <span className="hint">—</span>}
-                <code className="key">{e.key}</code>
-              </td>
-              <td className="expiry"><Expiry date={e.expires_at} /></td>
-              <td>{sourceLabel(e.source) || "—"}</td>
-              <td><RevealCell id={e.id} onLocked={onLocked} /></td>
-              <td className="nowrap">
-                <button onClick={() => onEdit(e)}>{t.edit}</button>
-                <button className="danger" onClick={() => remove(e)}>{t.remove}</button>
-              </td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
-      {rows.length === 0 && <p className="hint">{entries.length ? t.noMatches : t.noEntries}</p>}
+          </DataGroup>
+        ))}
+      </div>
+      {groups.length === 0 && <p className="hint">{entries.length ? t.noMatches : t.noEntries}</p>}
     </>
   );
 }
 
-// Provenance as stored by the backend ("manual", "doc:3", "case:12"), shown in Catalan.
-function sourceLabel(source?: string | null): string {
+function ExpiryBadge({ date }: { date?: string | null }) {
+  const state = date ? expiryState(date) : null;
+  if (state === "expired") return <span className="badge badge-expired">{t.expired}</span>;
+  if (state === "soon") return <span className="badge badge-soon">{t.expiringSoon}</span>;
+  return null;
+}
+
+// Provenance as stored by the backend (manual | snapshot | form), shown in Catalan. Entries
+// written before #83 may still hold other strings; those are shown as they are.
+const SOURCE_LABELS: Record<EntrySource, string> = {
+  manual: t.sourceManual,
+  snapshot: t.sourceSnapshot,
+  form: t.sourceForm,
+};
+
+export function sourceLabel(source?: string | null): string {
   if (!source) return "";
-  if (source === "manual") return t.sourceManual;
-  const [kind, id] = source.split(":");
-  const label = kind === "doc" ? t.sourceDoc : kind === "case" ? t.sourceCase : null;
-  return label && id ? `${label} ${id}` : source;
+  return SOURCE_LABELS[source as EntrySource] ?? source;
 }
 
 // "2026-12-11" → "11/12/2026", parsed as a calendar date (no timezone shift).
@@ -110,19 +134,12 @@ function formatDate(iso: string): string {
   return new Date(y, m - 1, d).toLocaleDateString("ca", { day: "2-digit", month: "2-digit", year: "numeric" });
 }
 
-function Expiry({ date }: { date?: string | null }) {
+export function Expiry({ date }: { date?: string | null }) {
   if (!date) return <>—</>;
-  const state = expiryState(date);
-  return (
-    <>
-      <span className="nowrap">{formatDate(date)}</span>{" "}
-      {state === "expired" && <span className="badge badge-expired">{t.expired}</span>}
-      {state === "soon" && <span className="badge badge-soon">{t.expiringSoon}</span>}
-    </>
-  );
+  return <span className="nowrap">{formatDate(date)}</span>;
 }
 
-function RevealCell({ id, onLocked }: { id: number; onLocked: () => void }) {
+export function RevealCell({ id, onLocked }: { id: number; onLocked: () => void }) {
   const [value, setValue] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 

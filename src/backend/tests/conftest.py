@@ -12,6 +12,7 @@ import pytest
 from sqlalchemy import delete
 
 from app.db import AppSession, init_db
+from app.vault import consent
 from app.vault import session as vault_session
 from app.vault.models import AuditLog, VaultEntry, VaultMeta
 
@@ -20,6 +21,7 @@ from app.vault.models import AuditLog, VaultEntry, VaultMeta
 def clean_vault():
     init_db()
     vault_session.lock()
+    consent.clear()
     with AppSession() as db:
         for model in (VaultEntry, VaultMeta, AuditLog):
             db.execute(delete(model))

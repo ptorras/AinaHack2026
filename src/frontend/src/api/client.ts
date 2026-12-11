@@ -64,7 +64,31 @@ export const api = {
     inspect: (form: T.FormRef) => request<T.FormField[]>("POST", "/forms/inspect", form),
     map: (form: T.FormRef, fields: T.FormField[]) => request<T.FillPlan>("POST", "/forms/map", { form, fields }),
     consent: (c: T.FillConsent) => request<T.ConsentToken>("POST", "/forms/consent", c),
-    // /forms/upload and /forms/fill deal with files: implement with FormData / blob() in the forms issue.
+    explain: (r: T.ExplainRequest) => request<T.FieldExplanations>("POST", "/forms/explain", r),
+    ask: (q: T.FieldQuestion) => request<T.FieldAnswer>("POST", "/forms/ask", q),
+    // Redeems the token (403 on reuse or expiry). Values go straight to the form, never to chat.
+    fillValues: (consentToken: string) =>
+      request<T.FillValues>("POST", "/forms/fill-values", { consent_token: consentToken }),
+    upload: async (file: Blob, filename: string): Promise<T.FormRef> => {
+      const body = new FormData();
+      body.append("file", file, filename);
+      const res = await fetch("/api/forms/upload", { method: "POST", body });
+      if (!res.ok) throw new ApiError(res.status, await res.json().then((j) => j.detail, () => res.statusText));
+      return res.json();
+    },
+    // Downloads a PDF from a catalogue link (gencat.cat only). 400 if the link is not a PDF.
+    fetch: (url: string) => request<T.FormRef>("POST", `/forms/fetch${qs({ url })}`),
+    // Server-side fill, AcroForm PDFs only (FormRef.pdf_kind === "acroform"); XFA goes through
+    // fillValues in the browser viewer. Redeems the token. `answers` never go to the chat.
+    fill: async (req: T.FormFillRequest): Promise<Blob> => {
+      const res = await fetch("/api/forms/fill", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(req),
+      });
+      if (!res.ok) throw new ApiError(res.status, await res.json().then((j) => j.detail, () => res.statusText));
+      return res.blob();
+    },
   },
   chat: (r: T.ChatRequest) => request<T.ChatResponse>("POST", "/chat", r),
   // Backend dev mode only (DEV_MODE=true, on with `make dev`); 404 otherwise.
