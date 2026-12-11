@@ -25,6 +25,16 @@ informacio tramit tramits tramitar demanar sol licitar sollicitar puc
 """.split()  # noqa: SIM905 (a word block is easier to edit than a list literal)
 )
 
+# Folded Spanish function words and form boilerplate, for corpora queried in Spanish too (vault
+# keys: state forms and documents). Kept apart so the procedure index is unchanged.
+SPANISH_STOP = frozenset(
+    """
+al con como de del dos el en es la las lo los mi mis o para por que se sin su sus un una unos unas
+y solicitante interesado interesada titular datos dato persona indique indicar
+""".split()  # noqa: SIM905
+)
+STOP_CA_ES = frozenset(STOP) | SPANISH_STOP
+
 _WORD = re.compile(r"[a-z0-9]+")
 
 
@@ -35,6 +45,11 @@ def fold(text: str) -> str:
     return text.replace("l·l", "ll").replace("l.l", "ll").replace("’", "'")
 
 
-def stems(text: str) -> list[str]:
+def stems(text: str, stop: frozenset[str] | set[str] = STOP) -> list[str]:
     """Stems of the content words of `text`, in order."""
-    return [w[:STEM_CHARS] for w in _WORD.findall(fold(text)) if len(w) >= 2 and w not in STOP]
+    return [w[:STEM_CHARS] for w in _WORD.findall(fold(text)) if len(w) >= 2 and w not in stop]
+
+
+def stems_ca_es(text: str) -> list[str]:
+    """stems() with Catalan and Spanish stop words."""
+    return stems(text, STOP_CA_ES)
