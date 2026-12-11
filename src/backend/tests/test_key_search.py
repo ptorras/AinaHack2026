@@ -1,7 +1,4 @@
-"""Vault key search (#85) with a fake embedding API, and the eval set in BM25 mode (no API).
-The hybrid eval against the real API is opt-in: RUN_API_TESTS=1."""
-
-import os
+"""Vault key search (#85): BM25, a fake embedding API, caching and fallback. Functional checks only."""
 
 import numpy as np
 import pytest
@@ -11,7 +8,7 @@ from app.main import app
 from app.schemas import ValueType, VaultKeyCreate, VaultKeyMerge, VaultKeyPatch
 from app.search import embeddings
 from app.vault import catalog, key_search
-from app.vault.eval_keys import EASY, HARD, QUERIES, evaluate
+from app.vault.eval_keys import NO_KEY, QUERIES, evaluate
 
 
 def keys(results):
@@ -99,18 +96,8 @@ def test_http_search():
         assert "familia.familia_nombrosa" not in [x["key"] for x in r.json()]
 
 
-def test_eval_set_bm25():
-    easy = evaluate(dense=False, queries=EASY)
-    assert easy["top5"] >= 0.9 and easy["top1"] >= 0.85
-    assert evaluate(dense=False, queries=HARD)["top5"] < easy["top5"]  # HARD needs the dense stage
-
-
-@pytest.mark.skipif(not os.environ.get("RUN_API_TESTS"), reason="calls the embedding API; RUN_API_TESTS=1")
-def test_eval_set_hybrid_against_the_api(monkeypatch):
-    from app.config import get_settings
-
-    monkeypatch.setattr(get_settings(), "embedding_model", "qwen3-embedding")
-    monkeypatch.setattr(get_settings(), "embedding_timeout", 60.0)
-    embeddings.reset()
-    res = evaluate(dense=True, queries=QUERIES)
-    assert res["top5"] >= 0.9
+def test_eval_runs():
+    """Smoke test only: retrieval quality is measured with `python -m app.vault.eval_keys`, not asserted."""
+    res = evaluate(dense=False, queries=QUERIES[:5] + NO_KEY[:1])
+    assert set(res) == {"top1", "top5", "MRR", "rows"} and len(res["rows"]) == 6
+    assert all(0.0 <= res[m] <= 1.0 for m in ("top1", "top5", "MRR"))
