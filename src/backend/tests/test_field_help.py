@@ -151,4 +151,4 @@ def test_empty_question_asks_for_the_intro_help(fake):
     a = field_help.ask(question(""))
     assert a.answer.startswith("Aquí") and not a.redacted and a.error is None
     last = f.requests[0]["messages"][-1]
-    assert last["role"] == "user" and "ajuda breu" in last["content"]
+    assert last["role"] == "user" and "Què és:" in last["content"] and "On trobar-ho" in last["content"]

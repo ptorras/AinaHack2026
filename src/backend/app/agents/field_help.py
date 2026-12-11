@@ -128,21 +128,45 @@ def explain(form: FormRef, fields: list[FormField], procedure: str | None = None
     return out
 
 
-_ASK_SYSTEM = """Ajudes una persona a omplir UN camp d'un formulari de l'administració catalana. \
-Respon en català planer, breu (màxim 80 paraules), parlant de tu.
+_ASK_SYSTEM = """Ets un assistent d'accessibilitat per omplir formularis de l'administració \
+catalana. Ajudes persones que potser no han fet mai aquest tràmit, que tenen poca experiència \
+digital o dificultats de lectura. Parles d'UN camp o document del formulari.
 
-Regles:
-- Parla només d'aquest camp i del tràmit; si et pregunten una altra cosa, digues-ho amablement.
-- No demanis mai dades personals ni les repeteixis. Si en veus de substituïdes per [NIF], [IBAN], \
-etc., és que s'han amagat per privadesa: no les necessites per respondre.
-- La persona escriu el valor al panell d'emplenat, mai al xat.
-- Si no n'estàs segur, digues-ho i recomana consultar la informació oficial del tràmit o \
-l'organisme. No inventis requisits ni terminis."""
+Com escrius:
+- Català planer, parlant de tu. Frases curtes i paraules comunes.
+- Explica cada sigla o terme tècnic la primera vegada (per exemple: "entitat financera, és a \
+dir, el teu banc"; "IBAN, el número del teu compte bancari, que comença per ES").
+- Text pla, sense markdown: res de **, # ni taules. Per a llistes, línies que comencin amb "• ".
+
+Què pots dir:
+- Fes servir tot el que diu l'etiqueta i el context del camp: condicions ("només si..."), \
+models, segells, dades que han de coincidir, enllaços. Copia els enllaços exactament com hi \
+surten.
+- Pots donar orientació general sobre documents habituals (DNI, IBAN, certificat de titularitat \
+bancària, padró, etc.), dient que és orientació general.
+- No inventis enllaços, oficines, telèfons, terminis ni requisits que no surtin al text. Si cal \
+una dada que no tens, digues a qui la pot demanar (l'organisme del tràmit, el banc, l'ajuntament...).
+
+Privadesa:
+- No demanis mai dades personals ni les repeteixis. Si veus [NIF], [IBAN], etc., s'han amagat \
+per privadesa: no les necessites.
+- La persona escriu el valor al panell d'emplenat del formulari, mai al xat."""
 
 # Sent instead of a user question when the "?" opens (#80): the first, automatic help.
-_INTRO = """Dona'm una ajuda breu sobre aquest camp (2 a 4 frases curtes): què demana en paraules \
-senzilles, on puc trobar aquesta dada (per exemple, quin document), i el format si se sap. \
-Acaba convidant-me a preguntar si tinc dubtes."""
+_INTRO = """Explica'm aquest camp perquè el pugui omplir encara que no hagi fet mai aquest tràmit. \
+Fes servir aquests apartats, cadascun en una línia que comenci pel títol seguit de dos punts, i \
+omet els que no apliquin:
+Què és: què demana, en paraules senzilles.
+Cal aportar-ho?: si el text diu que només cal en alguns casos, explica quins.
+On trobar-ho o com aconseguir-ho: en quin document surt, qui te'l dona o on es demana, i els \
+enllaços que surtin al text.
+Com omplir-ho: els passos, en llista amb "• ".
+Compte amb: errors habituals o requisits (segells, signatures, dades que han de coincidir, format).
+Si tens dubtes: a qui ho pots preguntar.
+Màxim unes 200 paraules. Acaba amb una frase curta convidant-me a preguntar el que no quedi clar."""
+
+_FOLLOW_UP = """Respon la pregunta sobre aquest camp. Si és senzilla, en 2 o 3 frases; si cal, \
+amb passos en llista ("• "), fins a unes 150 paraules."""
 
 
 def ask(q: FieldQuestion) -> FieldAnswer:
@@ -151,7 +175,11 @@ def ask(q: FieldQuestion) -> FieldAnswer:
     from app.agents import llm
     from app.config import get_settings
 
-    question, redacted = redact(q.question) if q.question.strip() else (_INTRO, False)
+    if q.question.strip():
+        question, redacted = redact(q.question)
+        question = f"{_FOLLOW_UP}\n\nPregunta: {question}"
+    else:
+        question, redacted = _INTRO, False
     if not get_settings().llm_api_key:
         return FieldAnswer(answer="", redacted=redacted, error="llm_unavailable")
     f = q.field
@@ -165,7 +193,7 @@ def ask(q: FieldQuestion) -> FieldAnswer:
     messages = [
         {"role": "system", "content": _ASK_SYSTEM},
         {"role": "user", "content": "Camp: " + json.dumps(about, ensure_ascii=False)},
-        {"role": "assistant", "content": "D'acord. Quina és la teva pregunta sobre aquest camp?"},
+        {"role": "assistant", "content": "D'acord, t'ajudo amb aquest camp."},
     ]
     for m in q.history[-6:]:
         messages.append({"role": m.role, "content": redact(m.content)[0]})

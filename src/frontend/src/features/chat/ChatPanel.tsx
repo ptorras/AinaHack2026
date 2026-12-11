@@ -135,7 +135,7 @@ export function ChatPanel() {
       <div className={`messages${askedField ? " ask-block" : ""}`} ref={list} onScroll={onScroll}>
         {messages.map((m, i) => (
           <div key={i} className={`msg msg-${m.role}${m.pending ? " pending" : ""}`}>
-            {m.content}
+            <Linkified text={m.content} />
             {(m as DemoMessage).demo && <DemoCards procedures={(m as DemoMessage).demo!} />}
             {m.goto && m.goto.length > 0 && (
               <div>
@@ -150,5 +150,24 @@ export function ChatPanel() {
         <input value={draft} disabled={busy || messages.some((m) => m.pending)} onChange={(e) => setDraft(e.target.value)} placeholder={askedField ? t.askPlaceholder : t.chatPlaceholder} />
       </form>
     </div>
+  );
+}
+
+// Official links in answers (forms, models, procedure pages) should open directly: clickable URLs,
+// in a new tab. Trailing punctuation stays outside the link.
+const URL_RE = /(https?:\/\/[^\s<>"]+[^\s<>".,;:!?)»])/g;
+
+function Linkified({ text }: { text: string }) {
+  const parts = text.split(URL_RE);
+  return (
+    <>
+      {parts.map((part, i) =>
+        i % 2 === 1 ? (
+          <a key={i} href={part} target="_blank" rel="noopener noreferrer">{part}</a>
+        ) : (
+          part
+        ),
+      )}
+    </>
   );
 }
