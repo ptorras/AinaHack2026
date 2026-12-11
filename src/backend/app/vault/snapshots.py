@@ -68,14 +68,21 @@ def apply(name: str, today: date | None = None) -> Snapshot:
     """Replace the local vault (entries, master password, audit log) with a snapshot."""
     from app.db import AppBase, app_engine, init_db
     from app.vault import service, session
-    from app.vault.models import AuditLog, VaultEntry, VaultKey, VaultKeyAlias, VaultMeta
+    from app.vault.models import (
+        AuditLog,
+        VaultEntry,
+        VaultKey,
+        VaultKeyAlias,
+        VaultKeyVector,
+        VaultMeta,
+    )
 
     snapshot = load(name)
     today = today or date.today()
     session.lock()
     # Recreate the vault tables rather than emptying them, so a local DB created by an older
     # schema (e.g. with entry subjects) is brought up to date as well. init_db seeds the keys.
-    tables = [m.__table__ for m in (VaultEntry, VaultKeyAlias, VaultKey, VaultMeta, AuditLog)]
+    tables = [m.__table__ for m in (VaultEntry, VaultKeyAlias, VaultKeyVector, VaultKey, VaultMeta, AuditLog)]
     AppBase.metadata.drop_all(app_engine, tables=tables)
     init_db()
     if snapshot.password is not None:

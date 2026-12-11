@@ -195,6 +195,18 @@ class VaultKeyDef(BaseModel):
     has_entry: bool = False
 
 
+class KeyCandidate(BaseModel):
+    """A key definition found by the vault key search (#85). Metadata only."""
+
+    key: str
+    label: str
+    description: str
+    value_type: ValueType
+    score: float = Field(..., description="Fused rank score; higher is better")
+    exact: bool = Field(False, description="The query equals the key's label or an alias")
+    signals: dict[str, float] = Field(default_factory=dict)
+
+
 class VaultEntryWrite(BaseModel):
     key: str = Field(..., examples=["identitat.nif"])
     value_type: ValueType | None = Field(None, description="Defaults to the key's; must match it")

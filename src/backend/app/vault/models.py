@@ -61,6 +61,18 @@ class VaultKeyAlias(AppBase):
     origin: Mapped[str] = mapped_column(String)  # seed | generated | learned | merged
 
 
+class VaultKeyVector(AppBase):
+    """Cached embedding of a key definition (label + description + aliases, key_search.key_text)
+    for the vault key search (#85). Recomputed when that text or the model changes."""
+
+    __tablename__ = "vault_key_vectors"
+
+    key: Mapped[str] = mapped_column(String, ForeignKey("vault_keys.key"), primary_key=True)
+    model: Mapped[str] = mapped_column(String)
+    text_hash: Mapped[str] = mapped_column(String)
+    vector: Mapped[bytes] = mapped_column(LargeBinary)  # float16, unit length
+
+
 class VaultEntry(AppBase):
     __tablename__ = "vault_entries"
 

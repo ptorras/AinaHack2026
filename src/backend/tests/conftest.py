@@ -12,10 +12,17 @@ import pytest
 from sqlalchemy import delete
 
 from app.db import AppSession, init_db
-from app.vault import consent
+from app.vault import consent, key_search
 from app.vault import session as vault_session
 from app.vault.catalog import seed
-from app.vault.models import AuditLog, VaultEntry, VaultKey, VaultKeyAlias, VaultMeta
+from app.vault.models import (
+    AuditLog,
+    VaultEntry,
+    VaultKey,
+    VaultKeyAlias,
+    VaultKeyVector,
+    VaultMeta,
+)
 
 
 @pytest.fixture(autouse=True)
@@ -24,9 +31,10 @@ def clean_vault():
     vault_session.lock()
     consent.clear()
     with AppSession() as db:
-        for model in (VaultEntry, VaultKeyAlias, VaultKey, VaultMeta, AuditLog):
+        for model in (VaultEntry, VaultKeyAlias, VaultKeyVector, VaultKey, VaultMeta, AuditLog):
             db.execute(delete(model))
         db.commit()
     seed()
+    key_search.reset()
     yield
     vault_session.lock()

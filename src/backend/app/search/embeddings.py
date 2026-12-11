@@ -73,18 +73,28 @@ def _query_vector(name: str, instruction: str, query: str, timeout: float) -> np
     return embed_texts([text], timeout=timeout)[0]
 
 
+def available() -> bool:
+    """Dense retrieval is on and not cooling down after a failure."""
+    return bool(model()) and time.monotonic() >= _down_until
+
+
+def mark_down(error: Exception) -> None:
+    """Skip the embedding API for COOLDOWN_S after a failure."""
+    global _down_until
+    with _down_lock:
+        _down_until = time.monotonic() + COOLDOWN_S
+    log.warning("Embedding failed, lexical search only for %ss: %s", COOLDOWN_S, error)
+
+
 def embed_query(query: str, instruction: str) -> np.ndarray | None:
     """Unit vector for a query, or None if dense retrieval is off or the API failed."""
-    global _down_until
-    name, query = model(), query.strip()
-    if not name or not query or time.monotonic() < _down_until:
+    query = query.strip()
+    if not query or not available():
         return None
     try:
-        return _query_vector(name, instruction, query, get_settings().embedding_timeout)
+        return _query_vector(model(), instruction, query, get_settings().embedding_timeout)
     except EmbeddingError as e:
-        with _down_lock:
-            _down_until = time.monotonic() + COOLDOWN_S
-        log.warning("Query embedding failed, lexical search only for %ss: %s", COOLDOWN_S, e)
+        mark_down(e)
         return None
 
 
