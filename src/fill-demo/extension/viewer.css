@@ -1,0 +1,19 @@
+html, body { margin: 0; height: 100%; font: 13px system-ui, sans-serif; background: #525659; }
+#toolbar {
+  position: fixed; inset: 0 0 auto 0; height: 44px; box-sizing: border-box; z-index: 10;
+  display: flex; align-items: center; gap: 12px; padding: 0 14px;
+  background: #1f5eaa; color: #fff; box-shadow: 0 1px 4px #0005;
+}
+#toolbar .spacer { flex: 1; }
+#toolbar button { font: inherit; padding: 4px 10px; cursor: pointer; }
+#toolbar a { color: #fff; }
+#title { opacity: .85; max-width: 30vw; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#status { background: #fff3; padding: 2px 8px; border-radius: 10px; }
+#status.error { background: #b60205; }
+/* PDFViewer requires an absolutely positioned scroll container. */
+#viewerContainer { position: absolute; inset: 44px 0 0 0; overflow: auto; }
+/* Highlight the fields the app filled. */
+.annotationLayer .filled, .xfaLayer .filled { background-color: #fff7c2 !important; outline: 2px solid #f0c000; }
+#hint { position: absolute; inset: 44px 0 0 0; display: flex; align-items: center; justify-content: center;
+        color: #fff; font-size: 16px; border: 3px dashed #fff6; margin: 24px; border-radius: 12px; z-index: 5; }
+#hint[hidden] { display: none; }

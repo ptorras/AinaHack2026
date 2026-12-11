@@ -50,7 +50,7 @@ step_channel         step_id, kind (internet|presencial|telefonic|correu|...),
 form_schema          id, step_id (nullable), procedure_id, source, version, schema (JSON)
 ```
 
-`form_schema` is the slot for a form's field definitions. Sources are still open (hand-curated, extracted from PDFs or online forms, etc.). Each field of `schema` should carry a `vault_key` hint so autofill can match it against the vault (see [vault.md](vault.md)).
+`form_schema` holds a form's field definitions. They are produced by the form adapters (`source` = `pdf_acroform | pdf_overlay | docx | web | manual`) from the URLs in `step_channel` (`form_url`, platform URL and code). See [forms.md](forms.md). Each field of `schema` should carry a `vault_key` hint so autofill can match it against the vault (see [vault.md](vault.md)).
 
 ## Search and browsing
 

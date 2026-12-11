@@ -1,6 +1,6 @@
 # Backend architecture: overview
 
-A single **FastAPI** application in `src/backend/`, organised in modules that own separate data. It serves the frontend (Workspace, Vault and Chat tabs, see `design/frontend.md`) and runs the chat agent.
+A single **FastAPI** application in `src/backend/`, running **locally** on the user's machine (bound to `127.0.0.1`), organised in modules that own separate data. It serves the frontend (Workspace, Vault and Chat tabs, see `design/frontend.md`) and runs the chat agent.
 
 ## Components
 
@@ -9,7 +9,9 @@ A single **FastAPI** application in `src/backend/`, organised in modules that ow
  Frontend ──HTTP──▶ │  /procedures   (catalog)     ──▶ procedures.db  (public)    │
  (Workspace,        │  /vault        (vault)       ──▶ vault.db       (private)   │
   Vault, Chat) ◀─SSE│  /chat         (agent) ──tools──▶ catalog + vault (via MCP) │
+                    │  /forms        (forms: extract + fill PDF/DOCX/web)         │
                     │  /mcp          (MCP server: catalog + vault tools)          │
+ Browser ext. ─────▶│  /connector    (capture pages, web form extract/fill)       │
                     └─────────────────────────────────────────────────────────────┘
                                       ▲
                        GenCat open data (import script)
@@ -20,6 +22,8 @@ A single **FastAPI** application in `src/backend/`, organised in modules that ow
 | `catalog` | Import, browse (category tree) and search GenCat tràmits. Form schemas are attached to tràmits when available. | `procedures.db`, see [procedures.md](procedures.md) |
 | `vault` | Store the user's personal data with metadata (type, expiry, source). Resolve values **only** inside trusted code paths. | `vault.db`, see [vault.md](vault.md) |
 | `agent` | Chat loop with the LLM. Uses catalog and vault tools and emits workspace events so the UI stays in sync with the chat. | none of its own (chat history may be kept in memory for now) |
+| `forms` | `FormAdapter` per format (PDF, DOCX, web): extract a form's fields, fill it with resolved vault values. | `form_schema` in `procedures.db`, see [forms.md](forms.md) |
+| `connector` | Localhost API for the browser extension: pairing, captures, web form schemas, fill commands. | none, see [`design/extension.md`](../extension.md) |
 | `mcp` | Exposes catalog and vault tools over MCP, so the in-app agent and external MCP clients use the same tools. | none |
 
 ## Two databases, on purpose
@@ -67,6 +71,6 @@ src/backend/
 ## Open questions
 
 - Vault encryption scheme (see [vault.md](vault.md#encryption-open)).
-- Where form field schemas come from. They will come from several sources; the catalog only defines the slot for them.
+- How well field extraction works on real forms (flat PDFs, DOCX without content controls). See [forms.md](forms.md).
 - Whether chat history and user cases ("expedients", for reusing last year's answers) are stored, and in which database.
 - LLM provider and model for the agent.

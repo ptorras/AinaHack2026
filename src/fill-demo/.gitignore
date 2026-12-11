@@ -1,0 +1,4 @@
+certs/
+__pycache__/
+selftest-out/
+static/test/G346*.pdf
