@@ -135,9 +135,19 @@ export interface FormField {
 
 export interface FormRef { kind: "pdf" | "web" | "docx" | "xlsx"; ref: string }
 export interface FillPlanItem { field_id: string; vault_key: string; confidence: number }
+/** `missing`: unmapped fields, plus mapped ones whose key has no usable value (also in `items`). */
 export interface FillPlan { form: FormRef; items: FillPlanItem[]; missing: string[] }
 export interface FillConsent { plan: FillPlan; approved_field_ids: string[] }
 export interface ConsentToken { token: string; expires_at: string }
+/** /forms/fill. `answers`: values the user typed for fields the vault could not fill (D7). */
+export interface FormFillRequest { consent_token: string; answers: Record<string, string> }
+
+// Fill state sent to the agent in WorkspaceContext.fill (#68). Value-free by contract.
+export type FillFieldStatus = "autofill" | "missing_value" | "unmapped" | "answered" | "skipped";
+export interface FillFieldState extends FormField { status: FillFieldStatus; vault_key?: string | null }
+export interface FillContext { form: FormRef; fields: FillFieldState[] }
+/** Payload of the `request_missing_value` UI action: what the chat answer card renders. */
+export interface MissingValueRequest { form: FormRef; fields: FormField[]; reason?: string | null }
 
 // ---------- cases
 export type StepStatus = "pending" | "in_progress" | "done" | "skipped";
@@ -164,6 +174,7 @@ export interface WorkspaceContext {
   step_id?: string | null;
   case_id?: number | null;
   filters: Record<string, unknown>;
+  fill?: FillContext | null; // the form being filled (D7); never contains values
 }
 
 export type UIActionType =
