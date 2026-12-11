@@ -1,0 +1,223 @@
+import json
+from types import SimpleNamespace
+
+import pytest
+from fastapi.testclient import TestClient
+
+from app.agents import llm, mapping
+from app.config import get_settings
+from app.main import app
+from app.schemas import FormField, FormRef
+
+FORM = FormRef(kind="web", ref="http://localhost:8080/")
+SECRET = "SECRET-99887766X"
+
+
+def F(field_id, label, field_type="text", context="", options=None):
+    return FormField(
+        field_id=field_id, label=label, field_type=field_type, context=context, options=options
+    )
+
+
+# What content.js collectFields() returns for src/extension/mock-form/index.html.
+MOCK_FIELDS = [
+    F("nom", "Nom", context="Dades de la persona sol·licitant"),
+    F("cognom1", "Primer cognom", context="Dades de la persona sol·licitant"),
+    F("cognom2", "Segon cognom", context="Dades de la persona sol·licitant"),
+    F("doc_identitat", "DNI/NIE", context="Dades de la persona sol·licitant"),
+    F("data_naixement", "Data de naixement", "date", "Dades de la persona sol·licitant"),
+    F("email", "Adreça electrònica", context="Dades de contacte"),
+    F("telefon", "Telèfon", context="Dades de contacte"),
+    F("cp", "Codi postal", context="Dades de contacte"),
+    F("municipi", "Municipi", context="Dades de contacte"),
+    F(
+        "provincia",
+        "Província",
+        "select",
+        "Dades de contacte",
+        ["Barcelona", "Girona", "Lleida", "Tarragona"],
+    ),
+    F("sexe", "Sexe", "radio", "Altres dades", ["Dona", "Home", "Altre"]),
+    F(
+        "aina-1",
+        "Nombre de persones a càrrec",
+        "number",
+        "Altres dades · Inclou fills menors de 18 anys.",
+    ),
+    F("observacions", "Observacions", context="Altres dades"),
+    F("iban", "IBAN", context="Dades bancàries"),
+    F("declaracio", "Declaro que les dades són certes", "checkbox"),
+]
+
+EXPECTED = {
+    "nom": "identity.first_name",
+    "cognom1": "identity.surname_1",
+    "cognom2": "identity.surname_2",
+    "doc_identitat": "identity.nif",
+    "data_naixement": "identity.birth_date",
+    "email": "contact.email",
+    "telefon": "contact.phone",
+    "cp": "address.postal_code",
+    "municipi": "address.municipality",
+    "provincia": "address.province",
+    "sexe": "identity.sex",
+    "iban": "bank.iban",
+}
+
+
+class FakeLLM:
+    """Stands in for llm.client(): returns queued replies and records every request."""
+
+    def __init__(self, *replies):
+        self.replies = list(replies)
+        self.requests = []
+        self.chat = SimpleNamespace(completions=SimpleNamespace(create=self._create))
+
+    def _create(self, **kw):
+        self.requests.append(kw)
+        content = self.replies.pop(0)
+        return SimpleNamespace(choices=[SimpleNamespace(message=SimpleNamespace(content=content))])
+
+
+@pytest.fixture
+def fake_llm(monkeypatch):
+    monkeypatch.setattr(get_settings(), "llm_api_key", "test")
+
+    def install(*replies):
+        fake = FakeLLM(*replies)
+        monkeypatch.setattr(llm, "client", lambda: fake)
+        return fake
+
+    return install
+
+
+@pytest.fixture
+def no_llm(monkeypatch):
+    monkeypatch.setattr(get_settings(), "llm_api_key", "")
+
+
+def seed(entries):
+    with TestClient(app) as c:
+        assert c.post("/api/vault/unlock", json={"password": "pw"}).status_code == 200
+        for e in entries:
+            assert c.post("/api/vault/entries", json=e).status_code == 201
+
+
+def plan_map(plan):
+    return {i.field_id: i.vault_key for i in plan.items}
+
+
+def test_norm():
+    assert mapping._norm("  Adreça  Electrònica: ") == "adreca electronica"
+    assert mapping._norm("DNI/NIE") == "dni nie"
+    assert mapping._norm("doc_identitat") == "doc identitat"
+
+
+def test_exact_matcher_maps_core_mock_fields(no_llm):
+    plan = mapping.propose_fill_plan(FORM, MOCK_FIELDS)
+    assert plan_map(plan) == EXPECTED
+    assert all(i.confidence == 1.0 for i in plan.items)
+    # Empty vault: every field is missing, and mapped ones keep their key in items.
+    assert plan.missing == [f.field_id for f in MOCK_FIELDS]
+
+
+def test_missing_only_lists_fields_without_usable_value(no_llm):
+    seed(
+        [
+            {"key": "identity.first_name", "value": "Anna"},
+            {"key": "identity.nif", "value": SECRET, "expires_at": "2000-01-01"},  # expired
+            {"key": "contact.email", "value": "a@b.cat"},
+        ]
+    )
+    plan = mapping.propose_fill_plan(FORM, MOCK_FIELDS)
+    assert "nom" not in plan.missing and "email" not in plan.missing
+    assert "doc_identitat" in plan.missing and "doc_identitat" in plan_map(plan)
+    assert "observacions" in plan.missing
+
+
+def test_non_taxonomy_vault_key_is_a_candidate(no_llm):
+    seed([{"key": "vehicle.plate", "value": "1234ABC", "description": "Matrícula del vehicle"}])
+    plan = mapping.propose_fill_plan(FORM, [F("mat", "Matrícula del vehicle")])
+    assert plan_map(plan) == {"mat": "vehicle.plate"} and plan.missing == []
+
+
+def test_llm_handles_leftovers_and_output_is_validated(fake_llm):
+    fields = [
+        F("NOM1", "NOM1", context="Nom de la persona interessada"),
+        F("TEL", "Camp 7", context="Telèfon mòbil de contacte"),
+        F("X", "Camp 8"),
+        F("Y", "Camp 9"),
+        F("chk", "Família nombrosa", "checkbox"),
+        F("chk2", "Accepto", "checkbox"),
+    ]
+    reply = {
+        "items": [
+            {"field_id": "NOM1", "vault_key": "identity.first_name", "confidence": 0.9},
+            {"field_id": "NOM1", "vault_key": "identity.surname_1", "confidence": 0.9},  # duplicate
+            {"field_id": "TEL", "vault_key": "contact.phone", "confidence": 1.7},  # clamped
+            {"field_id": "X", "vault_key": "made.up", "confidence": 0.9},  # unknown key
+            {"field_id": "nope", "vault_key": "contact.email", "confidence": 0.9},  # unknown field
+            {"field_id": "Y", "vault_key": "contact.email", "confidence": 0.6},  # low confidence
+            {"field_id": "X", "vault_key": None, "confidence": 0.9},  # explicit "no key"
+            {"field_id": "chk", "vault_key": "family.large_family", "confidence": 0.8},
+            {"field_id": "chk2", "vault_key": "contact.email", "confidence": 0.9},  # type mismatch
+        ]
+    }
+    fake = fake_llm("```json\n" + json.dumps(reply) + "\n```\n</tool_call>")
+    plan = mapping.propose_fill_plan(FORM, fields)
+    assert plan_map(plan) == {
+        "NOM1": "identity.first_name",
+        "TEL": "contact.phone",
+        "chk": "family.large_family",
+    }
+    assert {i.field_id: i.confidence for i in plan.items}["TEL"] == 1.0
+    assert len(fake.requests) == 1
+    assert fake.requests[0]["reasoning_effort"] == "none"
+
+
+def test_invalid_json_retries_once_then_gives_up(fake_llm):
+    fake = fake_llm("not json", '{"items": [{"field_id": 3}]}')
+    plan = mapping.propose_fill_plan(FORM, [F("X", "Camp 8")])
+    assert len(fake.requests) == 2
+    assert "Invalid JSON" in fake.requests[1]["messages"][-1]["content"]
+    assert plan.items == [] and plan.missing == ["X"]
+
+
+def test_retry_can_succeed(fake_llm):
+    ok = json.dumps({"items": [{"field_id": "X", "vault_key": "bank.iban", "confidence": 0.8}]})
+    fake_llm("oops", ok)
+    plan = mapping.propose_fill_plan(FORM, [F("X", "Compte", context="Número de compte bancari")])
+    assert plan_map(plan) == {"X": "bank.iban"}
+
+
+def test_llm_only_sees_leftovers_and_never_values(fake_llm):
+    seed([{"key": "identity.nif", "value": SECRET}, {"key": "contact.email", "value": SECRET}])
+    fake = fake_llm('{"items": []}')
+    plan = mapping.propose_fill_plan(FORM, MOCK_FIELDS)
+    prompt = json.dumps(fake.requests[0]["messages"], ensure_ascii=False)
+    assert SECRET not in prompt
+    sent = {f["field_id"] for f in json.loads(fake.requests[0]["messages"][1]["content"])["fields"]}
+    assert sent == {"aina-1", "observacions", "declaracio"}
+    # Accuracy on the mock form: every field right (the three leftovers have no key).
+    right = sum(plan_map(plan).get(f.field_id) == EXPECTED.get(f.field_id) for f in MOCK_FIELDS)
+    assert right / len(MOCK_FIELDS) >= 0.9
+
+
+def test_llm_errors_do_not_break_the_plan(monkeypatch, fake_llm):
+    def boom():
+        raise RuntimeError("network down")
+
+    fake_llm()
+    monkeypatch.setattr(llm, "client", boom)
+    plan = mapping.propose_fill_plan(FORM, MOCK_FIELDS)
+    assert plan_map(plan) == EXPECTED
+
+
+def test_map_endpoint(no_llm):
+    with TestClient(app) as c:
+        r = c.post(
+            "/api/forms/map",
+            json={"form": FORM.model_dump(), "fields": [f.model_dump() for f in MOCK_FIELDS]},
+        )
+    assert r.status_code == 200
+    assert {i["field_id"]: i["vault_key"] for i in r.json()["items"]} == EXPECTED
