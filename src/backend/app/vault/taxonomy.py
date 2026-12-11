@@ -1,7 +1,10 @@
-"""Canonical vault keys (D8). The mapping agent maps form fields onto these keys, so keep the
+"""Seed vault keys (D8). The mapping agent maps form fields onto these keys, so keep the
 descriptions precise and value-free. Descriptions are in Catalan: the UI shows them and the
-mapping agent matches them against Catalan form labels. Extend freely; keys are dotted
-lower_snake_case. Keys describe a single individual: dependants and companies are out of scope for now."""
+mapping agent matches them against Catalan form labels. Key ids follow the naming rules in
+`app/vault/keys.py` (Catalan, `namespace.nom`, closed namespaces). This list is only a starting
+point: other keys are allowed (#60, design/backend/vault-keys.md). Keys describe a single
+individual: dependants and companies are out of scope for now. No `file` keys until files can be
+stored (#67)."""
 
 from app.schemas import TaxonomyKey, ValueType
 

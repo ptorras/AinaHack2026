@@ -102,13 +102,15 @@ export interface VaultKeyMeta {
   has_value: boolean;
 }
 
+export type EntrySource = "manual" | "snapshot" | "form";
+
 export interface VaultEntryWrite {
   key: string;
   value_type?: ValueType;
   value: string;
   description?: string | null;
   expires_at?: string | null;
-  source?: string | null;
+  source?: EntrySource;
 }
 
 export interface VaultEntryUpdate {

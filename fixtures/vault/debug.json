@@ -1,5 +1,5 @@
 {
-  "description": "Casos límit per al desenvolupament: tots els estats de caducitat, tots els tipus de valor, procedència, text llarg i amb caràcters especials, i una clau fora de la taxonomia. Contrasenya: debug.",
+  "description": "Casos límit per al desenvolupament: tots els estats de caducitat, els tipus de valor (text, data, número, booleà), text llarg i amb caràcters especials, i una clau fora de la llista inicial (espai de noms altres). Contrasenya: debug.",
   "password": "debug",
   "entries": [
     { "key": "identitat.nom", "value": "Núria Àngels" },
@@ -7,9 +7,9 @@
     { "key": "identitat.segon_cognom", "value": "O'Ñeill" },
     { "key": "identitat.nif", "value": "00000000T", "expires_in_days": -1 },
     { "key": "identitat.passaport", "value": "XDB000001", "expires_in_days": 0 },
-    { "key": "identitat.data_naixement", "value_type": "date", "value": "1990-02-28", "source": "doc:3" },
+    { "key": "identitat.data_naixement", "value_type": "date", "value": "1990-02-28" },
     { "key": "contacte.correu_electronic", "value": "a.very.long.local.part.for.testing.overflow@subdomain.example.com" },
-    { "key": "contacte.telefon", "value": "+34 600 000 001", "source": "case:12" },
+    { "key": "contacte.telefon", "value": "+34 600 000 001" },
     { "key": "adreca.via", "value": "Avinguda de la Diagonal, 640, escala B, entresol, porta interior, al fons del passadís a mà esquerra" },
     { "key": "adreca.codi_postal", "value": "08017", "description": "" },
     { "key": "salut.cip", "value": "DEBU0900228001", "expires_in_days": 1 },

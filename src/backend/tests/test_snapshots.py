@@ -21,11 +21,13 @@ def test_snapshot_is_valid(name):
     for entry in snapshot.entries:
         assert entry.key not in seen, f"duplicate {entry.key}"
         seen.add(entry.key)
+        # Keys are validated by VaultEntryWrite (naming rules); seed keys must keep their type.
         tax = BY_KEY.get(entry.key)
         if tax is not None:
             assert entry.value_type == tax.value_type, entry.key
         else:
-            assert name == "debug", f"{entry.key} is not in the taxonomy"
+            assert name == "debug", f"{entry.key} is not in the seed list"
+        assert entry.value_type != "file", "no file storage yet (#67)"
 
 
 def test_relative_expiry_is_resolved():
@@ -47,6 +49,7 @@ def test_apply_loads_entries_locked():
     assert len(keys) == len(snapshot.entries)
     nif = next(k for k in keys if k.key == "identitat.nif")
     assert nif.description == "Número de DNI/NIF o NIE"
+    assert {k.source for k in keys} == {"snapshot"}
     session.unlock(snapshot.password)
     assert service.reveal(nif.id).value == "12345678Z"
 

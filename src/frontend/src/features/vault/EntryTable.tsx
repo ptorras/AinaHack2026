@@ -2,7 +2,7 @@
 // (audited by the backend) and hides it again after REVEAL_MS.
 import { useEffect, useMemo, useState } from "react";
 import { ApiError, api } from "../../api/client";
-import type { VaultKeyMeta } from "../../api/types";
+import type { EntrySource, VaultKeyMeta } from "../../api/types";
 import { t } from "../../i18n/ca";
 import { expiryState } from "./expiry";
 
@@ -95,13 +95,17 @@ export function EntryTable({ entries, onEdit, onChanged, onLocked }: {
   );
 }
 
-// Provenance as stored by the backend ("manual", "doc:3", "case:12"), shown in Catalan.
+// Provenance as stored by the backend (manual | snapshot | form), shown in Catalan. Entries
+// written before #83 may still hold other strings; those are shown as they are.
+const SOURCE_LABELS: Record<EntrySource, string> = {
+  manual: t.sourceManual,
+  snapshot: t.sourceSnapshot,
+  form: t.sourceForm,
+};
+
 function sourceLabel(source?: string | null): string {
   if (!source) return "";
-  if (source === "manual") return t.sourceManual;
-  const [kind, id] = source.split(":");
-  const label = kind === "doc" ? t.sourceDoc : kind === "case" ? t.sourceCase : null;
-  return label && id ? `${label} ${id}` : source;
+  return SOURCE_LABELS[source as EntrySource] ?? source;
 }
 
 // "2026-12-11" → "11/12/2026", parsed as a calendar date (no timezone shift).

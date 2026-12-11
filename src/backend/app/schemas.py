@@ -11,7 +11,7 @@ from datetime import date, datetime
 from enum import StrEnum
 from typing import Any, Literal
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 
 # --------------------------------------------------------------------------- catalogue
 
@@ -126,17 +126,30 @@ class VaultKeyMeta(BaseModel):
     description: str = ""
     created_at: datetime
     expires_at: date | None = None
-    source: str | None = Field(None, description="Provenance: 'manual', 'case:12', 'doc:3'")
+    # Read side stays a plain string, so entries written before #83 (`doc:N`, `case:N`) still load.
+    source: str | None = Field(None, description="Provenance: manual | snapshot | form")
     has_value: bool = True
 
 
+EntrySource = Literal["manual", "snapshot", "form"]  # app.vault.keys.ENTRY_SOURCES
+
+
 class VaultEntryWrite(BaseModel):
-    key: str
+    key: str = Field(..., examples=["identitat.nif"])
     value_type: ValueType = ValueType.STRING
     value: str
     description: str | None = None
     expires_at: date | None = None
-    source: str | None = "manual"
+    source: EntrySource = "manual"
+
+    @field_validator("key")
+    @classmethod
+    def _valid_key(cls, key: str) -> str:
+        from app.vault.keys import key_error
+
+        if (error := key_error(key)) is not None:
+            raise ValueError(error)
+        return key
 
 
 class VaultEntryUpdate(BaseModel):

@@ -72,3 +72,14 @@ def test_reveal_is_audited_without_the_value():
         rows = db.scalars(select(AuditLog)).all()
     assert [(r.entry_id, r.action) for r in rows] == [(entry["id"], "reveal")]
     assert all(SECRET not in r.purpose for r in rows)
+
+
+def test_invalid_key_or_source_is_rejected():
+    with unlocked_client() as c:
+        for key in ("identity.nif", "Identitat.NIF", "identitat", "identitat.número", "desconegut.nif", "a." + "b" * 70):
+            r = c.post("/api/vault/entries", json={"key": key, "value": "x"})
+            assert r.status_code == 422, key
+        r = c.post("/api/vault/entries", json={"key": "identitat.nif", "value": "x", "source": "doc:3"})
+        assert r.status_code == 422
+        r = c.post("/api/vault/entries", json={"key": "vehicle.matricula", "value": "x", "source": "form"})
+        assert r.status_code == 201 and r.json()["source"] == "form"  # non-seed keys are allowed
