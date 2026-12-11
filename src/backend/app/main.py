@@ -9,6 +9,7 @@ from fastapi.responses import JSONResponse
 from app.api import cases, chat, extension, forms, procedures, vault
 from app.config import get_settings
 from app.db import init_db
+from app.vault import session as vault_session
 from app.vault.session import VaultLocked
 
 
@@ -16,6 +17,7 @@ from app.vault.session import VaultLocked
 async def lifespan(_: FastAPI):
     init_db()
     yield
+    vault_session.lock()  # never keep the key past shutdown
 
 
 app = FastAPI(title="Aina Hack backend", lifespan=lifespan)
