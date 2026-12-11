@@ -2,7 +2,17 @@
 // The chat sends `context()` with every message and applies the returned UI actions here,
 // so the chat can drive the UI and the UI always tells the chat where the user is.
 import { create } from "zustand";
-import type { ChatMessage, FormField, FormRef, StepStatus, UIAction, WorkspaceContext } from "../api/types";
+import type {
+  ChatMessage,
+  FillContext,
+  FillFieldStatus,
+  FillPlan,
+  FormField,
+  FormRef,
+  StepStatus,
+  UIAction,
+  WorkspaceContext,
+} from "../api/types";
 import type { PdfForm } from "../../../shared/pdf-fill/pdf-fill";
 
 /** A PDF shown in the Workspace viewer: a URL the browser can fetch, or a local file. */
@@ -12,6 +22,63 @@ type Tab = WorkspaceContext["tab"];
 
 /** A non-PDF form whose fields were inspected by the backend, shown as a field → key plan (#64). */
 export interface FormMapping { title: string; form: FormRef; fields: FormField[] }
+
+/**
+ * The form being filled (#71). Holds personal values typed by the user, so it lives in memory only:
+ * never persisted, cleared when the form closes, and never sent to the agent. `context()` exposes
+ * only the derived statuses (D7).
+ */
+export interface FillSession {
+  form: FormRef;
+  fields: FormField[];
+  plan: FillPlan;
+  base: Record<string, FillFieldStatus>; // from the plan: autofill | missing_value | unmapped
+  answers: Record<string, string>; // given in the chat answer card (#70)
+  typed: Record<string, string>; // typed by hand into the form
+  skipped: string[];
+}
+
+/** Initial statuses from the mapping plan (mirrors FillContext.from_plan in schemas.py). */
+export function baseStatuses(fields: FormField[], plan: FillPlan): Record<string, FillFieldStatus> {
+  const keyed = new Set(plan.items.map((i) => i.field_id));
+  const missing = new Set(plan.missing);
+  return Object.fromEntries(
+    fields.map((f) => [
+      f.field_id,
+      !keyed.has(f.field_id) ? "unmapped" : missing.has(f.field_id) ? "missing_value" : "autofill",
+    ]),
+  );
+}
+
+export function fieldStatus(s: FillSession, fieldId: string): FillFieldStatus {
+  if (s.answers[fieldId] || s.typed[fieldId]) return "answered";
+  if (s.skipped.includes(fieldId)) return "skipped";
+  return s.base[fieldId] ?? "unmapped";
+}
+
+const ASKABLE: FillFieldStatus[] = ["missing_value", "unmapped", "skipped"];
+
+/** Fields the user can still be asked for. */
+export function pendingFields(s: FillSession): FormField[] {
+  return s.fields.filter((f) => ASKABLE.includes(fieldStatus(s, f.field_id)));
+}
+
+/** The value-free view sent to the agent. Never includes answers or typed values. */
+export function fillContext(s: FillSession): FillContext {
+  const key = new Map(s.plan.items.map((i) => [i.field_id, i.vault_key]));
+  return {
+    form: s.form,
+    fields: s.fields.map((f) => ({
+      field_id: f.field_id,
+      label: f.label,
+      field_type: f.field_type,
+      context: f.context,
+      options: f.options ?? null,
+      status: fieldStatus(s, f.field_id),
+      vault_key: key.get(f.field_id) ?? null,
+    })),
+  };
+}
 
 interface WorkspaceState {
   tab: Tab;
@@ -25,6 +92,7 @@ interface WorkspaceState {
   pdf: PdfSource | null; // PDF open in the Workspace viewer (#47)
   pdfForm: PdfForm | null; // its live form: collectFields / applyValues / undo, for the fill dialog (#26)
   mapping: FormMapping | null; // DOCX (or other server-inspected) form shown as a mapping plan
+  fill: FillSession | null; // the form being filled: plan, statuses and in-memory answers (#71)
 
   setTab: (tab: Tab) => void;
   selectProcedure: (id: string | null, modalityId?: string | null) => void;
@@ -38,6 +106,12 @@ interface WorkspaceState {
   setPdfForm: (form: PdfForm | null) => void;
   openMapping: (m: FormMapping) => void;
   closeMapping: () => void;
+  startFill: (form: FormRef, fields: FormField[], plan: FillPlan) => void;
+  /** Answers from the chat card: values for some fields, others skipped. */
+  answerFields: (values: Record<string, string>, skipped: string[]) => void;
+  /** Values the user typed into the form itself (replaces the previous set for these fields). */
+  setTyped: (values: Record<string, string>, fieldIds: string[]) => void;
+  clearFill: () => void;
   context: () => WorkspaceContext;
   applyActions: (actions: UIAction[]) => void;
 }
@@ -54,6 +128,7 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
   pdf: null,
   pdfForm: null,
   mapping: null,
+  fill: null,
 
   setTab: (tab) => set({ tab }),
   selectProcedure: (procedureId, modalityId = null) =>
@@ -63,11 +138,52 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
   setCase: (caseId) => set({ caseId }),
   addMessage: (m) => set((s) => ({ messages: [...s.messages, m] })),
   setPendingFill: (pendingFill) => set({ pendingFill }),
-  openPdf: (pdf) => set({ pdf, pdfForm: null, mapping: null, tab: "workspace" }),
-  closePdf: () => set({ pdf: null, pdfForm: null }),
+  openPdf: (pdf) => set({ pdf, pdfForm: null, mapping: null, fill: null, tab: "workspace" }),
+  closePdf: () => set({ pdf: null, pdfForm: null, fill: null }),
   setPdfForm: (pdfForm) => set({ pdfForm }),
-  openMapping: (mapping) => set({ mapping, pdf: null, pdfForm: null, tab: "workspace" }),
-  closeMapping: () => set({ mapping: null }),
+  openMapping: (mapping) => set({ mapping, pdf: null, pdfForm: null, fill: null, tab: "workspace" }),
+  closeMapping: () => set({ mapping: null, fill: null }),
+  startFill: (form, fields, plan) =>
+    set((s) => ({
+      fill: {
+        form,
+        fields,
+        plan,
+        base: baseStatuses(fields, plan),
+        // Keep what the user already gave if the same form is re-analysed.
+        answers: s.fill?.form.ref === form.ref ? s.fill.answers : {},
+        typed: s.fill?.form.ref === form.ref ? s.fill.typed : {},
+        skipped: s.fill?.form.ref === form.ref ? s.fill.skipped : [],
+      },
+    })),
+  answerFields: (values, skipped) =>
+    set((s) => {
+      if (!s.fill) return {};
+      const answered = Object.keys(values).filter((id) => values[id]);
+      const answers = { ...s.fill.answers };
+      for (const id of answered) answers[id] = values[id];
+      const done = new Set([...answered, ...skipped]);
+      return {
+        fill: {
+          ...s.fill,
+          answers,
+          skipped: [...s.fill.skipped.filter((id) => !done.has(id)), ...skipped.filter((id) => !answered.includes(id))],
+        },
+      };
+    }),
+  setTyped: (values, fieldIds) =>
+    set((s) => {
+      if (!s.fill) return {};
+      const typed = { ...s.fill.typed };
+      const answers = { ...s.fill.answers };
+      for (const id of fieldIds) {
+        if (values[id]) typed[id] = values[id];
+        else delete typed[id];
+        delete answers[id]; // the user's own edit wins over an earlier card answer
+      }
+      return { fill: { ...s.fill, typed, answers } };
+    }),
+  clearFill: () => set({ fill: null }),
 
   context: () => {
     const s = get();
@@ -78,6 +194,7 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
       step_id: s.stepId,
       case_id: s.caseId,
       filters: s.filters,
+      fill: s.fill ? fillContext(s.fill) : null,
     };
   },
 

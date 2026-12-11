@@ -6,6 +6,7 @@ import { openPdfForm, type PdfForm } from "../../../../shared/pdf-fill/pdf-fill"
 import { t } from "../../i18n/ca";
 import { useWorkspace } from "../../state/workspace";
 import type { FillPlan, FormRef } from "../../api/types";
+import { useFillSync } from "./useFillSync";
 import { FieldMapping } from "./FieldMapping";
 
 type PdfjsLibs = { pdfjsLib: unknown; viewerLib: unknown };
@@ -75,6 +76,7 @@ export function PdfFormViewer() {
   }, [pdf, setPdfForm]);
 
   const fields = useMemo(() => pdfForm?.collectFields() ?? [], [pdfForm]);
+  useFillSync(pdfForm);
   const fieldCount = fields.length;
   const formRef = useMemo<FormRef | null>(
     () => (pdf ? { kind: "pdf", ref: "url" in pdf ? pdf.url : pdf.title } : null),
@@ -88,7 +90,11 @@ export function PdfFormViewer() {
     const values = Object.fromEntries(
       plan.items.filter((i) => text.has(i.field_id)).map((i) => [i.field_id, i.vault_key]),
     );
-    setNote(t.mapPreviewed(pdfForm.applyValues(values).applied.length));
+    const n = pdfForm.applyValues(values).applied.length;
+    // That apply replaced the previous one: put the user's answers back on top (#71).
+    const fill = useWorkspace.getState().fill;
+    if (fill) pdfForm.applyValues({ ...fill.answers, ...fill.typed }, { merge: true });
+    setNote(t.mapPreviewed(n));
   }
 
   async function download() {

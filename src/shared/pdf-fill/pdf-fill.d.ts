@@ -17,8 +17,13 @@ export interface ApplyResult {
 export interface PdfForm {
   kind: "acroform" | "xfa" | "flat";
   collectFields(): PdfFormField[];
-  applyValues(values: Record<string, string>): ApplyResult;
+  /** `merge`: add to the current fill instead of undoing the previous apply first. */
+  applyValues(values: Record<string, string>, options?: { merge?: boolean }): ApplyResult;
   undo(): { restored: number };
+  /** Non-empty current values, as text. Trusted side only: never send them to the agent. */
+  readValues(fieldIds?: string[]): Record<string, string>;
+  /** Called with the field_id whenever the user edits a field by hand. Returns unsubscribe. */
+  onUserInput(callback: (fieldId: string) => void): () => void;
   save(): Promise<Uint8Array>;
   destroy(): Promise<void>;
 }

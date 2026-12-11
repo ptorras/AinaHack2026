@@ -1,9 +1,26 @@
 // Field → vault key plan from the mapping agent (#21), for any form (#64). Value-free: it shows
-// labels and key names only. Consent and filling with real values belong to the fill dialog (#26).
+// labels, key names and fill statuses only. The plan starts the fill session in the store (#71),
+// whose statuses update live as the user answers. Consent and vault filling belong to #26.
 import { useEffect, useState } from "react";
 import { api } from "../../api/client";
-import type { FillPlan, FormField, FormRef } from "../../api/types";
+import type { FillFieldStatus, FillPlan, FormField, FormRef } from "../../api/types";
 import { t } from "../../i18n/ca";
+import { fieldStatus, useWorkspace } from "../../state/workspace";
+
+const STATUS_LABEL: Record<FillFieldStatus, string> = {
+  autofill: t.mapReady,
+  missing_value: t.mapNoValue,
+  unmapped: t.mapNoValue,
+  answered: t.fillAnswered,
+  skipped: t.fillSkipped,
+};
+const STATUS_CLASS: Record<FillFieldStatus, string> = {
+  autofill: "map-ready",
+  missing_value: "map-missing",
+  unmapped: "map-missing",
+  answered: "map-answered",
+  skipped: "map-skipped",
+};
 
 export function FieldMapping({
   form,
@@ -16,6 +33,8 @@ export function FieldMapping({
 }) {
   const [plan, setPlan] = useState<FillPlan | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const startFill = useWorkspace((s) => s.startFill);
+  const fill = useWorkspace((s) => s.fill);
 
   useEffect(() => {
     let cancelled = false;
@@ -27,6 +46,7 @@ export function FieldMapping({
       .then((p) => {
         if (cancelled) return;
         setPlan(p);
+        startFill(form, fields, p);
         onPlan?.(p);
       })
       .catch((e) => !cancelled && setError(String(e.message ?? e)));
@@ -40,11 +60,15 @@ export function FieldMapping({
   if (!plan) return <p className="hint">{t.mapRunning}</p>;
 
   const byField = new Map(plan.items.map((i) => [i.field_id, i]));
-  const missing = new Set(plan.missing);
+  const session = fill?.form.ref === form.ref ? fill : null;
+  const statusOf = (id: string): FillFieldStatus =>
+    session ? fieldStatus(session, id) : !byField.has(id) ? "unmapped" : plan.missing.includes(id) ? "missing_value" : "autofill";
+  const answered = fields.filter((f) => statusOf(f.field_id) === "answered").length;
   return (
     <div className="field-mapping">
       <p>
         <strong>{t.mapSummary(fields.length, plan.items.length, plan.missing.length)}</strong>
+        {answered > 0 && <> · <strong>{t.fillAnsweredCount(answered)}</strong></>}
         <br />
         <small className="hint">{t.mapPrivacy}</small>
       </p>
@@ -73,11 +97,9 @@ export function FieldMapping({
                   )}
                 </td>
                 <td>
-                  {item && (
-                    <span className={`map-status ${missing.has(f.field_id) ? "map-missing" : "map-ready"}`}>
-                      {missing.has(f.field_id) ? t.mapNoValue : t.mapReady}
-                    </span>
-                  )}
+                  <span className={`map-status ${STATUS_CLASS[statusOf(f.field_id)]}`}>
+                    {STATUS_LABEL[statusOf(f.field_id)]}
+                  </span>
                 </td>
               </tr>
             );

@@ -6,7 +6,11 @@
 //   form.kind                 "acroform" | "xfa" | "flat"
 //   form.collectFields()      FormField[] (app/schemas.py): never current values
 //   form.applyValues(values)  { field_id: string } → { applied, missing, invalid: [{ id, reason }] }
-//   form.undo()               → { restored }  (state before the last applyValues)
+//   form.applyValues(values, { merge: true })  add to the current fill instead of replacing it
+//   form.undo()               → { restored }  (state before the last applyValues, merges included)
+//   form.readValues(ids?)     { field_id: string } of non-empty current values (trusted side only:
+//                             the fill store and saving to the vault, never the agent; #71)
+//   form.onUserInput(cb)      cb(field_id) when the user edits a field by hand → unsubscribe()
 //   await form.save()         → Uint8Array of the filled PDF
 //   form.destroy()
 //
@@ -100,10 +104,12 @@ export async function openPdfForm({ pdfjsLib, viewerLib, container, source, asse
     }
   }
 
-  function applyValues(values) {
-    if (snapshot) undo(); // one level of undo: a new apply starts from the original document
+  function applyValues(values, { merge = false } = {}) {
+    // One level of undo: a new apply starts from the original document, unless it merges into
+    // the current fill (answers given one at a time, #71), in which case undo reverts them all.
+    if (snapshot && !merge) undo();
     const result = { applied: [], missing: [], invalid: [] };
-    const saved = [];
+    const saved = merge && snapshot ? snapshot : [];
     for (const [id, raw] of Object.entries(values || {})) {
       const f = byId.get(id);
       if (!f) {
@@ -146,6 +152,58 @@ export async function openPdfForm({ pdfjsLib, viewerLib, container, source, asse
     return { restored: touched.size };
   }
 
+  // Logical value of a field as text: checkboxes "true" or "", radios and selects their label.
+  function readOne(f) {
+    const label = (v) => f.options?.find((o) => o.value === String(v))?.label || String(v ?? "");
+    if (f.source === "acro") {
+      if (f.type === "checkbox") return f.widgets.some((w) => current(w.id, f)) ? "true" : "";
+      if (f.type === "radio") {
+        const on = f.widgets.find((w) => current(w.id, f) === true);
+        return on ? label(on.buttonValue) : "";
+      }
+      const v = current(f.widgets[0].id, f);
+      return f.type === "select" ? label(Array.isArray(v) ? v[0] : v) : String(v ?? "");
+    }
+    const v = current(f.id, f);
+    if (f.type === "checkbox") return v === f.on ? "true" : "";
+    if (f.type === "radio" || f.type === "select") return v == null || v === "" ? "" : label(v);
+    return String(v ?? "");
+  }
+
+  function readValues(ids) {
+    const out = {};
+    for (const id of ids ?? byId.keys()) {
+      const f = byId.get(id);
+      const v = f ? clean(readOne(f)) : "";
+      if (v) out[id] = v;
+    }
+    return out;
+  }
+
+  // Map a DOM control back to its field: AcroForm widgets carry data-element-id, XFA fieldid.
+  const byWidget = new Map();
+  const byDom = new Map();
+  for (const f of fields) {
+    if (f.source === "acro") for (const w of f.widgets) byWidget.set(String(w.id), f.id);
+    else for (const d of f.domIds) byDom.set(String(d), f.id);
+  }
+  function onUserInput(cb) {
+    // pdf.js writes the value into its storage in the control's own listener, which runs before
+    // this bubbling one, so readValues() already sees it.
+    const handler = (e) => {
+      const el = e.target.closest?.("[data-element-id], [fieldid]");
+      if (!el) return;
+      const id = byWidget.get(el.getAttribute("data-element-id")) ?? byDom.get(el.getAttribute("fieldid"));
+      if (id) cb(id);
+    };
+    container.addEventListener("input", handler);
+    container.addEventListener("change", handler);
+    return () => {
+      container.removeEventListener("input", handler);
+      container.removeEventListener("change", handler);
+    };
+  }
+
   return {
     kind,
     collectFields: () =>
@@ -158,6 +216,8 @@ export async function openPdfForm({ pdfjsLib, viewerLib, container, source, asse
       })),
     applyValues,
     undo,
+    readValues,
+    onUserInput,
     save: () => pdf.saveDocument(),
     destroy: () => {
       viewer.setDocument(null);

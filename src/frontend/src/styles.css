@@ -98,3 +98,5 @@ button.demo-button { cursor: pointer; font: inherit; }
 .map-status { font-size: 0.75rem; padding: 1px 6px; border-radius: 8px; white-space: nowrap; }
 .map-ready { background: #e3f6e8; color: #1a6b33; }
 .map-missing { background: #fff1d6; color: #8a5a00; }
+.map-answered { background: #e3eefc; color: #1d4f91; }
+.map-skipped { background: #eee; color: #666; }
