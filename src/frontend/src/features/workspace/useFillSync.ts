@@ -26,6 +26,15 @@ export function useFillSync(pdfForm: PdfForm | null) {
     for (const id of ok) applied.current.set(id, delta[id]);
   }, [pdfForm, answers]);
 
+  // The agent's "Ves al camp" (#69/#79): show the first highlighted field in the PDF.
+  const highlighted = useWorkspace((s) => s.highlighted);
+  useEffect(() => {
+    if (pdfForm && highlighted.length) pdfForm.focusField(highlighted[0], { focus: false });
+  }, [pdfForm, highlighted]);
+
+  // A field focused in the PDF selects its row in the fill panel (#79).
+  useEffect(() => pdfForm?.onUserFocus((id) => useWorkspace.getState().setActiveField(id)), [pdfForm]);
+
   // Record hand edits of fields the vault cannot fill (autofill fields are the vault's job).
   useEffect(() => {
     if (!pdfForm) return;

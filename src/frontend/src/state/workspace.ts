@@ -9,11 +9,13 @@ import type {
   FillPlan,
   FormField,
   FormRef,
+  MissingValueRequest,
   StepStatus,
   UIAction,
   WorkspaceContext,
 } from "../api/types";
 import type { PdfForm } from "../../../shared/pdf-fill/pdf-fill";
+import { t } from "../i18n/ca";
 
 /** A PDF shown in the Workspace viewer: a URL the browser can fetch, or a local file. */
 export type PdfSource = { title: string } & ({ url: string } | { file: File });
@@ -36,6 +38,15 @@ export interface FillSession {
   answers: Record<string, string>; // given in the chat answer card (#70)
   typed: Record<string, string>; // typed by hand into the form
   skipped: string[];
+  explanations: Record<string, string>; // plain-language help per field (#78), value-free
+}
+
+/**
+ * A chat message that points at fields of the fill panel (#79): the agent's request_missing_value
+ * becomes a question plus a "Ves al camp" button. The chat never has inputs (D7).
+ */
+export interface ChatEntry extends ChatMessage {
+  goto?: string[];
 }
 
 /** Initial statuses from the mapping plan (mirrors FillContext.from_plan in schemas.py). */
@@ -87,19 +98,22 @@ interface WorkspaceState {
   stepId: string | null;
   caseId: number | null;
   filters: Record<string, unknown>;
-  messages: ChatMessage[];
+  messages: ChatEntry[];
   pendingFill: Record<string, unknown> | null; // payload of open_fill / request_missing_value
   pdf: PdfSource | null; // PDF open in the Workspace viewer (#47)
   pdfForm: PdfForm | null; // its live form: collectFields / applyValues / undo, for the fill dialog (#26)
   mapping: FormMapping | null; // DOCX (or other server-inspected) form shown as a mapping plan
   fill: FillSession | null; // the form being filled: plan, statuses and in-memory answers (#71)
+  panelOpen: boolean; // fill panel beside the form (#79)
+  activeField: string | null; // field selected in the panel or focused in the PDF
+  highlighted: string[]; // fields the agent asked about ("Ves al camp")
 
   setTab: (tab: Tab) => void;
   selectProcedure: (id: string | null, modalityId?: string | null) => void;
   selectStep: (id: string | null) => void;
   setFilters: (f: Record<string, unknown>) => void;
   setCase: (id: number | null) => void;
-  addMessage: (m: ChatMessage) => void;
+  addMessage: (m: ChatEntry) => void;
   setPendingFill: (p: Record<string, unknown> | null) => void;
   openPdf: (source: PdfSource) => void;
   closePdf: () => void;
@@ -112,9 +126,18 @@ interface WorkspaceState {
   /** Values the user typed into the form itself (replaces the previous set for these fields). */
   setTyped: (values: Record<string, string>, fieldIds: string[]) => void;
   clearFill: () => void;
+  setAnswer: (fieldId: string, value: string) => void; // "" removes the answer
+  setSkipped: (fieldId: string, skipped: boolean) => void;
+  setExplanations: (e: Record<string, string>) => void;
+  setPanelOpen: (open: boolean) => void;
+  setActiveField: (fieldId: string | null) => void;
+  /** Open the panel on these fields (the agent's request, #69): highlight them, select the first. */
+  showFields: (fieldIds: string[]) => void;
   context: () => WorkspaceContext;
   applyActions: (actions: UIAction[]) => void;
 }
+
+const NO_FILL = { fill: null, panelOpen: false, activeField: null, highlighted: [] as string[] };
 
 export const useWorkspace = create<WorkspaceState>((set, get) => ({
   tab: "workspace",
@@ -129,6 +152,9 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
   pdfForm: null,
   mapping: null,
   fill: null,
+  panelOpen: false,
+  activeField: null,
+  highlighted: [],
 
   setTab: (tab) => set({ tab }),
   selectProcedure: (procedureId, modalityId = null) =>
@@ -138,11 +164,11 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
   setCase: (caseId) => set({ caseId }),
   addMessage: (m) => set((s) => ({ messages: [...s.messages, m] })),
   setPendingFill: (pendingFill) => set({ pendingFill }),
-  openPdf: (pdf) => set({ pdf, pdfForm: null, mapping: null, fill: null, tab: "workspace" }),
-  closePdf: () => set({ pdf: null, pdfForm: null, fill: null }),
+  openPdf: (pdf) => set({ pdf, pdfForm: null, mapping: null, ...NO_FILL, tab: "workspace" }),
+  closePdf: () => set({ pdf: null, pdfForm: null, ...NO_FILL }),
   setPdfForm: (pdfForm) => set({ pdfForm }),
-  openMapping: (mapping) => set({ mapping, pdf: null, pdfForm: null, fill: null, tab: "workspace" }),
-  closeMapping: () => set({ mapping: null, fill: null }),
+  openMapping: (mapping) => set({ mapping, pdf: null, pdfForm: null, ...NO_FILL, panelOpen: true, tab: "workspace" }),
+  closeMapping: () => set({ mapping: null, ...NO_FILL }),
   startFill: (form, fields, plan) =>
     set((s) => ({
       fill: {
@@ -154,6 +180,7 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
         answers: s.fill?.form.ref === form.ref ? s.fill.answers : {},
         typed: s.fill?.form.ref === form.ref ? s.fill.typed : {},
         skipped: s.fill?.form.ref === form.ref ? s.fill.skipped : [],
+        explanations: s.fill?.form.ref === form.ref ? s.fill.explanations : {},
       },
     })),
   answerFields: (values, skipped) =>
@@ -183,7 +210,32 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
       }
       return { fill: { ...s.fill, typed, answers } };
     }),
-  clearFill: () => set({ fill: null }),
+  clearFill: () => set({ ...NO_FILL }),
+  setAnswer: (id, value) =>
+    set((s) => {
+      if (!s.fill) return {};
+      const answers = { ...s.fill.answers };
+      const typed = { ...s.fill.typed };
+      delete typed[id]; // the panel value replaces whatever was typed into the form
+      if (value) answers[id] = value;
+      else delete answers[id];
+      return { fill: { ...s.fill, answers, typed, skipped: s.fill.skipped.filter((x) => x !== id) } };
+    }),
+  setSkipped: (id, on) =>
+    set((s) => {
+      if (!s.fill) return {};
+      const skipped = s.fill.skipped.filter((x) => x !== id);
+      const answers = { ...s.fill.answers };
+      if (on) {
+        skipped.push(id);
+        delete answers[id];
+      }
+      return { fill: { ...s.fill, skipped, answers } };
+    }),
+  setExplanations: (e) => set((s) => (s.fill ? { fill: { ...s.fill, explanations: { ...s.fill.explanations, ...e } } } : {})),
+  setPanelOpen: (panelOpen) => set({ panelOpen }),
+  setActiveField: (activeField) => set({ activeField }),
+  showFields: (ids) => set({ panelOpen: true, highlighted: ids, activeField: ids[0] ?? null, tab: "workspace" }),
 
   context: () => {
     const s = get();
@@ -217,9 +269,22 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
           console.info("set_step_status", p.step_id, p.status as StepStatus);
           break;
         case "open_fill":
-        case "request_missing_value":
           s.setPendingFill({ type: a.type, ...p });
           break;
+        case "request_missing_value": {
+          // The answers go in the fill panel (#79): the chat only points there.
+          const req = p as unknown as MissingValueRequest;
+          const ids = req.fields.map((f) => f.field_id);
+          s.addMessage({
+            role: "assistant",
+            content: req.reason || t.fillAskDefault(ids.length),
+            procedure_id: s.procedureId,
+            step_id: s.stepId,
+            goto: ids,
+          });
+          s.showFields(ids);
+          break;
+        }
       }
     }
   },

@@ -29,7 +29,7 @@ export interface PdfForm {
   /** 1-based page of a field, or null. */
   pageOf(fieldId: string): number | null;
   /** Scroll to the field, highlight it and focus it. Resolves to false if it never rendered. */
-  focusField(fieldId: string, options?: { timeout?: number }): Promise<boolean>;
+  focusField(fieldId: string, options?: { timeout?: number; focus?: boolean }): Promise<boolean>;
   save(): Promise<Uint8Array>;
   destroy(): Promise<void>;
 }

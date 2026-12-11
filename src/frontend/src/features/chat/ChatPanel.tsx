@@ -64,6 +64,11 @@ export function ChatPanel() {
           <div key={i} className={`msg msg-${m.role}`}>
             {m.content}
             {(m as DemoMessage).demo && <DemoCards procedures={(m as DemoMessage).demo!} />}
+            {m.goto && m.goto.length > 0 && (
+              <div>
+                <button className="goto" onClick={() => state.showFields(m.goto!)}>↗ {t.chatGoTo}</button>
+              </div>
+            )}
           </div>
         ))}
       </div>

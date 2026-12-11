@@ -14,6 +14,7 @@
 //   form.onUserFocus(cb)      cb(field_id) when the user focuses a field in the PDF → unsubscribe()
 //   form.pageOf(id)           1-based page number of a field (null if unknown)
 //   await form.focusField(id) scroll to the field, highlight it and put the cursor in it → found?
+//                             ({ focus: false }: scroll and highlight only, e.g. while typing in a panel)
 //   await form.save()         → Uint8Array of the filled PDF
 //   form.destroy()
 //
@@ -220,7 +221,7 @@ export async function openPdfForm({ pdfjsLib, viewerLib, container, source, asse
   }
 
   let focusTimer = null;
-  async function focusField(id, { timeout = 3000 } = {}) {
+  async function focusField(id, { timeout = 3000, focus = true } = {}) {
     const f = byId.get(id);
     if (!f) return false;
     const page = pageOf(id);
@@ -233,7 +234,7 @@ export async function openPdfForm({ pdfjsLib, viewerLib, container, source, asse
     }
     if (!el) return false;
     el.scrollIntoView({ block: "center", behavior: "smooth" });
-    el.focus({ preventScroll: true });
+    if (focus) el.focus({ preventScroll: true });
     for (const [, e] of domFor(f)) e.classList.add("aina-focus");
     clearTimeout(focusTimer);
     focusTimer = setTimeout(() => {

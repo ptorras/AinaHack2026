@@ -149,7 +149,7 @@ export interface FillContext { form: FormRef; fields: FillFieldState[] }
 /** /forms/explain (#78): plain-language Catalan help per field. Value-free. */
 export interface ExplainRequest { form: FormRef; fields: FormField[]; procedure_title?: string | null }
 export interface FieldExplanations { explanations: Record<string, string> }
-/** Payload of the `request_missing_value` UI action: what the chat answer card renders. */
+/** Payload of the `request_missing_value` UI action: the fields to highlight in the fill panel (#79). */
 export interface MissingValueRequest { form: FormRef; fields: FormField[]; reason?: string | null }
 
 // ---------- cases
