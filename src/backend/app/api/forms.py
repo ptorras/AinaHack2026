@@ -5,7 +5,9 @@ from app.forms import service
 from app.schemas import (
     ConsentToken,
     ExplainRequest,
+    FieldAnswer,
     FieldExplanations,
+    FieldQuestion,
     FillConsent,
     FillPlan,
     FormField,
@@ -50,6 +52,14 @@ def explain(body: ExplainRequest):
     return FieldExplanations(
         explanations=field_help.explain(body.form, body.fields, body.procedure_title)
     )
+
+
+@router.post("/ask", response_model=FieldAnswer)
+def ask(body: FieldQuestion):
+    """Single-turn question about one field (#80), until the chat loop (#20) handles it."""
+    from app.agents import field_help
+
+    return field_help.ask(body)
 
 
 @router.post("/map", response_model=FillPlan)

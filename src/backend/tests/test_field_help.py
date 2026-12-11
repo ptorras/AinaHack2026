@@ -90,3 +90,55 @@ def test_endpoint(fake):
         json={"form": FORM.model_dump(), "fields": [f.model_dump() for f in FIELDS]},
     )
     assert r.status_code == 200 and r.json() == {"explanations": {"cp": "El codi postal."}}
+
+
+# --- ask (#80) -------------------------------------------------------------------------------
+
+from app.schemas import FieldQuestion, FieldTurn
+
+
+def question(text, history=()):
+    return FieldQuestion(
+        form=FORM,
+        field=FIELDS[1],
+        question=text,
+        explanation="L'activitat econòmica.",
+        procedure_title="Ajuts a cooperatives",
+        history=list(history),
+    )
+
+
+def test_ask_redacts_and_sends_field_context(fake):
+    f = fake("Posa l'epígraf de la teva activitat principal.")
+    a = field_help.ask(
+        question(
+            "El meu NIF és 12345678Z, quin epígraf hi poso?",
+            [FieldTurn(role="user", content="truca'm al 612345678")],
+        )
+    )
+    assert a.answer.startswith("Posa") and a.redacted and a.error is None
+    sent = json.dumps(f.requests[0]["messages"], ensure_ascii=False)
+    assert "12345678Z" not in sent and "612345678" not in sent
+    assert "Epígraf IAE" in sent and "Ajuts a cooperatives" in sent and "L'activitat" in sent
+
+
+def test_ask_without_llm(monkeypatch):
+    monkeypatch.setattr(get_settings(), "llm_api_key", "")
+    a = field_help.ask(question("Què és?"))
+    assert a.answer == "" and a.error == "llm_unavailable"
+
+
+def test_ask_llm_failure(monkeypatch):
+    monkeypatch.setattr(get_settings(), "llm_api_key", "test")
+
+    def boom():
+        raise RuntimeError("down")
+
+    monkeypatch.setattr(llm, "client", boom)
+    assert field_help.ask(question("Què és?")).error == "llm_failed"
+
+
+def test_ask_endpoint(fake):
+    fake("Resposta.")
+    r = TestClient(app).post("/api/forms/ask", json=question("Què és?").model_dump(mode="json"))
+    assert r.status_code == 200 and r.json()["answer"] == "Resposta."

@@ -1,7 +1,8 @@
 """Field help (#78, #80): plain-language Catalan help about form fields, for the fill panel.
 
 `explain` turns bureaucratic labels into one sentence each ("El codi postal de la teva adreça
-fiscal, 5 xifres"). Inputs: field descriptors (label, context, options, type) and optionally the
+fiscal, 5 xifres"). `ask` answers a free question about one field (the "?" block, #80), single-turn
+until the chat loop (#20) can take over. Inputs: field descriptors (label, context, options, type) and optionally the
 procedure title. Never values: the fill panel's answers stay in the browser (D7).
 
 Model notes (spike #8): `llm.chat_model()` with `reasoning_effort="none"`, JSON schema in the
@@ -16,7 +17,8 @@ import logging
 
 from pydantic import BaseModel, Field, ValidationError
 
-from app.schemas import FormField, FormRef
+from app.agents.redaction import redact
+from app.schemas import FieldAnswer, FieldQuestion, FormField, FormRef
 
 log = logging.getLogger(__name__)
 
@@ -118,3 +120,50 @@ def explain(form: FormRef, fields: list[FormField], procedure: str | None = None
                 continue
             out[it.field_id] = _CACHE[_key(form, f)] = text
     return out
+
+
+_ASK_SYSTEM = """Ajudes una persona a omplir UN camp d'un formulari de l'administració catalana. \
+Respon en català planer, breu (màxim 80 paraules), parlant de tu.
+
+Regles:
+- Parla només d'aquest camp i del tràmit; si et pregunten una altra cosa, digues-ho amablement.
+- No demanis mai dades personals ni les repeteixis. Si en veus de substituïdes per [NIF], [IBAN], \
+etc., és que s'han amagat per privadesa: no les necessites per respondre.
+- La persona escriu el valor al panell d'emplenat, mai al xat.
+- Si no n'estàs segur, digues-ho i recomana consultar la informació oficial del tràmit o \
+l'organisme. No inventis requisits ni terminis."""
+
+
+def ask(q: FieldQuestion) -> FieldAnswer:
+    """One answer about one field. The question and earlier turns are redacted first (D7)."""
+    from app.agents import llm
+    from app.config import get_settings
+
+    question, redacted = redact(q.question)
+    if not get_settings().llm_api_key:
+        return FieldAnswer(answer="", redacted=redacted, error="llm_unavailable")
+    f = q.field
+    about = {
+        "procediment": q.procedure_title or "",
+        "camp": f.model_dump(
+            include={"label", "field_type", "context", "options"}, exclude_none=True
+        ),
+        "explicacio": q.explanation or "",
+    }
+    messages = [
+        {"role": "system", "content": _ASK_SYSTEM},
+        {"role": "user", "content": "Camp: " + json.dumps(about, ensure_ascii=False)},
+        {"role": "assistant", "content": "D'acord. Quina és la teva pregunta sobre aquest camp?"},
+    ]
+    for m in q.history[-6:]:
+        messages.append({"role": m.role, "content": redact(m.content)[0]})
+    messages.append({"role": "user", "content": question})
+    try:
+        resp = llm.client().chat.completions.create(
+            model=llm.chat_model(), messages=messages, temperature=0.2, reasoning_effort="none"
+        )
+        answer = (resp.choices[0].message.content or "").strip()
+    except Exception:  # network or API errors: the UI shows a retry message
+        log.exception("field_help: ask failed")
+        return FieldAnswer(answer="", redacted=redacted, error="llm_failed")
+    return FieldAnswer(answer=answer, redacted=redacted)

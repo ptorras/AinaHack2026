@@ -47,6 +47,7 @@ export interface FillSession {
  */
 export interface ChatEntry extends ChatMessage {
   goto?: string[];
+  field_id?: string; // a turn of the "?" question block about this field (#80)
 }
 
 /** Initial statuses from the mapping plan (mirrors FillContext.from_plan in schemas.py). */
@@ -75,7 +76,7 @@ export function pendingFields(s: FillSession): FormField[] {
 }
 
 /** The value-free view sent to the agent. Never includes answers or typed values. */
-export function fillContext(s: FillSession): FillContext {
+export function fillContext(s: FillSession, focus: string | null = null): FillContext {
   const key = new Map(s.plan.items.map((i) => [i.field_id, i.vault_key]));
   return {
     form: s.form,
@@ -88,6 +89,7 @@ export function fillContext(s: FillSession): FillContext {
       status: fieldStatus(s, f.field_id),
       vault_key: key.get(f.field_id) ?? null,
     })),
+    focus_field_id: focus,
   };
 }
 
@@ -107,6 +109,7 @@ interface WorkspaceState {
   panelOpen: boolean; // fill panel beside the form (#79)
   activeField: string | null; // field selected in the panel or focused in the PDF
   highlighted: string[]; // fields the agent asked about ("Ves al camp")
+  askField: string | null; // field of the open "?" question block in the chat (#80)
 
   setTab: (tab: Tab) => void;
   selectProcedure: (id: string | null, modalityId?: string | null) => void;
@@ -133,11 +136,13 @@ interface WorkspaceState {
   setActiveField: (fieldId: string | null) => void;
   /** Open the panel on these fields (the agent's request, #69): highlight them, select the first. */
   showFields: (fieldIds: string[]) => void;
+  /** Open the "?" question block about a field (#80); null closes it. */
+  askAbout: (fieldId: string | null) => void;
   context: () => WorkspaceContext;
   applyActions: (actions: UIAction[]) => void;
 }
 
-const NO_FILL = { fill: null, panelOpen: false, activeField: null, highlighted: [] as string[] };
+const NO_FILL = { fill: null, panelOpen: false, activeField: null, highlighted: [] as string[], askField: null };
 
 export const useWorkspace = create<WorkspaceState>((set, get) => ({
   tab: "workspace",
@@ -155,6 +160,7 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
   panelOpen: false,
   activeField: null,
   highlighted: [],
+  askField: null,
 
   setTab: (tab) => set({ tab }),
   selectProcedure: (procedureId, modalityId = null) =>
@@ -236,6 +242,20 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
   setPanelOpen: (panelOpen) => set({ panelOpen }),
   setActiveField: (activeField) => set({ activeField }),
   showFields: (ids) => set({ panelOpen: true, highlighted: ids, activeField: ids[0] ?? null, tab: "workspace" }),
+  askAbout: (id) => {
+    const s = get();
+    if (!id || !s.fill) return set({ askField: null });
+    set({ askField: id, activeField: id });
+    if (s.messages.some((m) => m.field_id === id)) return;
+    const help = s.fill.explanations[id];
+    s.addMessage({
+      role: "assistant",
+      content: help ? `${help}\n\n${t.askIntro}` : t.askIntro,
+      procedure_id: s.procedureId,
+      step_id: s.stepId,
+      field_id: id,
+    });
+  },
 
   context: () => {
     const s = get();
@@ -246,7 +266,7 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
       step_id: s.stepId,
       case_id: s.caseId,
       filters: s.filters,
-      fill: s.fill ? fillContext(s.fill) : null,
+      fill: s.fill ? fillContext(s.fill, s.askField) : null,
     };
   },
 

@@ -65,6 +65,7 @@ export const api = {
     map: (form: T.FormRef, fields: T.FormField[]) => request<T.FillPlan>("POST", "/forms/map", { form, fields }),
     consent: (c: T.FillConsent) => request<T.ConsentToken>("POST", "/forms/consent", c),
     explain: (r: T.ExplainRequest) => request<T.FieldExplanations>("POST", "/forms/explain", r),
+    ask: (q: T.FieldQuestion) => request<T.FieldAnswer>("POST", "/forms/ask", q),
     upload: async (file: Blob, filename: string): Promise<T.FormRef> => {
       const body = new FormData();
       body.append("file", file, filename);

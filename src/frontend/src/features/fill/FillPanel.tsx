@@ -164,7 +164,8 @@ function FieldRow({
   rowRef: (el: HTMLDivElement | null) => void;
 }) {
   const fill = useWorkspace((s) => s.fill)!;
-  const { setAnswer, setSkipped, setActiveField } = useWorkspace.getState();
+  const { setAnswer, setSkipped, setActiveField, askAbout } = useWorkspace.getState();
+  const asking = useWorkspace((s) => s.askField === field.field_id);
   const id = field.field_id;
   const status = fieldStatus(fill, id);
   const vaultKey = fill.plan.items.find((i) => i.field_id === id)?.vault_key ?? null;
@@ -195,11 +196,21 @@ function FieldRow({
       }
       badges={<span className={`map-status ${STATUS_CLASS[status]}`}>{STATUS_LABEL[status]}</span>}
       actions={
-        pdfForm && (
-          <button className="icon" title={t.fillGoTo} aria-label={t.fillGoTo} onClick={() => go(true)}>
-            ↗
+        <>
+          {pdfForm && (
+            <button className="icon" title={t.fillGoTo} aria-label={t.fillGoTo} onClick={() => go(true)}>
+              ↗
+            </button>
+          )}
+          <button
+            className={`icon ask${asking ? " on" : ""}`}
+            title={t.askButton}
+            aria-label={t.askButton}
+            onClick={() => askAbout(asking ? null : id)}
+          >
+            ?
           </button>
-        )
+        </>
       }
     >
       {status === "autofill" ? (

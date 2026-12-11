@@ -116,6 +116,13 @@ export const t = {
       ? "Aquest camp del formulari no és al teu dipòsit. L'he marcat al panell d'emplenat perquè l'omplis."
       : `Aquests ${n} camps del formulari no són al teu dipòsit. Els he marcat al panell d'emplenat perquè els omplis.`,
   chatGoTo: "Ves als camps",
+  askButton: "Pregunta sobre aquest camp",
+  askAbout: (label: string) => `Pregunta sobre «${label}»`,
+  askIntro: "Què vols saber d'aquest camp? Pregunta-ho amb les teves paraules (no hi escriguis el valor: va al panell).",
+  askPlaceholder: "Pregunta sobre aquest camp…",
+  askClose: "Torna al xat general",
+  askUnavailable: "Ara mateix no puc respondre (l'assistent no està disponible). Torna-ho a provar més tard.",
+  askRedacted: "He amagat dades personals de la teva pregunta: no cal escriure-les aquí.",
   fillAnsweredCount: (n: number) => `${n} ${n === 1 ? "resposta teva" : "respostes teves"}`,
   mapNoFields: "No s'han trobat camps en aquest formulari.",
   mapPreview: "Mostra les claus al formulari",

@@ -145,10 +145,22 @@ export interface FormFillRequest { consent_token: string; answers: Record<string
 // Fill state sent to the agent in WorkspaceContext.fill (#68). Value-free by contract.
 export type FillFieldStatus = "autofill" | "missing_value" | "unmapped" | "answered" | "skipped";
 export interface FillFieldState extends FormField { status: FillFieldStatus; vault_key?: string | null }
-export interface FillContext { form: FormRef; fields: FillFieldState[] }
+/** `focus_field_id`: the field the user is asking about (#80), so "this field" is unambiguous. */
+export interface FillContext { form: FormRef; fields: FillFieldState[]; focus_field_id?: string | null }
 /** /forms/explain (#78): plain-language Catalan help per field. Value-free. */
 export interface ExplainRequest { form: FormRef; fields: FormField[]; procedure_title?: string | null }
 export interface FieldExplanations { explanations: Record<string, string> }
+/** /forms/ask (#80): a question about one field. The backend redacts personal data first. */
+export interface FieldTurn { role: "user" | "assistant"; content: string }
+export interface FieldQuestion {
+  form: FormRef;
+  field: FormField;
+  question: string;
+  explanation?: string | null;
+  procedure_title?: string | null;
+  history: FieldTurn[];
+}
+export interface FieldAnswer { answer: string; redacted: boolean; error?: string | null }
 /** Payload of the `request_missing_value` UI action: the fields to highlight in the fill panel (#79). */
 export interface MissingValueRequest { form: FormRef; fields: FormField[]; reason?: string | null }
 

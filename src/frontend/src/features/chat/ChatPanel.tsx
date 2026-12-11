@@ -11,7 +11,10 @@ export function ChatPanel() {
   const state = useWorkspace();
   const [draft, setDraft] = useState("");
   const [busy, setBusy] = useState(false);
-  const messages = visibleMessages(state);
+  const askField = state.askField;
+  const askedField = askField ? state.fill?.fields.find((f) => f.field_id === askField) : undefined;
+  // In a "?" block (#80) only that field's turns are shown; otherwise the usual step-filtered chat.
+  const messages = askField ? state.messages.filter((m) => m.field_id === askField) : visibleMessages(state);
   const list = useRef<HTMLDivElement>(null);
   const atBottom = useRef(true); // was the user at the bottom before the latest render?
 
@@ -28,6 +31,7 @@ export function ChatPanel() {
   async function send() {
     const content = draft.trim();
     if (!content) return;
+    if (askField && askedField && state.fill) return sendFieldQuestion(content);
     const tag = { procedure_id: state.procedureId, step_id: state.stepId };
     state.addMessage({ role: "user", content, ...tag });
     setDraft("");
@@ -37,6 +41,33 @@ export function ChatPanel() {
       const res = await api.chat({ message: content, context: state.context(), history });
       state.addMessage({ ...tag, ...res.message });
       state.applyActions(res.ui_actions);
+    } catch (e) {
+      state.addMessage({ role: "assistant", content: `⚠️ ${String(e)}`, ...tag });
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  /** "?" block (#80): single-turn /forms/ask about one field, until the chat loop (#20) does it. */
+  async function sendFieldQuestion(question: string) {
+    const fill = state.fill!;
+    const field = askedField!;
+    const tag = { procedure_id: state.procedureId, step_id: state.stepId, field_id: field.field_id };
+    const history = messages.map(({ role, content }) => ({ role, content }));
+    state.addMessage({ role: "user", content: question, ...tag });
+    setDraft("");
+    setBusy(true);
+    try {
+      const res = await api.forms.ask({
+        form: fill.form,
+        field,
+        question,
+        explanation: fill.explanations[field.field_id] ?? null,
+        procedure_title: state.pdf?.title ?? state.mapping?.title ?? null,
+        history,
+      });
+      const text = res.error ? t.askUnavailable : res.answer;
+      state.addMessage({ role: "assistant", content: res.redacted ? `${t.askRedacted}\n\n${text}` : text, ...tag });
     } catch (e) {
       state.addMessage({ role: "assistant", content: `⚠️ ${String(e)}`, ...tag });
     } finally {
@@ -59,7 +90,13 @@ export function ChatPanel() {
           🧪 Demo
         </button>
       </div>
-      <div className="messages" ref={list} onScroll={onScroll}>
+      {askedField && (
+        <div className="ask-block-head">
+          <strong>❓ {t.askAbout(askedField.label || askedField.field_id)}</strong>
+          <button className="icon" onClick={() => state.askAbout(null)} title={t.askClose} aria-label={t.askClose}>✕</button>
+        </div>
+      )}
+      <div className={`messages${askedField ? " ask-block" : ""}`} ref={list} onScroll={onScroll}>
         {messages.map((m, i) => (
           <div key={i} className={`msg msg-${m.role}`}>
             {m.content}
@@ -74,7 +111,7 @@ export function ChatPanel() {
       </div>
       <small className="hint">{t.chatNoPersonalData}</small>
       <form onSubmit={(e) => { e.preventDefault(); send(); }}>
-        <input value={draft} disabled={busy} onChange={(e) => setDraft(e.target.value)} placeholder={t.chatPlaceholder} />
+        <input value={draft} disabled={busy} onChange={(e) => setDraft(e.target.value)} placeholder={askedField ? t.askPlaceholder : t.chatPlaceholder} />
       </form>
     </div>
   );

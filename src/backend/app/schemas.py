@@ -223,6 +223,9 @@ class FillContext(BaseModel):
 
     form: FormRef
     fields: list[FillFieldState] = Field(default_factory=list)
+    focus_field_id: str | None = Field(
+        None, description='The field the user is asking about (#80): what "this field" means'
+    )
 
     @classmethod
     def from_plan(cls, fields: list[FormField], plan: FillPlan) -> FillContext:
@@ -261,6 +264,28 @@ class FieldExplanations(BaseModel):
     explanations: dict[str, str] = Field(
         default_factory=dict, description="field_id → Catalan text"
     )
+
+
+class FieldTurn(BaseModel):
+    role: Literal["user", "assistant"]
+    content: str
+
+
+class FieldQuestion(BaseModel):
+    """`/forms/ask` (#80): a free question about one field. Redacted before the LLM sees it."""
+
+    form: FormRef
+    field: FormField
+    question: str
+    explanation: str | None = None
+    procedure_title: str | None = None
+    history: list[FieldTurn] = Field(default_factory=list, description="Earlier turns about it")
+
+
+class FieldAnswer(BaseModel):
+    answer: str
+    redacted: bool = False
+    error: str | None = None
 
 
 class MissingValueRequest(BaseModel):
