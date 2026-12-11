@@ -40,7 +40,7 @@ class FormAdapter(Protocol):
 
 1. **Capture.** The source is a file URL from `step_channel` or an uploaded file, or a web page captured by the extension.
 2. **Extract.** The adapter builds a `FormSchema` and caches it per form URL and version.
-3. **Map.** The agent proposes `{field_id → vault_key}` using only labels, keys and statuses (see [vault.md](vault.md#mcp-tools)).
+3. **Map.** The agent proposes `{field_id → vault_key}` using only labels, keys and statuses (see [vault.md](vault.md#mcp-tools)). Exact label/synonym matches come first; the LLM only sees the leftovers and may answer `null`. A field mapped to a key with no usable entry (absent or expired) is in both `items` and `missing`, so step 4 knows which key to ask for (`agents/mapping.py`).
 4. **Fill the gaps.** Missing or expired keys trigger `vault_request_input`. The answers are stored in the vault.
 5. **Confirm.** The user checks the mapping and the preview in the Workspace.
 6. **Resolve and fill.** The backend resolves the values locally and calls `fill`. Values never pass through the LLM.
