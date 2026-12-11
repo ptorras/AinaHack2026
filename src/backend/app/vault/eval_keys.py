@@ -4,6 +4,7 @@ Run (from src/backend):
 
     uv run python -m app.vault.eval_keys             # BM25 and hybrid
     uv run python -m app.vault.eval_keys --detail    # top 3 of each query
+    uv run python -m app.vault.eval_keys --decide    # naming-agent decisions (#86)
 
 Hybrid calls the embedding API (the key vectors are cached in app.sqlite after the first run).
 The queries are form labels and descriptions in Catalan and Spanish, mostly worded differently
@@ -89,6 +90,41 @@ NO_KEY: list[tuple[str, tuple[str, ...]]] = [
 
 QUERIES = EASY + HARD + NO_KEY
 
+# Expected naming-agent decisions (#86): (description, decision, key for reuse / a candidate for ask).
+DECISIONS: list[tuple[str, str, str | None]] = [
+    ("DNI/NIE del solicitante", "reuse", "identitat.nif"),
+    ("Data de naixement de la persona", "reuse", "identitat.data_naixement"),
+    ("Codi postal del domicili", "reuse", "adreca.codi_postal"),
+    ("Número de la Seguretat Social", "reuse", "seguretat_social.numero_afiliacio"),
+    ("Compte corrent on fer l'ingrés", "reuse", "banc.iban"),
+    ("Correu electrònic per a notificacions", "reuse", "contacte.correu_electronic"),
+    ("Telèfon fix de casa", "ask", "contacte.telefon"),
+    ("Adreça a efectes de notificació", "ask", "adreca.via"),
+    ("Data d'expedició del DNI", "ask", None),
+    ("Matrícula del vehicle", "new", None),
+    ("Nom del pare o de la mare", "new", None),
+    ("Títol universitari", "new", None),
+    ("Referencia catastral del inmueble", "new", None),
+    ("El número de la meva targeta de transport metropolità", "new", None),
+]
+
+
+def evaluate_decisions() -> dict:
+    """Accuracy of the decision, and wrong reuse (a reuse where reuse of that key is not expected)."""
+    from app.agents.key_naming import suggest
+    from app.schemas import KeySuggestRequest
+
+    rows, right, wrong_reuse = [], 0, 0
+    for text, expected, key in DECISIONS:
+        s = suggest(KeySuggestRequest(description=text))
+        ok = s.decision == expected and (key is None or key == s.key or key in [c.key for c in s.candidates])
+        right += ok
+        wrong_reuse += s.decision == "reuse" and not (expected == "reuse" and s.key == key)
+        rows.append({"query": text, "expected": expected, "got": s.decision, "key": s.key,
+                     "candidates": [c.key for c in s.candidates], "p": s.probabilities, "by": s.decided_by})
+    n = len(DECISIONS)
+    return {"accuracy": right / n, "wrong_reuse": wrong_reuse / n, "rows": rows}
+
 
 def evaluate(dense: bool = True, queries=QUERIES) -> dict:
     """{"top1", "top5", "MRR", "rows": [{query, expected, top: [(key, score)]}]}."""
@@ -114,11 +150,21 @@ def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--detail", action="store_true", help="top 3 of each query, expected ones marked *")
     ap.add_argument("--bm25", action="store_true", help="BM25 only (no API calls)")
+    ap.add_argument("--decide", action="store_true", help="the naming agent's decisions (#86; calls the models)")
     args = ap.parse_args()
 
     from app.db import init_db
 
     init_db()
+    if args.decide:
+        res = evaluate_decisions()
+        print(f"decision accuracy {res['accuracy']:.2f}  wrong reuse {res['wrong_reuse']:.2f}")
+        for r in res["rows"]:
+            mark = " " if r["got"] == r["expected"] else "!"
+            top = max(r["p"].items(), key=lambda kv: kv[1]) if r["p"] else ("", 0)
+            print(f"  {mark} {r['query'][:44]:44} {r['expected']:5} → {r['got']:5} {r['by']:14} "
+                  f"{top[0]} {top[1]:.2f}  {','.join(r['candidates'][:3])}")
+        return
     print(f"{'mode':8} {'top-1':>6} {'top-5':>6} {'MRR':>6}")
     for mode, dense in (("bm25", False), ("hybrid", True)):
         if dense and args.bm25:
