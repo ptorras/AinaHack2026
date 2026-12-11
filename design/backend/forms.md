@@ -6,22 +6,25 @@ A tràmit's form comes in one of three formats. In the GenCat dataset, a sample 
 
 | Format | Shown in | Filled by |
 | --- | --- | --- |
-| PDF | Workspace, with a pdf.js viewer that renders the fillable fields as inputs | Browser (pdf-lib) or backend (pypdf/PyMuPDF) to produce the final file |
-| DOCX | Workspace, as a docx-preview render of the filled file, refreshed after every change | Backend (python-docx); `.doc` is converted first with LibreOffice running headless |
-| Web | The official website, in the user's own browser session | Browser extension (see [`design/extension.md`](../extension.md)) |
+| PDF | The extension's own **PDF viewer page** (bundled pdf.js), which renders the form fields as inputs. The same viewer can later be embedded in the Workspace. | pdf.js form storage. `saveDocument()` writes the values into the file. Works for AcroForm **and XFA**. |
+| DOCX | Word, through the **Word add-in** (content controls). For files without content controls: a docx-preview render in the Workspace. | Office.js `insertText`; python-docx in the backend as a fallback. `.doc` is converted first with headless LibreOffice. |
+| Web | The official website, in the user's own browser session | The extension's content script (see [`design/extension.md`](../extension.md)) |
 
-The **main app** handles documents, so the user always sees the real document. The extension handles only web forms. Plugins for Word, LibreOffice or Acrobat aren't part of the plan. The exception is a Word add-in proof of concept in `src/word-addin/`, which shows that an Office add-in can be driven from our app over localhost with the same protocol as the extension.
+All three are proven by the prototype in `src/fill-demo/`. The **main app** keeps the data and the agent. The clients (extension, Word add-in) sit next to the real form and only extract and fill.
+
+**What GenCat PDFs look like:** most are Adobe **XFA** forms (dynamic, encrypted, with Reader-extension signatures), not plain AcroForm. pdf.js renders and fills them (`enableXfa`); values are keyed by the XFA `dataId`, and each control's caption is the text of the `<label>` that wraps it. Python libraries such as pypdf can't fill dynamic XFA, so PDF filling stays in the browser with pdf.js.
 
 ## One interface for every format
 
 ```python
 class FormAdapter(Protocol):
-    kind: str                                         # pdf_acroform | pdf_overlay | docx | web
+    kind: str                                         # pdf_acroform | pdf_xfa | pdf_overlay | docx | web
     def extract(self, source) -> FormSchema: ...      # which fields the form has
     def fill(self, source, values: dict) -> FillResult: ...
 ```
 
-- `pdf_acroform`: reads and writes the PDF's built-in form fields. This is the main case.
+- `pdf_acroform`: reads and writes the PDF's built-in form fields.
+- `pdf_xfa`: XFA forms (the most common at GenCat). Fields and captions come from the XFA tree, and values are written to the XFA datasets.
 - `pdf_overlay` (stretch): a flat or scanned PDF. Field boxes are detected (LLM or layout model), and text is drawn at those coordinates.
 - `docx`: in order of preference, content controls (`w:sdt`), then `{{placeholders}}`, then "Label: ___" lines and table cells. The field label is the nearest preceding paragraph text.
 - `web`: `extract` and `fill` are carried out by the extension through the connector.

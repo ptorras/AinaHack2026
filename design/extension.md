@@ -1,13 +1,14 @@
 # Browser extension (connector)
 
-A Chrome extension (Manifest V3, Firefox later through `webextension-polyfill`) that connects the official websites to the local app, much like Zotero's connector. It covers what the app can't do itself: **web forms**, filled inside the user's own logged-in session (idCAT, digital certificate).
+A browser extension for Chrome and Firefox (one Manifest V3 folder, no build step) that connects the official websites to the local app, much like Zotero's connector. It covers what the app can't do itself: **web forms**, filled inside the user's own logged-in session (idCAT, digital certificate), and **PDF forms**, shown in the extension's own pdf.js viewer page (browsers don't let extensions script their built-in PDF viewers).
 
 ## Responsibilities
 
 1. **Capture**: a "Send to app" button on GenCat tràmit pages and on links to PDF/DOCX forms. It sends the URL, the page title and the tràmit id (if found) to the app.
 2. **Extract a web form**: a content script scans the page's inputs, selects, radios and checkboxes. For each it records the label (`<label for>`, `aria-label`, nearby text), `name`, type, options and whether it's required. The result goes to the app as a `FormSchema`.
 3. **Fill a web form**: on a `fill` command from the app, the content script sets the values and fires `input`/`change` events, so frameworks on the page notice. Filled fields are highlighted.
-4. **Never submit.** The user reviews and clicks submit.
+4. **PDF viewer**: `viewer.html?file=<url>` renders the PDF with pdf.js (AcroForm and XFA), registers its fields, fills them live, and offers **Download filled PDF**. It opens from the popup or from a right-click on a PDF link.
+5. **Never submit.** The user reviews and clicks submit.
 
 ## Talking to the app
 
@@ -29,6 +30,6 @@ A Chrome extension (Manifest V3, Firefox later through `webextension-polyfill`) 
 - `content script`: extract and fill on the page.
 - `popup`: connection status and the "Send to app" button.
 
-## Related prototype
+## Prototype
 
-`src/word-addin/` proves the same pattern (local app ↔ client that writes into a form) with a Word add-in. The polling protocol there is a simplified `/connector/commands`.
+`src/fill-demo/` has a working version: `extension/` for Chrome and Firefox (MV3, no build step) and a Word add-in, both driven by a stdlib Python server. Its protocol (`/api/form/schema`, `/api/form`, polling the form version) is a simplified version of the connector API above. Pairing and the token aren't implemented yet.
