@@ -207,7 +207,7 @@ class FillFieldStatus(StrEnum):
     AUTOFILL = "autofill"  # mapped to a vault key that has a usable value
     MISSING_VALUE = "missing_value"  # mapped to a key, but the vault has no usable value
     UNMAPPED = "unmapped"  # no vault key ("cap" in the mapping table)
-    ANSWERED = "answered"  # the user gave a value: chat answer card or typed into the form
+    ANSWERED = "answered"  # the user gave a value: fill panel or typed into the form
     SKIPPED = "skipped"  # the user chose not to answer
 
 
@@ -250,7 +250,7 @@ _ASKABLE = {FillFieldStatus.MISSING_VALUE, FillFieldStatus.UNMAPPED, FillFieldSt
 
 
 class MissingValueRequest(BaseModel):
-    """Payload of the `request_missing_value` UI action: what the chat answer card renders.
+    """Payload of the `request_missing_value` UI action: the fields to highlight in the fill panel.
     Built by the backend from `WorkspaceContext.fill`, so the agent cannot invent fields."""
 
     form: FormRef
@@ -274,7 +274,7 @@ class FillRequest(BaseModel):
 
 class FormFillRequest(FillRequest):
     """`/forms/fill` only. `answers` are values the user typed for fields the vault could not
-    fill (chat answer card or the form itself, D7). They come from the trusted UI, are written
+    fill (fill panel or the form itself, D7). They come from the trusted UI, are written
     into the file and never logged, stored or sent to the agent. Saving them to the vault is a
     separate, explicit user action."""
 

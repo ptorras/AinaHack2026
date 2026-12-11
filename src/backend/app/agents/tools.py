@@ -256,8 +256,8 @@ def _ui(action: UIActionType, **payload: Any) -> UIAction:
 @tool(
     "request_missing_values",
     "Ask the user for fields of the open form that the vault could not fill (status "
-    "missing_value or unmapped in the workspace context). Shows a secure answer card in the "
-    "chat; the values go straight to the form and you never see them, only the new statuses. "
+    "missing_value or unmapped in the workspace context). Highlights them in the fill panel "
+    "next to the form, where the user types the values; you never see them, only the new statuses. "
     "Group related fields (e.g. the whole address) in one call. Never ask for personal data in "
     "the chat text itself.",
     _obj(
