@@ -1,6 +1,6 @@
-"""Procedure search (D12, BM25 part): BM25 computed in Python (bm25.py), with filters in SQLite.
+"""Procedure search (D12): BM25 plus API embeddings fused with RRF (app/search), filters in SQLite.
 
-Index: for each procedure, the prefix-6 stems (see text.py) of its title, description and
+Lexical index: for each procedure, the prefix-6 stems (see search/text.py) of its title, description and
 audience. The summary is the first line of the description, so it is not indexed again. The
 index is built in memory from the procedures table on first use (about 1 s) and rebuilt when the
 table changes (new ingest).
@@ -9,12 +9,17 @@ Ranking: Okapi BM25 with k1 1.2, b 0.75 and field weights title 2, description 1
 (see PARAMS and bm25.py for the formula). A query matches a procedure that shares at least one
 stem with it. Quality on the seed queries: `python -m app.catalogue.eval_search`.
 
+Dense index: `qwen3-embedding` vectors of title + description (doc_text), computed by
+`python -m app.catalogue.embed` (`make embed-catalogue`, a few minutes) and stored in
+DATA_DIR/vectors/procedures.npz. Procedures whose text changed since are left out of the dense
+list until the next run. With no vectors, or with the API down, the ranking is BM25 alone.
+Fusion: reciprocal rank fusion (search/core.py). Optional second stage: RERANK_MODEL reorders the
+first RERANK_DEPTH results (off unless the evaluation shows it helps).
+
 Filters: tipus, profile, online and organism are applied in SQL before scoring; category path
 prefix is applied in Python. Editions of the same yearly call count once and are shown as their
 latest edition. An empty query (or one made only of stop words) lists the filtered procedures by
 title.
-
-Embeddings and reciprocal rank fusion (issue #6) are not part of this module yet.
 """
 
 import json
@@ -24,12 +29,19 @@ from dataclasses import dataclass
 from pydantic import BaseModel
 from sqlalchemy import text
 
+from app.config import get_settings
 from app.schemas import ProcedureSummary
+from app.search import core
 from app.search.bm25 import BM25Index, BM25Params
+from app.search.embeddings import VectorStore, text_hash
+from app.search.rerank import rerank
 from app.search.text import stems
 
 FIELDS = ("title", "description", "audience")
 PARAMS = BM25Params(k1=1.2, b=0.75, weights=(2.0, 1.0, 0.5))  # weights in FIELDS order
+INSTRUCTION = "Given a citizen's question, retrieve the public administration procedure that answers it"
+DOC_CHARS = 2000  # of title + description sent to the embedding model
+RERANK_DEPTH = 20
 
 # The `tipus` values of the GenCat catalogue (closed list, 2,416 procedures on 2026-12-11).
 PROCEDURE_TYPES = (
@@ -65,7 +77,8 @@ class SearchFilters(BaseModel):
 @dataclass
 class _Catalogue:
     signature: tuple
-    index: BM25Index
+    corpus: core.Corpus
+    texts: dict[str, str]  # id → doc_text, for the reranker
     latest: dict[str, str]  # id → id of the latest edition of its series (itself if none)
     categories: dict[str, list[list[str]]]
 
@@ -80,6 +93,25 @@ def _engine():
     return catalogue_engine
 
 
+def vectors_path():
+    return get_settings().data_path / "vectors" / "procedures.npz"
+
+
+def doc_text(title: str, detail: dict) -> str:
+    """What the embedding model (and the reranker) sees of a procedure."""
+    return f"{title}\n{detail.get('description') or ''}".strip()[:DOC_CHARS]
+
+
+def procedure_texts(conn) -> dict[str, str]:
+    """id → doc_text of every procedure."""
+    rows = conn.execute(text("SELECT id, title, detail FROM procedures")).mappings().all()
+    return {r["id"]: doc_text(r["title"], _json(r["detail"]) or {}) for r in rows}
+
+
+def _json(value):
+    return json.loads(value) if isinstance(value, str) else value
+
+
 def _signature(conn) -> tuple | None:
     """Cheap fingerprint of the procedures table; None when there is nothing to search."""
     names = {r[0] for r in conn.execute(text("SELECT name FROM sqlite_master WHERE type='table'"))}
@@ -88,24 +120,32 @@ def _signature(conn) -> tuple | None:
     row = conn.execute(text(
         "SELECT count(*), total(length(title)), total(length(summary)), max(id) FROM procedures"
     )).one()
-    return tuple(row) if row[0] else None
+    if not row[0]:
+        return None
+    path = vectors_path()
+    return (*row, path.stat().st_mtime_ns if path.exists() else 0)
 
 
 def _build(conn, signature: tuple) -> _Catalogue:
     rows = conn.execute(text(
         "SELECT id, title, detail, categories, latest_edition FROM procedures"
     )).mappings().all()
-    docs, latest, categories = {}, {}, {}
+    docs, latest, categories, texts = {}, {}, {}, {}
     for r in rows:
-        detail = json.loads(r["detail"]) if isinstance(r["detail"], str) else (r["detail"] or {})
+        detail = _json(r["detail"]) or {}
+        texts[r["id"]] = doc_text(r["title"], detail)
         docs[r["id"]] = {
             "title": stems(r["title"]),
             "description": stems(detail.get("description", "")),
             "audience": stems(detail.get("audience", "")),
         }
         latest[r["id"]] = r["latest_edition"] or r["id"]
-        categories[r["id"]] = json.loads(r["categories"]) if isinstance(r["categories"], str) else r["categories"]
-    return _Catalogue(signature, BM25Index(docs, FIELDS), latest, categories)
+        categories[r["id"]] = _json(r["categories"])
+    vectors = VectorStore.load(vectors_path())
+    if vectors is not None:
+        vectors = vectors.current({i: text_hash(t) for i, t in texts.items()})
+    corpus = core.Corpus(BM25Index(docs, FIELDS), PARAMS, vectors or None, INSTRUCTION)
+    return _Catalogue(signature, corpus, texts, latest, categories)
 
 
 def build_index() -> None:
@@ -169,15 +209,22 @@ def _summaries(conn, ids: list[str], scores: dict[str, float]) -> list[Procedure
             profiles=json.loads(by_id[i]["profiles"]),
             online=bool(by_id[i]["online"]),
             organism=by_id[i]["organism"],
-            score=round(scores[i], 3) if i in scores else None,
+            score=round(scores[i], 4) if i in scores else None,
         )
         for i in ids
         if i in by_id
     ]
 
 
-def search(query: str | None, filters: SearchFilters, limit: int = 20) -> list[ProcedureSummary]:
-    """Empty query → filtered listing ordered by title. Otherwise BM25 ranking."""
+def search(
+    query: str | None,
+    filters: SearchFilters,
+    limit: int = 20,
+    dense: bool = True,
+    rerank_model: str | None = None,
+) -> list[ProcedureSummary]:
+    """Empty query → filtered listing ordered by title. Otherwise hybrid ranking (BM25 alone when
+    `dense` is False or there are no vectors). `rerank_model` None → RERANK_MODEL setting."""
     cat = _catalogue()
     if cat is None:
         return []
@@ -197,8 +244,10 @@ def search(query: str | None, filters: SearchFilters, limit: int = 20) -> list[P
                 allowed = {r[0] for r in conn.execute(
                     text(f"SELECT p.id FROM procedures p WHERE 1 = 1{where}"), params
                 )}
-            scores = cat.index.score(terms, PARAMS, allowed)
-            ordered = sorted(scores, key=lambda i: (-scores[i], i))
+            cat.corpus.params = PARAMS  # module-level, so the evaluation can override it
+            found = core.search(cat.corpus, query or "", None, allowed, dense=dense)
+            scores = {c.id: c.score for c in found}
+            ordered = [c.id for c in found]
 
         def passes(i: str) -> bool:
             return (allowed is None or i in allowed) and _in_category(cat.categories[i], filters.category)
@@ -219,4 +268,18 @@ def search(query: str | None, filters: SearchFilters, limit: int = 20) -> list[P
             shown.append(display)
             if len(shown) == limit:
                 break
+        model = get_settings().rerank_model if rerank_model is None else rerank_model
+        if terms and model and shown:
+            shown, scores = _reranked(query or "", shown, scores, cat.texts, model)
         return _summaries(conn, shown, scores)
+
+
+def _reranked(query, shown, scores, texts, model) -> tuple[list[str], dict[str, float]]:
+    """The first RERANK_DEPTH results reordered by the reranker, which gives their score; the
+    others are dropped so scores stay comparable. Unchanged if the reranker fails."""
+    head = shown[:RERANK_DEPTH]
+    relevance = rerank(query, [texts.get(i, "") for i in head], model)
+    if relevance is None:
+        return shown, scores
+    order = sorted(range(len(head)), key=lambda n: -relevance[n])
+    return [head[n] for n in order], {head[n]: relevance[n] for n in order}

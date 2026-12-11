@@ -116,3 +116,49 @@ def test_http_endpoint_accepts_tipus():
         r = client.get("/api/procedures", params={"q": "beca", "tipus": "Ajuts, beques i subvencions",
                                                    "limit": 5})
     assert r.status_code == 200 and 1 <= len(r.json()) <= 5
+
+
+@pytest.fixture
+def fake_vectors(monkeypatch):
+    """Vectors for three procedures on separate axes; queries about elderly care point to 8821."""
+    import numpy as np
+
+    from app.search import embeddings
+    from app.search.embeddings import VectorStore, text_hash
+
+    with search._engine().connect() as conn:
+        texts = search.procedure_texts(conn)
+    store = VectorStore.empty("fake")
+    axes = {"8821": [1, 0, 0], "8624": [0, 1, 0], "3587": [0, 0, 1]}
+    store.add(list(axes), [text_hash(texts[i]) for i in axes], np.eye(3, dtype=np.float32))
+    store.add(["9444"], ["stale-hash"], np.ones((1, 3), dtype=np.float32) / np.sqrt(3))
+    store.save(search.vectors_path())
+
+    def fake_embed(texts, timeout=None):
+        return np.asarray([[1, 0, 0] if "mare" in t else [0, 0, 1] for t in texts], dtype=np.float32)
+
+    monkeypatch.setattr(embeddings, "model", lambda: "fake")
+    monkeypatch.setattr(embeddings, "embed_texts", fake_embed)
+    embeddings.reset()
+    yield
+    search.vectors_path().unlink()
+    embeddings.reset()
+
+
+def test_dense_vectors_join_the_ranking(fake_vectors):
+    query = "La meva mare gran ja no es pot valer per si mateixa"
+    assert "8821" not in ids(search.search(query, SearchFilters(), 10, dense=False))
+    hybrid = search.search(query, SearchFilters(), 10)
+    assert "8821" in ids(hybrid)[:3]
+    assert search._catalogue().corpus.vectors.ids == ["8821", "8624", "3587"]  # stale 9444 left out
+
+
+def test_rerank_reorders_the_head(fake_vectors, monkeypatch):
+    def fake_rerank(query, documents, model, timeout=None):
+        return [1.0 if "pesca recreativa de superfície" in d.lower() else 0.0 for d in documents]
+
+    monkeypatch.setattr(search, "rerank", fake_rerank)
+    results = search.search("llicència de pesca", SearchFilters(), 10, rerank_model="fake")
+    assert results[0].id == "3587" and results[0].score == 1.0
+    monkeypatch.setattr(search, "rerank", lambda *a, **k: None)  # reranker down: fused order
+    assert search.search("llicència de pesca", SearchFilters(), 10, rerank_model="fake")[0].score < 1
