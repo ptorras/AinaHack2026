@@ -39,7 +39,7 @@ query ─▶ lexical (BM25)       ─┐
    - Vault keys: one vector per key over label + description + aliases, stored as a BLOB on the key's row and recomputed when any of them changes.
    - Similarity is brute-force cosine in numpy, with no vector database: a few thousand vectors take milliseconds.
 3. **Fusion:** reciprocal rank fusion (k = 60) of the two lists.
-4. **Procedures only, optional:** `rerank` over the top 20. Its value is measured in #6 before it is switched on.
+4. **Procedures only:** `rerank` over the top 20. Measured in #6 (below): on by default (`RERANK_MODEL=rerank`).
 5. **Vault keys only, decision:**
    - **Exact alias match** (normalised): `reuse`, with no model call.
    - Otherwise the top 5 candidates go to `catdecide-1`, with the candidates' labels plus **"Cap d'aquestes"** as options and the query as the text. Starting thresholds, to calibrate on the eval set:
@@ -104,13 +104,25 @@ Procedure requirements are public, so they can be linked to keys **ahead of time
 
 ## Evaluation
 
-- **Procedures:** `make eval-search` (`app/catalogue/eval_search.py`, #75) on the seed queries. BM25 alone gives R@5 0.72, R@10 0.82, MRR 0.79 at about 10 ms per query (#75). #6 extends the queries and compares BM25 alone, hybrid, and hybrid + rerank.
+- **Procedures:** `make eval-search ARGS=--compare` (`app/catalogue/eval_search.py`) on the 8 seed queries of #75 and 14 everyday-wording queries added in #6 (two in Spanish). Results (#92, 2026-12-12):
+
+  | Query set | Mode | R@5 | R@10 | MRR |
+  | --- | --- | --- | --- | --- |
+  | seed | BM25 | 0.72 | 0.82 | 0.79 |
+  | seed | hybrid | 0.70 | 0.80 | 0.91 |
+  | seed | hybrid + rerank | 0.67 | 0.80 | 0.83 |
+  | natural | BM25 | 0.11 | 0.18 | 0.09 |
+  | natural | BM25 + rerank | 0.18 | 0.18 | 0.12 |
+  | natural | hybrid | 0.50 | 0.71 | 0.29 |
+  | natural | hybrid + rerank | 0.71 | 0.71 | 0.68 |
+
+  Embeddings do the recall on everyday wording; rerank fixes the order. Latency: the endpoint took about 10 s per embedding request (any batch size) and 0.4–2 s per rerank, so `EMBEDDING_TIMEOUT` is 12 s, query vectors are cached, and a failure turns the stage off for 60 s. Embedding the catalogue (`make embed-catalogue`) takes about 5 min.
 - **Vault keys:** the same kind of command (`eval_search`-style, opt-in because it calls the API) over the vault eval set below.
 - **Vault eval set:** about 40 queries against the seed catalogue, in Catalan and Spanish: exact labels, synonyms (`DNI` → NIF), abbreviations (`C.P.`, `NAF`), near-misses that must give `ask` (mobile vs landline, notification vs home address), and data with no key that must give `new`. Measure top-1 accuracy, how often `ask` is right, and wrong `reuse` (the costly error). The spike results above are the baseline.
 
 ## Open questions
 
-1. **Vector size.** 4096 float16 dimensions are fine at this scale. Does the endpoint accept a `dimensions` parameter to shrink them, and does it matter?
+1. **Vector size.** 4096 float16 dimensions are fine at this scale (procedures: 20 MB). The endpoint ignores a `dimensions` parameter (checked in #6), so shrinking would mean truncating ourselves; not needed now.
 2. **`catdecide-1` interface.** Is a structured endpoint available (the guide's `/systemone`) on the base URL we use, or do we parse the markdown table?
 3. **Base URL.** `.env.example` now points at `https://api.helmcode.com/v1`, while the code default and D4/D13 still name the BSC endpoint. Our key works on the BSC base URL. Which one is canonical?
-4. **Rerank for procedures:** decided by #6's measurements.
+4. **Embedding latency.** About 10 s per request on 2026-12-12. If it stays that slow, consider BM25 results first and the hybrid ranking as an update in the UI.
