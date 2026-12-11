@@ -1,6 +1,8 @@
 # Architecture and decisions
 
-Companion to [overview.md](overview.md). This file records the design decisions that fill the gaps in the overview and the interface contracts that let components be built in parallel. If you change a contract, update this file in the same PR and post a `📐 DECISION:` comment on the issue.
+Companion to [overview.md](overview.md). This file records the design decisions that fill the gaps in the overview and the interface contracts that let components be built in parallel. > **Note:** `design/backend/*` is a parallel draft of the backend design. Where they differ, issue #1 decides; until then the scaffold follows this file.
+
+If you change a contract, update this file in the same PR and post a `📐 DECISION:` comment on the issue.
 
 ## Decisions
 
