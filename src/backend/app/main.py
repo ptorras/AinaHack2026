@@ -10,7 +10,8 @@ from app.api import cases, chat, dev, extension, forms, procedures, vault
 from app.config import get_settings
 from app.db import init_db
 from app.vault import session as vault_session
-from app.vault.service import EntryExists, EntryNotFound
+from app.vault.catalog import KeyCollision, KeyConflict, KeyNotFound, MetadataLeak
+from app.vault.service import EntryExists, EntryNotFound, InvalidEntry
 from app.vault.session import VaultLocked
 
 
@@ -49,6 +50,28 @@ async def entry_not_found(_: Request, exc: EntryNotFound):
 @app.exception_handler(EntryExists)
 async def entry_exists(_: Request, exc: EntryExists):
     return JSONResponse(status_code=409, content={"detail": str(exc)})
+
+
+@app.exception_handler(KeyNotFound)
+async def key_not_found(_: Request, exc: KeyNotFound):
+    return JSONResponse(status_code=404, content={"detail": f"No s'ha trobat la clau {exc}"})
+
+
+@app.exception_handler(KeyCollision)
+async def key_collision(_: Request, exc: KeyCollision):
+    """Shown to the user as the "is it the same data?" question (vault-keys.md §5.3)."""
+    return JSONResponse(status_code=409, content={"detail": str(exc), "candidates": exc.candidates})
+
+
+@app.exception_handler(KeyConflict)
+async def key_conflict(_: Request, exc: KeyConflict):
+    return JSONResponse(status_code=409, content={"detail": str(exc)})
+
+
+@app.exception_handler(MetadataLeak)
+@app.exception_handler(InvalidEntry)
+async def invalid_metadata(_: Request, exc: ValueError):
+    return JSONResponse(status_code=422, content={"detail": str(exc)})
 
 
 @app.get("/api/health")

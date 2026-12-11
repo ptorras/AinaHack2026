@@ -3,8 +3,8 @@ are sent to the models, so they must describe the data, never contain it. A user
 "El meu DNI, 12345678Z" as a description: on a match the API refuses it and asks the user to put
 the value in the value field instead.
 
-Same identifier patterns as the chat redactor (agents/redaction.py), plus dates and long digit
-runs. Deliberately strict: a false positive costs the user a rewording, a false negative leaks a
+Same identifier patterns as the chat redactor (agents/redaction.py), plus dates, number plates
+and long digit runs. Deliberately strict: a false positive costs the user a rewording, a false negative leaks a
 value into every prompt.
 """
 
@@ -15,6 +15,7 @@ from app.agents.redaction import PATTERNS as _IDENTIFIERS
 PATTERNS: dict[str, re.Pattern[str]] = {
     **_IDENTIFIERS,
     "DATA": re.compile(r"\b(?:\d{1,2}[/.-]\d{1,2}[/.-]\d{2,4}|\d{4}-\d{2}-\d{2})\b"),
+    "MATRICULA": re.compile(r"\b\d{4}[\s-]?[BCDFGHJKLMNPRSTVWXYZ]{3}\b"),  # current Spanish plates
     "XIFRES": re.compile(r"\d(?:[\s./-]?\d){4,}"),  # five or more digits: postcodes, numbers
 }
 
@@ -25,6 +26,7 @@ LABELS = {
     "EMAIL": "una adreça electrònica",
     "PHONE": "un telèfon",
     "DATA": "una data",
+    "MATRICULA": "una matrícula",
     "XIFRES": "un número llarg",
 }
 

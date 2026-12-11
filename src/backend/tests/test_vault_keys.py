@@ -15,7 +15,7 @@ from app.vault.keys import (
     normalise,
     slug,
 )
-from app.vault.taxonomy import TAXONOMY
+from app.vault.seed_keys import SEED_KEYS as TAXONOMY
 
 
 def test_seed_keys_follow_the_naming_rules():
@@ -71,6 +71,7 @@ def test_make_key_fits_and_validates():
     ("truca'm al 600 000 000", "PHONE"),
     ("nascut el 21/03/1985", "DATA"),
     ("codi 08001", "XIFRES"),
+    ("el cotxe 1234 BCD", "MATRICULA"),
 ])
 def test_lint_finds_values(text, kind):
     assert kind in lint.findings(text)
