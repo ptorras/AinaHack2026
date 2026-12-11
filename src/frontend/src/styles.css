@@ -74,3 +74,16 @@ label.check input { width: auto; }
 .demo-kind-docx { background: #2b579a; }
 .demo-actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
 .demo-button { background: #eef; border: 1px solid #ccd; border-radius: 6px; padding: 4px 8px; text-decoration: none; color: inherit; }
+
+/* Workspace PDF viewer (#47) */
+.pdf-viewer { display: flex; flex-direction: column; height: 100%; gap: 6px; }
+.pdf-toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.pdf-title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 40%; }
+.pdf-kind { font-size: 0.8rem; padding: 2px 8px; border-radius: 10px; background: #eef; }
+.pdf-kind-xfa { background: #fde8e8; }
+.pdf-kind-flat { background: #eee; color: #555; }
+.spacer { flex: 1; }
+.pdf-host { position: relative; flex: 1; min-height: 400px; border: 1px solid #ddd; border-radius: 8px; background: #f4f4f6; }
+.pdf-container { position: absolute; inset: 0; overflow: auto; }
+.pdf-host .aina-filled { background-color: #fff7c2 !important; outline: 2px solid #f0c000; }
+button.demo-button { cursor: pointer; font: inherit; }
