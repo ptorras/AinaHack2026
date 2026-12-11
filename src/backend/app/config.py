@@ -15,6 +15,10 @@ class Settings(BaseSettings):
     llm_model: str = "prelude-9b"
     llm_api_key: str = ""
     llm_extraction_model: str = ""
+    # Search (D12, design/backend/search.md). An empty model switches that stage off.
+    embedding_model: str = "qwen3-embedding"
+    embedding_timeout: float = 5.0  # seconds for a query embedding; then lexical search only
+    rerank_model: str = ""  # e.g. "rerank"; off unless the evaluation shows it helps
 
     data_dir: Path = BACKEND_DIR / "../../data"
     gencat_dataset_url: str = "https://analisi.transparenciacatalunya.cat/resource/mpt8-vn6c.json"
