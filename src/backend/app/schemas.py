@@ -195,6 +195,11 @@ class FormField(BaseModel):
 class FormRef(BaseModel):
     kind: Literal["pdf", "web", "docx", "xlsx"]
     ref: str = Field(..., description="Stored file id, URL or page URL for web forms")
+    pdf_kind: Literal["acroform", "xfa", "flat"] | None = Field(
+        None,
+        description="PDFs only, set on upload/fetch. acroform: filled server-side (/forms/fill). "
+        "xfa: filled in the browser viewer (/forms/fill-values). flat: filled by hand.",
+    )
 
 
 class FillPlanItem(BaseModel):
@@ -221,6 +226,15 @@ class ConsentToken(BaseModel):
 
 class FillRequest(BaseModel):
     consent_token: str
+
+
+class FormFillRequest(FillRequest):
+    """`/forms/fill` only. `answers` are values the user typed for fields the vault could not
+    fill (fill panel or the form itself, D7). They come from the trusted UI, are written
+    into the file and never logged, stored or sent to the agent. Saving them to the vault is a
+    separate, explicit user action."""
+
+    answers: dict[str, str] = Field(default_factory=dict, description="field_id → typed value")
 
 
 class ExtensionFillValues(BaseModel):

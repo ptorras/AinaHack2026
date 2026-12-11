@@ -322,4 +322,4 @@ def ui_set_step_status(step_id: str, status: str):
 )
 def ui_open_fill(form_ref: dict[str, Any], step_id: str | None = None):
     form = FormRef.model_validate(form_ref)
-    return _ui(UIActionType.OPEN_FILL, form_ref=form.model_dump(), step_id=step_id)
+    return _ui(UIActionType.OPEN_FILL, form_ref=form.model_dump(exclude_none=True), step_id=step_id)

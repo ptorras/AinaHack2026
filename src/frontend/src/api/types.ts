@@ -135,13 +135,17 @@ export interface FormField {
   options?: string[] | null;
 }
 
-export interface FormRef { kind: "pdf" | "web" | "docx" | "xlsx"; ref: string }
+/** pdf_kind (PDFs, set on upload/fetch): acroform → /forms/fill, xfa → browser viewer + /forms/fill-values, flat → by hand. */
+export type PdfKind = "acroform" | "xfa" | "flat";
+export interface FormRef { kind: "pdf" | "web" | "docx" | "xlsx"; ref: string; pdf_kind?: PdfKind | null }
 export interface FillPlanItem { field_id: string; vault_key: string; confidence: number }
 export interface FillPlan { form: FormRef; items: FillPlanItem[]; missing: string[] }
 export interface FillConsent { plan: FillPlan; approved_field_ids: string[] }
 export interface ConsentToken { token: string; expires_at: string }
 /** /forms/fill-values: values for the approved fields only. Single use per consent token. */
 export interface FillValues { values: Record<string, string> }
+/** /forms/fill only. answers: values the user typed (fill panel or the form); never sent to the agent. */
+export interface FormFillRequest { consent_token: string; answers: Record<string, string> }
 
 // ---------- cases
 export type StepStatus = "pending" | "in_progress" | "done" | "skipped";

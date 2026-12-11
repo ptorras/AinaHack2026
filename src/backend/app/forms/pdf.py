@@ -252,7 +252,8 @@ class PdfAdapter:
                 prepared[fid] = f"/{on}" if str(value).strip().casefold() in _TRUTHY else "/Off"
             elif f.field_type == "radio":
                 if value not in f.on_states:
-                    raise ValueError(f"{fid}: {value!r} is not one of {f.on_states}")
+                    # Never echo the value: it is personal data and error messages reach logs and HTTP.
+                    raise ValueError(f"{fid}: the value is not one of {f.on_states}")
                 prepared[fid] = f"/{value}"
             else:
                 prepared[fid] = str(value)
