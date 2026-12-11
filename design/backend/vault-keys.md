@@ -2,26 +2,28 @@
 
 Status: **draft for discussion**. Replaces the "shared taxonomy" part of D8 once agreed.
 
+**Scope:** data entered **manually** (Vault tab) and **pre-set** data (seed catalogue, dev snapshots). Data from uploaded documents (#31) and from filling forms (#21, #26) come later. They are covered only in "Later" at the end, to keep today's contracts compatible with them.
+
 ## Problem
 
-Today a vault key must come from a fixed list (`app/vault/taxonomy.py`, 25 keys). That list was a bootstrap, not a model of what people actually need to store. Every procedure asks for something slightly different (a vehicle plate, a degree title, a cadastral reference, the school a child attends), and the set of useful keys depends on **what information has been collected so far**. With a closed list:
+Today a vault key must come from a fixed list (`app/vault/taxonomy.py`, 25 keys). That list was a bootstrap, not a model of what people actually need to store. Procedures ask for many different things (a vehicle plate, a degree title, a cadastral reference), and the set of useful keys depends on **what information has been collected so far**. With a closed list:
 
-- the mapping agent has to drop fields it cannot map to a listed key (`agents/mapping.py`: "unknown keys are dropped"), so the user retypes them every time;
 - the Vault tab can only create entries for listed keys (`EntryDialog.tsx`);
-- adding a key means a code change and a deploy.
+- adding a key means a code change;
+- later, the mapping agent would have to drop form fields it cannot map (`agents/mapping.py`: "unknown keys are dropped").
 
-Storage is already open (`service.create` accepts any key). What is missing is a model for **who may create a key, how it is named and described, and how duplicates are avoided**, without breaking the rule that the agent only ever sees metadata, never values.
+Storage is already open (`service.create` accepts any key). What is missing is a model for **who creates a key, how it is named and described, and how duplicates are avoided**, while keeping the rule that agents only ever see metadata, never values.
 
 ## Concepts
 
 | Term | Meaning |
 | --- | --- |
 | **Key definition** | What a piece of data *is*: id, Catalan label and description, value type, origin. Contains no personal data. |
-| **Entry** | The user's encrypted value for a key (plus expiry, source, history). At most one per key (single person, D8). |
+| **Entry** | The user's encrypted value for a key, plus expiry and source. At most one per key (single person, D8). |
 | **Catalogue** | All key definitions currently known: seed keys plus every key created since. Replaces the closed taxonomy. |
-| **Seed keys** | The current `TAXONOMY` list, shipped in code as a starting point. Not special after loading, apart from `origin = seed`. |
+| **Seed keys** | A starting list shipped in code (today's `TAXONOMY`, renamed to Catalan). Not special after loading, apart from `origin = seed`. |
 
-A key definition can exist **without an entry**. That is what lets the agent say "this form needs `vehicle.matricula`, and you don't have it yet" the second time any form asks for it, and lets a minted key survive the deletion of its value.
+A key definition can exist **without an entry**. Seed keys start empty, the Vault tab can show "dades que encara no tens", and a key the user created survives the deletion of its value.
 
 ## Proposal
 
@@ -29,58 +31,56 @@ A key definition can exist **without an entry**. That is what lets the agent say
 
 ```text
 vault_keys   key (PK), label, description, value_type,
-             origin (seed | user | agent | import),
+             origin (seed | user | snapshot),
              status (active | merged), merged_into (nullable, → key),
              created_at, updated_at
 ```
 
-- `label`: short Catalan name shown in the UI ("Matrícula del vehicle"). `description`: one precise Catalan sentence used by the mapping agent to match form labels. Both describe the key, never a value.
-- `vault_entries.key` refers to `vault_keys.key`. An entry can only be written for a defined key, and the API can define the key and write the value in one call (see API).
-- Seed keys are upserted at startup with `origin = seed`. The current English seed ids are renamed to Catalan (`identity.first_name` → `identitat.nom`, `address.postal_code` → `adreca.codi_postal`, …). Nothing is in production, so a plain rename is enough: snapshots and tests are updated in the same change, and no aliases are needed. Code changes to a seed description update the row unless a user has edited it (tracked with `updated_at > created_at`, or a `user_edited` flag).
-- `entry.description` goes away: the description belongs to the key. (Open question 2 covers whether users need a per-entry free-text note.)
+- `label`: short Catalan name shown in the UI ("Matrícula del vehicle"). `description`: one precise Catalan sentence, used by agents to match. Both describe the key, never a value.
+- `vault_entries.key` refers to `vault_keys.key`. An entry can only be written for a defined key. The API can define the key and write the value in one call (section 7).
+- Seed keys are upserted at startup with `origin = seed`. Code changes to a seed description update the row unless a user has edited it.
+- The current English seed ids are renamed to Catalan (`identity.first_name` → `identitat.nom`, `address.postal_code` → `adreca.codi_postal`, …). Nothing is in production, so a plain rename is enough: snapshots, tests and the frontend change in the same PR, with no aliases.
+- `entry.description` goes away: the description belongs to the key (open question 2).
 
 *Alternative considered:* no registry, with keys living only on entries. That is simpler, but a key could not exist before it has a value, descriptions would be per entry, and there would be nowhere to record merges. Rejected.
 
 ### 2. Naming rules
 
 - **Ids are Catalan, without special characters.** Format `namespace.nom`, lower snake case ASCII, regex `^[a-z][a-z0-9_]*\.[a-z][a-z0-9_]*$`, max 64 chars. The naming agent writes Catalan words, and the backend transliterates them: accents dropped, `ç` → `c`, `l·l` → `ll`, apostrophes and spaces → `_` (`matrícula` → `matricula`, `adreça` → `adreca`, `número d'afiliació` → `numero_afiliacio`). Articles and prepositions (`de`, `del`, `la`, `d'`) are dropped to keep ids short and predictable.
-- **Namespaces are a closed set, plus `altres`** for anything that fits nowhere else: `identitat`, `contacte`, `adreca`, `familia`, `feina`, `formacio`, `salut`, `seguretat_social`, `fiscal`, `banc`, `vehicle`, `habitatge`, `documents`, `altres`. They group the Vault tab and give the naming agent an anchor. Adding one is a code change. If many keys pile up in `altres`, that is the signal to add a namespace.
-- **Nobody types ids by hand.** They are always generated by the key-naming agent (section 3) and validated by the backend. The UI shows the label and description, and the id only as a secondary detail.
+- **Namespaces are a closed set, plus `altres`** for anything that fits nowhere else: `identitat`, `contacte`, `adreca`, `familia`, `feina`, `formacio`, `salut`, `seguretat_social`, `fiscal`, `banc`, `vehicle`, `habitatge`, `altres`. They group the Vault tab and give the naming agent an anchor. Adding one is a code change. If many keys pile up in `altres`, that is the signal to add a namespace. (`documents` comes back when files can be stored; see section 8.)
+- **Nobody types ids by hand.** User-created keys are generated by the key-naming agent (section 3), and seed and snapshot keys are written by developers. The backend validates both. The UI shows the label and description, and the id only as a secondary detail.
 
 ### 3. Key-naming agent
 
-Every new key definition comes from one agent, `agents/key_naming.py`, whatever triggered it. Given a **Catalan description of what the data is** and the current catalogue (ids, labels, descriptions; no values), it returns one of:
+`agents/key_naming.py`. Given a **Catalan description of what the data is** and the current catalogue (ids, labels, descriptions; no values), it returns one of:
 
 - `{"reuse": "<existing key>"}`: the data is clearly already in the catalogue.
-- `{"new": {namespace, name, label, description, value_type}}`: clearly a new piece of data. `label` is short Catalan ("Matrícula del vehicle"). `description` is one precise Catalan sentence, rewritten from the input so it describes the key and contains no value.
+- `{"new": {namespace, name, label, description, value_type}}`: clearly a new piece of data. `label` is short Catalan. `description` is one precise Catalan sentence, rewritten from the input so it describes the key and contains no value.
 - `{"ask": {candidates: [<existing keys>], new: {…}}}`: **ambiguous**. The data may be one of the candidates, or something different ("Telèfon mòbil" when the catalogue has `contacte.telefon`; "Adreça de notificació" when it has the home address). The agent does not guess: the user decides (section 5).
 
-The backend validates the output (naming regex, namespace in the list, id not taken, metadata lint from section 6) and retries once with the errors. If the LLM is unavailable, it falls back to a transliterated slug of the description under `altres`, which the user can rename later.
+The backend validates the output (naming regex, namespace in the list, metadata lint from section 6) and retries once with the errors. If the LLM is unavailable, it falls back to a transliterated slug of the description under `altres`, which the user can edit before saving.
 
-**It never sees a value.** Its inputs are descriptions, form labels or redacted document context. Values go straight from the UI or extractor to encryption, as they do today.
+**It never sees a value.** Its only input is the description. The value goes straight from the UI to encryption, as it does today.
 
-### 4. Where keys come from
+### 4. How keys and entries get in (in scope)
 
-| Path | What the naming agent gets | Who confirms |
+| Path | How | Key `origin` / entry `source` |
 | --- | --- | --- |
-| **Documents** (#31): the user uploads a DNI, a payslip, a padró certificate… | The extractor finds the fields in the document. For each one, the naming agent gets the field's label and surrounding text **with the value redacted** (`"Matrícula: [VALOR]"`) plus the document type, and generates key, label and description. Values found in the document are stored encrypted under the returned keys. | The user reviews the extracted list (labels and masked values) and accepts or rejects each item before anything is saved. |
-| **User, Vault tab**: "Nova dada" | The user writes a Catalan description ("El número de la meva targeta de transport metropolità") and the value in a separate field. Only the description goes to the agent. The UI shows the generated label and id, "ja existeix com a …" on `reuse`, or the ambiguity question on `ask`. | Saving is the confirmation. The user can edit the label and description before saving. |
-| **Forms** (#21): the mapping agent finds a field it cannot map | The field's label, context and options become the description, and go through the naming agent. | The fill dialog (#26) shows it as "dada nova". The definition is saved only when the user enters or confirms a value for it. |
-| **Snapshots** (dev) | Not used: definitions are written inline in the file. | None. |
-
-Agents propose and users confirm: a definition only becomes real through a user action. That keeps the catalogue from filling up with one-off keys from documents or forms the user never confirmed.
+| **Seed catalogue** | Definitions in code, loaded at startup. No entries. | `seed` / — |
+| **Vault tab, "Nova dada"** | The user writes a Catalan description ("El número de la meva targeta de transport metropolità") and the value in a separate field. Only the description goes to the naming agent (`POST /vault/catalog/suggest`). The dialog then shows the generated label and id, or "ja existeix com a …" on `reuse`, or the ambiguity question on `ask`. The user can edit the label and description, and saving confirms. | `user` / `manual` |
+| **Vault tab, existing key** | Picking a key from the catalogue (seed or earlier) and typing the value, as the dialog does today. No agent call. | — / `manual` |
+| **Dev snapshots** | `fixtures/vault/*.json`. Keys outside the seed list carry `label`, `description` and `value_type` inline. | `snapshot` / `snapshot` |
 
 ### 5. Avoiding duplicates
 
 **Duplicates are detected by meaning, and ambiguous cases go to the user.** Comparing values is rejected (see below).
 
-1. **Naming agent, at generation:** it sees the whole catalogue (ids, labels, descriptions) and answers `reuse`, `new` or `ask` (section 3). The prompt tells it to choose `ask` whenever it is unsure, rather than guess either way. A wrong `reuse` overwrites a different piece of data, and a wrong `new` creates a duplicate.
-2. **The user resolves `ask`.** The UI shows the candidates with their labels, and the user can reveal their own stored values, so they decide with the data in front of them: "Aquesta dada és la mateixa que «Telèfon de contacte»?"
-   - **Sí, és la mateixa:** reuse the existing key. If the stored value differs, the user chooses between replacing it (the old value goes to history, as with any update, e.g. after moving house) and keeping it.
-   - **No, és una dada diferent:** create the agent's proposed key. The user can edit its label first, so the difference is visible later ("Telèfon mòbil" vs "Telèfon fix").
-   The same question appears in all three paths: the Vault tab dialog, the document review list (per item) and the fill dialog (per field).
+1. **Naming agent, at generation:** it sees the whole catalogue and answers `reuse`, `new` or `ask`. The prompt tells it to choose `ask` whenever it is unsure, rather than guess either way. A wrong `reuse` overwrites a different piece of data, and a wrong `new` creates a duplicate.
+2. **The user resolves `ask`.** The dialog shows the candidates with their labels, and the user can reveal their own stored values, so they decide with the data in front of them: "Aquesta dada és la mateixa que «Telèfon de contacte»?"
+   - **Sí, és la mateixa:** reuse the existing key. If it already has a different value, the user chooses whether to replace it or keep it. Replacing overwrites the old value: there is no value history yet (section 8).
+   - **No, és una dada diferent:** create the proposed key. The user can edit its label first, so the difference is visible later ("Telèfon mòbil" vs "Telèfon fix").
 3. **Id collision, at save:** if the proposed id already exists (two transliterations meeting), the backend treats it as `ask` with that key as the candidate. It never silently overwrites or adds a suffix.
-4. **Afterwards, merge:** `merge(a → b)` moves the entry (if `b` has none; otherwise the user picks which value to keep), sets `a.status = merged, merged_into = b`, and keeps `a` as an alias. Lookups and the exact-label matcher follow aliases, so old fill plans and history keep working.
+4. **Afterwards, merge:** `merge(a → b)` from the Vault tab moves the entry (if `b` has none; otherwise the user picks which value to keep), sets `a.status = merged, merged_into = b`, and keeps `a` as an alias that lookups follow.
 
 **Rejected: detecting duplicates by comparing values** (hashes of the contents).
 
@@ -94,51 +94,75 @@ The user, who can see their own values, is the right judge of whether two pieces
 
 Key definitions are not encrypted and are sent to the LLM. With an open set this needs care:
 
-- **Values leaking into descriptions.** User descriptions are free Catalan text, and a user might write "El meu DNI, 12345678Z". Before anything reaches the naming agent, the backend lints the description with the same detectors as the chat redactor (NIF/NIE, IBAN, email, phone, dates, long digit runs). On a match it asks the user to move the value into the value field, and nothing is sent. The agent's output (label, description) goes through the same lint, as does document context after redaction.
-- **Document context.** The extractor runs locally and redacts values before the naming agent sees the surrounding text (#31). The agent gets `"Matrícula: [VALOR]"`, never the plate.
-- **The key itself can be sensitive.** The existence of `salut.grau_discapacitat` or `familia.victima_violencia_genere` says something about the person even with no value. For the hackathon: accept this, since metadata stays local and the agent needs it to work. Later we could hide such keys from the agent unless a procedure asks for them (open question 3).
-- **Catalogue provenance** (which form created a key) is useful for debugging, but it builds a history of the user's procedures. Store only `origin`, not the form or case id.
+- **Values leaking into descriptions.** User descriptions are free Catalan text, and a user might write "El meu DNI, 12345678Z". Before anything reaches the naming agent, the backend lints the description with the same detectors as the chat redactor (NIF/NIE, IBAN, email, phone, dates, long digit runs). On a match it asks the user to move the value into the value field, and nothing is sent. The agent's output goes through the same lint.
+- **The key itself can be sensitive.** The existence of `salut.grau_discapacitat` or `familia.victima_violencia_genere` says something about the person even with no value. For the hackathon: accept this, since metadata stays local and the agent needs it to work (open question 3).
 
-### 7. API and tool changes
+### 7. API changes
 
 | Now | Proposed |
 | --- | --- |
 | `GET /vault/taxonomy` | `GET /vault/catalog`: all active definitions, each with `has_entry`, `origin` and, for merged keys, `aliases`. |
-| — | `POST /vault/catalog/suggest` `{description, value_type?}` → naming agent output (`reuse`, `new` or `ask`). Nothing is saved. Used by the Vault tab; documents and forms call the agent internally. |
+| — | `POST /vault/catalog/suggest` `{description, value_type?}` → naming agent output (`reuse`, `new` or `ask`). Nothing is saved. |
 | — | `POST /vault/catalog` `{namespace, name, label, description, value_type}` (a confirmed suggestion) → definition, or `409 {candidates}` when the id collides (shown to the user as an `ask`). |
 | — | `PATCH /vault/catalog/{key}` (label, description; type only while there is no entry). |
 | — | `POST /vault/catalog/{key}/merge` `{into}`. |
 | `POST /vault/entries` (any key) | Requires a defined key, or an inline `define` block that creates the definition in the same transaction. |
 | `vault_list_keys` tool | Returns the catalogue, including keys without an entry (`present` / `missing` / `expired`). |
-| mapping `FillPlan` | Items are `{field_id, key}` or `{field_id, proposal}`, where `proposal` is naming agent output. Unmapped fields are no longer dropped silently. |
 
-### 8. Snapshots and tests
+### 8. Provenance, history and files: what the database can reference today
 
-- Snapshot files may contain any key that passes the naming rules. Keys not in the seed list carry `label`, `description` and `value_type` inline, and load with `origin = import`.
-- `test_snapshots.py` checks naming rules and inline definitions, instead of taxonomy membership.
+The `source` column and the snapshots refer to things that do not exist:
+
+| Reference | Today | Consequence |
+| --- | --- | --- |
+| `doc:N` (snapshots, the `source` column, "Document N" in the Vault tab) | No table stores user documents. | Dangling reference. |
+| `case:N` | `cases` and `case_documents` are declared in `app/cases/models.py`, but nothing writes them: every function in `cases/service.py` raises `NotImplementedError` (#15). | Points at an always-empty table. |
+| Value history (`vault_history` in `vault.md`) | Not implemented. | Updating a value overwrites it. |
+| `file` values (`documents.id_scan`, `documents.photo`) | No file storage. The snapshots hold placeholder strings such as `fixture:id_scan.pdf`. | Cannot hold a real file. |
+
+Proposal for this scope:
+
+- **Entry `source` becomes a closed value:** `manual` or `snapshot`. Drop `doc:N` and `case:N` from the snapshots, the schema description and the Vault tab's source labels. Later paths add their own values (`document`, `form`) **together with a real foreign key** (`source_document_id`, `source_case_id`) once the tables they point to exist, instead of free strings.
+- **No value history in this scope.** Replacing a value overwrites it, and the Vault tab says so in the confirmation. History becomes its own issue.
+- **No `file` value type in this scope.** Remove `documents.id_scan` and `documents.photo` from the seeds and snapshots, and drop the `documents` namespace until there is (encrypted) file storage.
+
+### 9. Snapshots and tests
+
+- Snapshot files may contain any key that passes the naming rules. Keys outside the seed list carry `label`, `description` and `value_type` inline, and load with `origin = snapshot`. Entries load with `source = snapshot`.
+- `test_snapshots.py` checks naming rules, inline definitions and the closed `source` values, instead of taxonomy membership.
 
 ## Decided
 
-- **Everything is Catalan.** Key ids are Catalan without special characters, and labels, descriptions and user input are Catalan too. Ids are always generated by the key-naming agent, from documents, from a user's Catalan description, or from form fields.
+- **Scope:** manual (Vault tab) and pre-set (seeds, snapshots) only. Documents and forms are later.
+- **Everything is Catalan.** Key ids are Catalan without special characters, and labels, descriptions and user input are Catalan too. User-created ids are generated by the key-naming agent from the user's description.
 - **Namespaces are a closed set plus `altres`** (section 2).
 - **Duplicates are found by meaning, not by comparing values.** The naming agent returns `reuse`, `new` or `ask`, and on `ask` the user decides. Hashing values is rejected because it is fragile and leaks low-entropy data (section 5).
 
 ## Open questions
 
-1. **Seed list size.** Keep the current 25, grow it from the hero procedures (#10) so the demo rarely needs to mint keys, or shrink it to show that minting works? With agent-generated keys, a smaller seed list shows off the feature better, but makes the demo depend on the model.
+1. **Seed list size.** Keep the current list (minus the two file keys), grow it from the hero procedures (#10), or shrink it to show that key creation works? A smaller seed list shows off the feature better, but makes the demo depend on the model.
 2. **Per-entry notes.** With `description` moving to the key, does the user need a free-text note per entry ("l'adreça antiga, abans de la mudança")? If so, it is user text that could contain personal data, so it must be encrypted like the value.
 3. **Sensitive keys** (section 6): hide some namespaces from the agent by default?
-4. **Composite data.** Is an address one key or five? Today it is five (`adreca.via`, `adreca.codi_postal`, ...). A document such as a DNI yields several keys at once. Proposal: stay flat, one key per field.
-5. **Multiple values per key** (several phones, two vehicles). Out of scope while the vault is single-person, single-value (D8). Flag it for later.
+4. **Composite data.** Is an address one key or five? Today it is five (`adreca.via`, `adreca.codi_postal`, ...). Proposal: stay flat, one key per field.
+5. **Multiple values per key** (several phones, two vehicles). Out of scope while the vault is single-person, single-value (D8).
 6. **Naming model.** prelude-9b handled form mapping well (spike #8). Is it good enough at choosing between `reuse`, `new` and `ask` with Catalan synonyms, and does it choose `ask` instead of guessing, or does this need alia-40b? The eval set in the follow-ups answers it.
 
 ## Follow-up issues (after review)
 
-- Rename seed keys to Catalan in `taxonomy.py`, snapshots, tests and the frontend. Can go first, since it doesn't depend on the rest.
-- Backend: `vault_keys` registry, seed loading, catalogue API, naming rules, deterministic dedup, metadata lint, merge.
-- Key-naming agent (`agents/key_naming.py`): prompt, output validation, retry, slug fallback, and an eval set of Catalan descriptions (clear synonyms must produce `reuse`, near-misses such as mobile vs landline must produce `ask`) and unit tests for the transliteration rules.
-- Frontend: Vault tab "Nova dada" (Catalan description + value, generated label/id shown before saving, "ja existeix" on `reuse`, the shared ambiguity question on `ask`), grouping by namespace, merge action.
-- Mapping agent (#21): return key proposals; fill dialog (#26) confirms them.
-- Document ingestion (#31): call the naming agent on redacted field context; review screen.
-- Snapshots and tests: inline definitions.
-- `design/architecture.md` D8 and `design/backend/vault.md`: point to this doc.
+In scope:
+
+- Rename seed keys to Catalan, remove the file keys, make `source` closed (`manual` | `snapshot`) in `taxonomy.py`, snapshots, tests and the frontend. Can go first, since it doesn't depend on the rest.
+- Backend: `vault_keys` registry, seed loading, catalogue API, naming rules and transliteration, id-collision check, metadata lint, merge.
+- Key-naming agent (`agents/key_naming.py`): prompt, output validation, retry, slug fallback, and an eval set of Catalan descriptions (clear synonyms must produce `reuse`, near-misses such as mobile vs landline must produce `ask`).
+- Frontend: Vault tab "Nova dada" (Catalan description + value, generated label/id shown before saving, "ja existeix" on `reuse`, the ambiguity question on `ask`), "dades que encara no tens", grouping by namespace, merge action.
+- `design/architecture.md` D8 and `design/backend/vault.md`: point to this doc, and drop `vault_history` from `vault.md` or mark it as not implemented.
+
+Not owned by any issue yet (found while drafting this):
+
+- Value history for vault entries.
+- Storage for user documents (uploaded files, encrypted), needed before #31 can record where a value came from, and before `file` values exist.
+
+## Later (out of scope, for compatibility)
+
+- **Forms** (#21, #26): a field the mapping agent cannot map becomes a description for the same naming agent, and `FillPlan` items become `{field_id, key}` or `{field_id, proposal}`. The fill dialog shows the same `ask` question. Entries get `source = form` plus a case reference once #15 exists.
+- **Documents** (#31): the extractor redacts values locally, and the naming agent gets the field's surrounding text with the value blanked out (`"Matrícula: [VALOR]"`). The user reviews the extracted list, with the same `ask` question per item. Entries get `source = document` plus a reference to the stored document. This needs the document storage listed above.
