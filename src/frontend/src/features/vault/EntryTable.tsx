@@ -45,9 +45,9 @@ export function EntryTable({ entries, onEdit, onChanged, onLocked }: {
     const q = query.trim().toLowerCase();
     const filtered = entries.filter((e) =>
       (!onlyExpiring || expiryState(e.expires_at) !== null) &&
-      (!q || [e.key, e.description, sourceLabel(e.source), namespaceOf(e.key)].some((f) => f.toLowerCase().includes(q))));
+      (!q || [e.key, e.label, e.description, sourceLabel(e.source), namespaceOf(e.key)].some((f) => f.toLowerCase().includes(q))));
     const byNs = new Map<string, VaultKeyMeta[]>();
-    for (const e of filtered.sort((a, b) => (a.description || a.key).localeCompare(b.description || b.key, "ca"))) {
+    for (const e of filtered.sort((a, b) => (a.label || a.key).localeCompare(b.label || b.key, "ca"))) {
       const ns = namespaceOf(e.key);
       byNs.set(ns, [...(byNs.get(ns) ?? []), e]);
     }
@@ -55,7 +55,7 @@ export function EntryTable({ entries, onEdit, onChanged, onLocked }: {
   }, [entries, query, onlyExpiring]);
 
   async function remove(e: VaultKeyMeta) {
-    if (!confirm(`${t.confirmRemove}\n\n${e.description || e.key}`)) return;
+    if (!confirm(`${t.confirmRemove}\n\n${e.label || e.key}`)) return;
     try {
       await api.vault.remove(e.id);
       onChanged();
@@ -81,7 +81,7 @@ export function EntryTable({ entries, onEdit, onChanged, onLocked }: {
             {rows.map((e) => (
               <DataRow
                 key={e.id}
-                title={e.description || e.key}
+                title={e.label || e.key}
                 meta={
                   <>
                     <code>{e.key}</code>
