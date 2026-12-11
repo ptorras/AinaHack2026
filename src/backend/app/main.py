@@ -38,12 +38,12 @@ async def not_implemented(_: Request, exc: NotImplementedError):
 
 @app.exception_handler(VaultLocked)
 async def vault_locked(_: Request, exc: VaultLocked):
-    return JSONResponse(status_code=423, content={"detail": "Vault is locked"})
+    return JSONResponse(status_code=423, content={"detail": "El dipòsit està bloquejat"})
 
 
 @app.exception_handler(EntryNotFound)
 async def entry_not_found(_: Request, exc: EntryNotFound):
-    return JSONResponse(status_code=404, content={"detail": "Vault entry not found"})
+    return JSONResponse(status_code=404, content={"detail": "No s'ha trobat la dada"})
 
 
 @app.exception_handler(EntryExists)

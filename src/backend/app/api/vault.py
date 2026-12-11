@@ -25,7 +25,7 @@ def unlock(body: UnlockRequest):
     try:
         expires_at = session.unlock(body.password)
     except ValueError:
-        raise HTTPException(401, "Wrong password") from None
+        raise HTTPException(401, "Contrasenya incorrecta") from None
     return VaultStatus(initialised=True, unlocked=True, expires_at=expires_at)
 
 

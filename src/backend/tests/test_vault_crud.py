@@ -19,7 +19,7 @@ def test_crud_flow():
         r = c.post("/api/vault/entries", json={"key": "identity.nif", "value": SECRET, "expires_at": "2030-01-01"})
         assert r.status_code == 201
         entry = r.json()
-        assert entry["description"] == "Spanish ID number (DNI/NIF) or NIE"  # taxonomy default
+        assert entry["description"] == "Número de DNI/NIF o NIE"  # taxonomy default
         assert entry["source"] == "manual" and entry["has_value"]
 
         assert c.post(f"/api/vault/entries/{entry['id']}/reveal").json()["value"] == SECRET
