@@ -14,7 +14,7 @@ Dense index: `qwen3-embedding` vectors of title + description (doc_text), comput
 DATA_DIR/vectors/procedures.npz. Procedures whose text changed since are left out of the dense
 list until the next run. With no vectors, or with the API down, the ranking is BM25 alone.
 Fusion: reciprocal rank fusion (search/core.py). Optional second stage: RERANK_MODEL reorders the
-first RERANK_DEPTH results (off unless the evaluation shows it helps).
+first RERANK_DEPTH results (on by default: see `eval_search --compare`).
 
 Filters: tipus, profile, online and organism are applied in SQL before scoring; category path
 prefix is applied in Python. Editions of the same yearly call count once and are shown as their
