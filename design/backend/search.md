@@ -27,12 +27,12 @@ Everything runs through the API, so **no local model and no heavy dependency** (
 ## Pipeline
 
 ```text
-query ─▶ lexical (FTS5/BM25) ─┐
+query ─▶ lexical (BM25)       ─┐
       └▶ dense (embeddings)  ─┴▶ RRF ─▶ top k ─▶ [procedures] optional rerank ─▶ results
                                               └▶ [vault keys] decision ─▶ reuse | new | ask
 ```
 
-1. **Lexical:** SQLite FTS5 over `stems()` from `catalogue/text.py` (#75): accent folding, Catalan stop words, prefix-6 stems. Prefix stems join some Catalan/Spanish pairs ("telèfon"/"teléfono" → `telefo`, "nacionalitat"/"nacionalidad" → `nacion`) but not others ("naixement"/"nacimiento", "adreça"/"dirección"). The dense stage and the Spanish aliases cover the rest. The vault side adds a short Spanish stop list (`del`, `los`, `solicitante`…), so Spanish labels don't match on function words.
+1. **Lexical:** Okapi BM25 computed in Python (`catalogue/bm25.py`, #75) over `stems()` from `catalogue/text.py`: accent folding, Catalan stop words, prefix-6 stems, per-field weights, k1 1.2, b 0.75. The index is built in memory (about 1 s for the 2,400 procedures, instant for a few hundred keys), so the vault side needs no extra table. `BM25Index` currently hard-codes the procedure fields (title, description, audience); when it moves to `app/search/` it takes the field names as a parameter, and the vault corpus uses label, description and aliases. Prefix stems join some Catalan/Spanish pairs ("telèfon"/"teléfono" → `telefo`, "nacionalitat"/"nacionalidad" → `nacion`) but not others ("naixement"/"nacimiento", "adreça"/"dirección"). The dense stage and the Spanish aliases cover the rest. The vault side adds a short Spanish stop list (`del`, `los`, `solicitante`…), so Spanish labels don't match on function words.
 2. **Dense:** `qwen3-embedding`.
    - Documents are embedded as is; queries get an instruction prefix (procedures: "Given a citizen's question, retrieve the public administration procedure that answers it"; vault: "Given a form field label or a description of personal data, retrieve the data field it refers to").
    - Procedures: embedded at ingest, stored as a float16 matrix under `DATA_DIR` (2,400 × 4096 × 2 bytes ≈ 20 MB).
@@ -95,7 +95,7 @@ def search(corpus: Corpus, query: str, k: int = 20, filters: dict | None = None)
 
 - A `Corpus` gives the documents to index and the instruction prefix. The procedure and vault-key corpora implement it.
 - The vault decision (`reuse` / `new` / `ask`) sits on top of `search()` in `vault/`, not inside it.
-- Module: `app/search/`. `catalogue/text.py` moves there once #75 is merged.
+- Module: `app/search/`. `catalogue/text.py` and `catalogue/bm25.py` move there once #75 is merged, with `BM25Index` taking its field names as a parameter.
 - Settings: `EMBEDDING_MODEL=qwen3-embedding`, `RERANK_MODEL=` (empty = off), `DECISION_MODEL=catdecide-1`. An empty value disables that stage.
 
 ## Requirement linking (follow-up, separate issue)
@@ -104,8 +104,9 @@ Procedure requirements are public, so they can be linked to keys **ahead of time
 
 ## Evaluation
 
-- **Procedures:** the seed queries of `tests/test_search.py` (#75), extended in #6, measuring R@5, R@10 and MRR for BM25 alone, hybrid, and hybrid + rerank.
-- **Vault keys:** about 40 queries against the seed catalogue, in Catalan and Spanish: exact labels, synonyms (`DNI` → NIF), abbreviations (`C.P.`, `NAF`), near-misses that must give `ask` (mobile vs landline, notification vs home address), and data with no key that must give `new`. Measure top-1 accuracy, how often `ask` is right, and wrong `reuse` (the costly error). The spike results above are the baseline.
+- **Procedures:** `make eval-search` (`app/catalogue/eval_search.py`, #75) on the seed queries. BM25 alone gives R@5 0.72, R@10 0.82, MRR 0.79 at about 10 ms per query (#75). #6 extends the queries and compares BM25 alone, hybrid, and hybrid + rerank.
+- **Vault keys:** the same kind of command (`eval_search`-style, opt-in because it calls the API) over the vault eval set below.
+- **Vault eval set:** about 40 queries against the seed catalogue, in Catalan and Spanish: exact labels, synonyms (`DNI` → NIF), abbreviations (`C.P.`, `NAF`), near-misses that must give `ask` (mobile vs landline, notification vs home address), and data with no key that must give `new`. Measure top-1 accuracy, how often `ask` is right, and wrong `reuse` (the costly error). The spike results above are the baseline.
 
 ## Open questions
 

@@ -56,7 +56,7 @@ form_schema          id, step_id (nullable), procedure_id, source, version, sche
 
 - **Tree**: `category` gives the Workspace tree view.
 - **Filters**: `tipus`, `sector`, `profile`, `per_internet`, organism.
-- **Text search**: hybrid search (D12): SQLite **FTS5** (BM25) over stemmed title, description and audience (#5), plus API embeddings fused with RRF (#6). The pipeline is shared with the vault key catalogue: see [search.md](search.md).
+- **Text search**: hybrid search (D12): **BM25** computed in Python (`catalogue/bm25.py`) over stemmed title, description and audience, with filters in SQLite (#5), plus API embeddings fused with RRF (#6). The pipeline is shared with the vault key catalogue: see [search.md](search.md).
 
 ## API (first draft)
 
