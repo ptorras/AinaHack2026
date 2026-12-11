@@ -5,24 +5,24 @@ personal data in this folder.
 
 | Snapshot | Password | Use |
 | --- | --- | --- |
-| `empty` | (none: first password creates the vault) | First-run flow |
+| `empty` | (none: the first password typed creates the vault) | First-run flow |
 | `demo` | `demo` | Demo persona and her son; one expired and one expiring entry |
 | `debug` | `debug` | Edge cases: all expiry states, subjects, value types, provenance, long/unicode text |
 
 Format: `password` (`null` = not initialised) and `entries`, each a `VaultEntryWrite`
-(`src/backend/app/schemas.py`) plus optional `expires_in_days`, resolved relative to the day the
+(`src/backend/app/schemas.py`) plus an optional `expires_in_days`, resolved relative to the day the
 snapshot is loaded so "expired" and "expiring soon" stay true over time. `description` defaults to
 the taxonomy description.
 
-## Using a snapshot
+## Loading a snapshot
 
-- **Frontend mock** (works without the backend vault): open `http://localhost:5173/?vault=demo`, or
-  set `VITE_VAULT_MOCK=demo` in `src/frontend/.env`. The choice sticks in the browser until you
-  pick another one in the Vault tab bar or open `?vault=off` to use the real API. Changes persist
-  in localStorage; "Reset" in the bar restores the snapshot.
-- **Real backend** (once vault crypto/session/CRUD land, #11–#13): `make vault-snapshot NAME=demo`.
-  This wipes the local vault in `data/app.sqlite`. Then lock the vault in the UI or restart the
-  backend so the running server drops its old key.
+Loading **wipes the local vault** (`data/app.sqlite`: entries, master password, audit log) and
+leaves it locked.
 
-Add a snapshot by dropping a new `<name>.json` here; both the mock and the loader pick it up.
-`make test` validates every file.
+- At start-up: `make dev SNAPSHOT=demo`.
+- Any time, with the backend stopped: `make vault-snapshot NAME=demo` (no `NAME` lists them).
+- With the backend running in dev mode (`make dev` turns on `DEV_MODE`):
+  `curl -X POST localhost:8000/api/dev/vault/snapshots/demo`, or the switcher in the Vault tab.
+  `GET /api/dev/vault/snapshots` lists them. Without `DEV_MODE` these routes return 404.
+
+Add a snapshot by dropping a new `<name>.json` here. `make test` validates every file.

@@ -14,11 +14,11 @@ setup: ## Install backend and frontend dependencies, create .env files
 	cd $(BACKEND) && uv sync
 	cd $(FRONTEND) && npm ci
 
-dev: ## Run backend (:8000) and frontend (:5173) together
-	scripts/dev.sh
+dev: ## Run backend (:8000) and frontend (:5173) together; SNAPSHOT=demo resets the vault first
+	SNAPSHOT=$(SNAPSHOT) scripts/dev.sh
 
 dev-mock: ## Same as dev, plus the extension mock form on :8080
-	scripts/dev.sh --mock
+	SNAPSHOT=$(SNAPSHOT) scripts/dev.sh --mock
 
 backend: ## Run only the backend with auto-reload
 	cd $(BACKEND) && uv run uvicorn app.main:app --reload --port 8000

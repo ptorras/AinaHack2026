@@ -36,3 +36,45 @@ def test_relative_expiry_is_resolved():
 def test_unknown_snapshot():
     with pytest.raises(ValueError):
         snapshots.load("nope")
+
+
+def test_apply_loads_entries_locked():
+    from app.vault import service, session
+
+    snapshot = snapshots.apply("demo", today=date(2026, 1, 1))
+    assert session.status()[:2] == (True, False)
+    keys = service.list_keys()
+    assert len(keys) == len(snapshot.entries)
+    nif = next(k for k in keys if k.key == "identity.nif" and k.subject == "self")
+    assert nif.description == "Spanish ID number (DNI/NIF) or NIE"
+    session.unlock(snapshot.password)
+    assert service.reveal(nif.id).value == "12345678Z"
+
+
+def test_apply_empty_leaves_vault_uninitialised():
+    snapshots.apply("demo")
+    snapshots.apply("empty")
+    from app.vault import service, session
+
+    assert session.status() == (False, False, None)
+    assert service.list_keys() == []
+
+
+def test_dev_endpoints_only_in_dev_mode(monkeypatch):
+    from fastapi.testclient import TestClient
+
+    from app.config import get_settings
+    from app.main import app
+
+    with TestClient(app) as client:
+        monkeypatch.setattr(get_settings(), "dev_mode", False)
+        assert client.get("/api/dev/vault/snapshots").status_code == 404
+        assert client.post("/api/dev/vault/snapshots/demo").status_code == 404
+
+        monkeypatch.setattr(get_settings(), "dev_mode", True)
+        names = {s["name"] for s in client.get("/api/dev/vault/snapshots").json()}
+        assert {"empty", "demo", "debug"} <= names
+        assert client.post("/api/dev/vault/snapshots/nope").status_code == 404
+        assert client.post("/api/dev/vault/snapshots/debug").json()["initialised"]
+        assert client.post("/api/vault/unlock", json={"password": "debug"}).status_code == 200
+        assert len(client.get("/api/vault/keys").json()) == len(snapshots.load("debug").entries)

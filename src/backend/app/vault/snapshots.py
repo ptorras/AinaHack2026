@@ -1,8 +1,8 @@
 """Dummy vault snapshots for demos and debugging (fixtures/vault/*.json, see its README).
 
-The same files feed the frontend mock vault, so the UI can be developed before the real vault
-works. `apply` wipes the local vault and recreates it from a snapshot through the public service
-functions, so it needs crypto, session and CRUD to be implemented.
+`apply` wipes the local vault and recreates it from a snapshot through the public service
+functions. Use it from the CLI (`make vault-snapshot NAME=demo`, `make dev SNAPSHOT=demo`) or,
+with the backend running in dev mode, through `POST /api/dev/vault/snapshots/{name}`.
 
     uv run python -m app.vault.snapshots --list
     uv run python -m app.vault.snapshots demo
@@ -88,7 +88,7 @@ def main() -> None:
     print(f"Vault reset to {args.name!r}: {len(snapshot.entries)} entries.")
     if snapshot.password is not None:
         print(f"Master password: {snapshot.password}")
-    print("Lock the vault in the UI (or restart the backend) so the server drops its old key.")
+    print("If the backend is running, lock the vault or restart it so it drops its old key.")
 
 
 if __name__ == "__main__":
