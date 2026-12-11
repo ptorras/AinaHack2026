@@ -15,7 +15,7 @@ If you change a contract, update this file in the same PR and post a `📐 DECIS
 | D5 | Threat model | The LLM provider and the agent are untrusted with personal data. The local backend, the local UI and the user are trusted. Personal values never enter a prompt, a tool result, a log line or the chat history. |
 | D6 | Privacy-preserving fill | The agent sees only form field descriptors and vault key metadata. It returns a **mapping** `field_id → vault key`. Deterministic code resolves values, the user approves the full list in the UI, and code writes the values. |
 | D7 | Missing values | Values not in the vault are requested through a secure input dialog in the UI, never through the chat. The chat agent is instructed to redirect users who type personal data, and the backend redacts obvious identifiers (DNI/NIE, IBAN, phone, email) from chat input before it reaches the model. |
-| D8 | Vault schema | Entries have a canonical dotted key from a shared taxonomy (`identity.nif`, `address.postal_code`…), a value type, a subject (`self`, `child:1`, `company:1`…), provenance, and validity dates. Descriptions describe the key, never the value. |
+| D8 | Vault schema | Entries have a canonical dotted key from a shared taxonomy (`identity.nif`, `address.postal_code`…), a value type, provenance, and validity dates. The vault holds one individual's data, so each key appears at most once (no dependants or companies for now). Descriptions describe the key, never the value. |
 | D9 | Vault crypto | Master password → Argon2id → key that encrypts each value with AES-GCM. The vault is unlocked per session and locks automatically after inactivity. Every value release is written to an audit log (key, purpose, time; never the value). |
 | D10 | Chat ↔ Workspace sync | Every chat request carries the current `WorkspaceContext`. The agent changes the UI only through `ui_actions` returned alongside its reply. Messages are tagged with `procedure_id` and `step_id`, and the chat panel filters on them. |
 | D11 | Cases | A **case** is a user's instance of a procedure (selected modality, per-step status, filled documents). Cases are persisted so a procedure can be redone next year from the previous case. |
@@ -71,9 +71,9 @@ Each package is owned by one area label (`area:vault`, `area:workspace`…). Pac
 
 ### Core types (see `src/backend/app/schemas.py`, mirrored in `src/frontend/src/api/types.ts`)
 
-- `VaultKeyMeta {id, key, subject, value_type, description, created_at, expires_at, source, has_value}`: never contains the value.
+- `VaultKeyMeta {id, key, value_type, description, created_at, expires_at, source, has_value}`: never contains the value.
 - `FormField {field_id, label, field_type, context, options?}`: what the agent sees of a form.
-- `FillPlan {form_ref, items: [{field_id, vault_key, subject, confidence}], missing: [field_id]}`: agent output, value-free.
+- `FillPlan {form_ref, items: [{field_id, vault_key, confidence}], missing: [field_id]}`: agent output, value-free.
 - `FillConsent {plan, approved_field_ids}` → backend issues a single-use `consent_token`.
 - `WorkspaceContext {tab, procedure_id?, modality_id?, step_id?, case_id?}`
 - `ChatRequest {message, context, history_ids?}` / `ChatResponse {message, ui_actions: UIAction[]}`
@@ -81,7 +81,7 @@ Each package is owned by one area label (`area:vault`, `area:workspace`…). Pac
 
 ### Agent tools (function calling, D4)
 
-`search_procedures(query, filters)`, `get_procedure(id)`, `get_flow(id, modality)`, `list_vault_keys(subject?)`, `propose_fill_plan(form_ref)`, `request_missing_values(field_ids)`, plus one `ui_*` tool per `UIAction`. No tool returns a vault value.
+`search_procedures(query, filters)`, `get_procedure(id)`, `get_flow(id, modality)`, `list_vault_keys()`, `propose_fill_plan(form_ref)`, `request_missing_values(field_ids)`, plus one `ui_*` tool per `UIAction`. No tool returns a vault value.
 
 ### Extension ↔ backend
 

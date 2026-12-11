@@ -1,6 +1,6 @@
 """Canonical vault keys (D8). The mapping agent maps form fields onto these keys, so keep the
 descriptions precise and value-free. Extend freely; keys are dotted lower_snake_case.
-Subjects (`self`, `child:N`, `partner`, `company:N`) are separate from keys."""
+Keys describe a single individual: dependants and companies are out of scope for now."""
 
 from app.schemas import TaxonomyKey, ValueType
 
@@ -30,8 +30,6 @@ TAXONOMY: list[TaxonomyKey] = [
     TaxonomyKey(key="work.status", description="Employment status (employee, self-employed, unemployed...)", value_type=S),
     TaxonomyKey(key="work.iae_code", description="Economic activity code (IAE/CNAE) for self-employment", value_type=S),
     TaxonomyKey(key="family.large_family", description="Holds a large-family (família nombrosa) title", value_type=B),
-    TaxonomyKey(key="company.name", description="Legal name of the company/entity", value_type=S),
-    TaxonomyKey(key="company.nif", description="Company tax ID (NIF)", value_type=S),
     TaxonomyKey(key="documents.id_scan", description="Scan of the identity document", value_type=F),
     TaxonomyKey(key="documents.photo", description="Passport-style photograph", value_type=F),
 ]

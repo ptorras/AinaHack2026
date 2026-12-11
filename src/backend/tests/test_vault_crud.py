@@ -38,16 +38,16 @@ def test_crud_flow():
 def test_key_listing_never_contains_values_and_storage_is_encrypted():
     with unlocked_client() as c:
         c.post("/api/vault/entries", json={"key": "identity.nif", "value": SECRET})
-        c.post("/api/vault/entries", json={"key": "identity.nif", "subject": "child:1", "value": "X1"})
+        c.post("/api/vault/entries", json={"key": "contact.email", "value": "a@b.c"})
         body = c.get("/api/vault/keys").text
-        assert SECRET not in body and "value" not in c.get("/api/vault/keys").json()[0]
-        assert [k["subject"] for k in c.get("/api/vault/keys", params={"subject": "child:1"}).json()] == ["child:1"]
+        assert SECRET not in body and "a@b.c" not in body
+        assert all("value" not in k and "subject" not in k for k in c.get("/api/vault/keys").json())
     with AppSession() as db:
         for row in db.scalars(select(VaultEntry)):
             assert SECRET.encode() not in row.value_ciphertext
 
 
-def test_duplicate_key_and_subject_conflicts():
+def test_duplicate_key_conflicts():
     with unlocked_client() as c:
         assert c.post("/api/vault/entries", json={"key": "contact.email", "value": "a"}).status_code == 201
         assert c.post("/api/vault/entries", json={"key": "contact.email", "value": "b"}).status_code == 409

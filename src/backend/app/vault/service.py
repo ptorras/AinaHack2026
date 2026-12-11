@@ -5,7 +5,7 @@ Two kinds of functions:
 - Value functions (`create`, `update`, `reveal`, `resolve_values`): UI/extension/forms only.
   These require an unlocked vault and write to the audit log. Agent tools must never call them.
 
-Entries are identified by `id`; (`key`, `subject`) is unique.
+Entries are identified by `id`; `key` is unique (the vault holds one person's data).
 """
 
 from datetime import UTC, datetime
@@ -48,7 +48,6 @@ def _meta(row: VaultEntry) -> VaultKeyMeta:
     return VaultKeyMeta(
         id=row.id,
         key=row.key,
-        subject=row.subject,
         value_type=row.value_type,
         description=row.description,
         created_at=row.created_at.replace(tzinfo=UTC),
@@ -65,25 +64,22 @@ def _get(db: Session, entry_id: int) -> VaultEntry:
     return row
 
 
-def _encrypt(key: bytes, row_key: str, subject: str, value: str) -> bytes:
-    return crypto.encrypt(key, value.encode("utf-8"), crypto.entry_ad(row_key, subject))
+def _encrypt(key: bytes, row_key: str, value: str) -> bytes:
+    return crypto.encrypt(key, value.encode("utf-8"), crypto.entry_ad(row_key))
 
 
 def _decrypt(key: bytes, row: VaultEntry) -> str:
-    return crypto.decrypt(key, row.value_ciphertext, crypto.entry_ad(row.key, row.subject)).decode()
+    return crypto.decrypt(key, row.value_ciphertext, crypto.entry_ad(row.key)).decode()
 
 
 def _audit(db: Session, entry_id: int, action: str, purpose: str = "") -> None:
     db.add(AuditLog(at=_now(), entry_id=entry_id, action=action, purpose=purpose))
 
 
-def list_keys(subject: str | None = None) -> list[VaultKeyMeta]:
+def list_keys() -> list[VaultKeyMeta]:
     """Metadata only. Works while locked (metadata is not encrypted)."""
-    query = select(VaultEntry).order_by(VaultEntry.key, VaultEntry.subject)
-    if subject is not None:
-        query = query.where(VaultEntry.subject == subject)
     with AppSession() as db:
-        return [_meta(row) for row in db.scalars(query)]
+        return [_meta(row) for row in db.scalars(select(VaultEntry).order_by(VaultEntry.key))]
 
 
 def create(entry: VaultEntryWrite) -> VaultKeyMeta:
@@ -92,20 +88,16 @@ def create(entry: VaultEntryWrite) -> VaultKeyMeta:
 
     key = session.current_key()
     with AppSession() as db:
-        exists = db.scalars(
-            select(VaultEntry.id).where(VaultEntry.key == entry.key, VaultEntry.subject == entry.subject)
-        ).first()
-        if exists is not None:
-            raise EntryExists(f"{entry.key} already exists for {entry.subject}")
+        if db.scalars(select(VaultEntry.id).where(VaultEntry.key == entry.key)).first() is not None:
+            raise EntryExists(f"Ja hi ha una dada amb la clau {entry.key}")
         description = entry.description
         if description is None:
             description = BY_KEY[entry.key].description if entry.key in BY_KEY else ""
         now = _now()
         row = VaultEntry(
             key=entry.key,
-            subject=entry.subject,
             value_type=entry.value_type,
-            value_ciphertext=_encrypt(key, entry.key, entry.subject, entry.value),
+            value_ciphertext=_encrypt(key, entry.key, entry.value),
             description=description,
             created_at=now,
             updated_at=now,
@@ -124,7 +116,7 @@ def update(entry_id: int, patch: VaultEntryUpdate) -> VaultKeyMeta:
     with AppSession() as db:
         row = _get(db, entry_id)
         if "value" in fields and patch.value is not None:
-            row.value_ciphertext = _encrypt(key, row.key, row.subject, patch.value)
+            row.value_ciphertext = _encrypt(key, row.key, patch.value)
         if "description" in fields and patch.description is not None:
             row.description = patch.description
         if "expires_at" in fields:

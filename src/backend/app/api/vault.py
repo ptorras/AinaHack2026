@@ -40,8 +40,8 @@ def taxonomy():
 
 
 @router.get("/keys", response_model=list[VaultKeyMeta])
-def keys(subject: str | None = None):
-    return service.list_keys(subject)
+def keys():
+    return service.list_keys()
 
 
 @router.post("/entries", response_model=VaultKeyMeta, status_code=201)
