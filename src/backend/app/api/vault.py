@@ -10,6 +10,7 @@ from app.schemas import (
     ValueType,
     VaultEntryUpdate,
     VaultEntryWrite,
+    VaultKeyAliasAdd,
     VaultKeyCreate,
     VaultKeyDef,
     VaultKeyMerge,
@@ -88,6 +89,13 @@ def catalog_get(key: str):
 @router.patch("/catalog/{key}", response_model=VaultKeyDef)
 def catalog_edit(key: str, patch: VaultKeyPatch):
     return catalog.edit(key, patch)
+
+
+@router.post("/catalog/{key}/aliases", response_model=VaultKeyDef)
+def catalog_add_alias(key: str, body: VaultKeyAliasAdd):
+    """Learn another name for a key (#102), e.g. the user's description when they confirm it is
+    the same data. Metadata only; 422 if it contains a value, 409 if it names another key."""
+    return catalog.add_alias(key, body.text)
 
 
 @router.post("/catalog/{key}/merge", response_model=VaultKeyDef)

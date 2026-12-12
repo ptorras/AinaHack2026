@@ -31,7 +31,7 @@ fi
 (cd src/backend && uv sync -q >/dev/null 2>&1)
 git checkout -q -- src/frontend/package-lock.json 2>/dev/null  # npm install may rewrite it
 make test >"$LOG.test" 2>&1 || { echo "PR#$N TESTS FAIL ($LOG.test)"; grep -E "FAILED|Error" "$LOG.test" | head; exit 3; }
-echo "PR#$N test: $(tail -1 "$LOG.test")"
+echo "PR#$N test: $(grep -E "passed|failed" "$LOG.test" | tail -1)"
 make lint >"$LOG.lint" 2>&1 || { echo "PR#$N LINT FAIL ($LOG.lint)"; grep -vE "^npm|^$" "$LOG.lint" | tail -8; exit 4; }
 git checkout -q -- src/frontend/package-lock.json 2>/dev/null
 

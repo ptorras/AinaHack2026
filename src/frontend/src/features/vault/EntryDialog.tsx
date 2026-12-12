@@ -113,6 +113,11 @@ export function EntryDialog({ entry, initialKey, catalog, entries, onClose, onSa
         } else {
           await api.vault.create({ key: to, value, expires_at: expires || null });
         }
+        // The user confirmed an existing key for their wording: learn it, so the same description
+        // is an exact match next time (#102). Best effort: the value is already saved.
+        const confirmed = mode === "describe" && target !== null && suggestion !== null
+          && (suggestion.decision === "ask" || (suggestion.decision === "reuse" && suggestion.decided_by !== "exact"));
+        if (confirmed) await api.vault.addAlias(to, description.trim()).catch(() => undefined);
       }
       onSaved();
     } catch (err) {

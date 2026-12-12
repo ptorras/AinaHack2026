@@ -216,3 +216,16 @@ def test_http_suggest_saves_nothing(fake):
         assert body["decision"] == "new" and body["new"]["namespace"] == "vehicle"
         assert c.post("/api/vault/catalog", json=body["new"]).status_code == 201  # the confirm step
     assert len(catalog.catalog()) == before + 1
+
+
+def test_learned_alias_gives_exact_reuse_next_time(fake):
+    fake.queue("decide", table(Adreça=70.0, cap=30.0))
+    fake.queue("chat", json.dumps({"namespace": "adreca", "name": "notificacions", "label": "Adreça de notificació"}))
+    assert suggest("Adreça a efectes de notificació").decision == "ask"
+    with TestClient(app) as c:  # the user answers "Sí, és Adreça"
+        assert c.post("/api/vault/catalog/adreca.via/aliases",
+                      json={"text": "Adreça a efectes de notificació"}).status_code == 200
+    calls = len(fake.requests)
+    s = suggest("Adreça a efectes de notificació")
+    assert s.decision == "reuse" and s.key == "adreca.via" and s.decided_by == "exact"
+    assert len(fake.requests) == calls  # no model call
