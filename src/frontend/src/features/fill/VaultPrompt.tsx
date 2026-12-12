@@ -18,7 +18,7 @@ export function VaultPrompt({ onUndo }: { onUndo?: () => void }) {
   if (!session || !pdfForm) return null;
 
   const pending = vaultPending(session);
-  const { dismissVault, setActiveField, setSkipped } = useWorkspace.getState();
+  const { dismissVault, setActiveField, setSkipped, setSideView } = useWorkspace.getState();
 
   if (pending.length && !session.vaultDismissed) {
     return (
@@ -51,6 +51,7 @@ export function VaultPrompt({ onUndo }: { onUndo?: () => void }) {
   const todo = todoFields(session);
   const current = activeField && todo.includes(activeField) ? activeField : null;
   const go = (id: string) => {
+    setSideView("fields"); // the row with the field's help, even if the chat was showing
     setActiveField(id);
     void pdfForm.focusField(id, { focus: true });
   };

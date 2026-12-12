@@ -145,8 +145,11 @@ label.check input { width: auto; }
 .spacer { flex: 1; }
 .pdf-host { position: relative; flex: 1; min-height: 400px; border: 1px solid #ddd; border-radius: 8px; background: #f4f4f6; }
 .pdf-container { position: absolute; inset: 0; overflow: auto; }
-.pdf-host .aina-filled { background-color: #e8f6ec !important; outline: 2px solid #3c9a5f; }
-.pdf-host .aina-todo { background-color: #fff3e3 !important; outline: 2px dashed #e07b00; outline-offset: 1px; }
+/* Field marks (#171): pdf.js's own red outline on every :required field is replaced by ours. */
+.pdf-host :is(.xfaLayer, .annotationLayer) :required { outline: none; }
+.pdf-host .aina-filled, .pdf-host .aina-done { background-color: #e8f6ec !important; outline: 2px solid #3c9a5f !important; }
+.pdf-host .aina-missing { background-color: #fdecea !important; outline: 2px solid #d93025 !important; outline-offset: 1px; }
+.pdf-host .aina-optional { background-color: #fff8ef !important; outline: 2px dashed #e0a040 !important; outline-offset: 1px; }
 .pdf-host .aina-focus { outline: 3px solid #2f6fdd !important; outline-offset: 1px; box-shadow: 0 0 0 6px rgba(47,111,221,0.25); transition: box-shadow 0.3s; }
 button.demo-button { cursor: pointer; font: inherit; }
 

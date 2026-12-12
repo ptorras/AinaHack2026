@@ -16,7 +16,7 @@ import type {
   UIAction,
   WorkspaceContext,
 } from "../api/types";
-import type { PdfForm } from "../../../shared/pdf-fill/pdf-fill";
+import type { FieldMark, PdfForm } from "../../../shared/pdf-fill/pdf-fill";
 import { onVaultChange } from "../api/client";
 import { templateParts } from "../features/fill/template";
 import { t } from "../i18n/ca";
@@ -141,7 +141,7 @@ export function pendingFields(s: FillSession): FormField[] {
  * fields that are not answered, not skipped and not flagged as likely optional.
  */
 export function requiredLeft(s: FillSession): string[] {
-  const optional = new Set(s.optional);
+  const optional = optionalSet(s);
   return s.fields
     .map((f) => f.field_id)
     .filter((id) => !optional.has(id) && ["missing_value", "unmapped"].includes(fieldStatus(s, id)));
@@ -152,12 +152,33 @@ export function requiredLeft(s: FillSession): string[] {
  * overview's sections first, in their order, then the rest in form order. Vault fields are not here
  * (the vault prompt fills them); likely-optional ones are, after the required ones of each block.
  */
+/** Likely optional: flagged by the overview, or, when the form marks some fields as required, any
+ *  field it does not mark. */
+function optionalSet(s: FillSession): Set<string> {
+  const out = new Set(s.optional);
+  if (s.fields.some((f) => f.required)) for (const f of s.fields) if (!f.required) out.add(f.field_id);
+  return out;
+}
+
 export function todoFields(s: FillSession): string[] {
   const open = new Set(s.fields.map((f) => f.field_id).filter((id) => ["missing_value", "unmapped"].includes(fieldStatus(s, id))));
   const order = [...new Set([...s.sections.flatMap((sec) => sec.ids), ...s.fields.map((f) => f.field_id)])];
-  const optional = new Set(s.optional);
+  const optional = optionalSet(s);
   const todo = order.filter((id) => open.has(id));
   return [...todo.filter((id) => !optional.has(id)), ...todo.filter((id) => optional.has(id))];
+}
+
+/** The outline of each field in the form (#171): filled (vault or by hand), required and empty, optional
+ *  and empty. Skipped, withheld and vault fields not filled yet get none. */
+export function fieldMarks(s: FillSession): Record<string, FieldMark> {
+  const optional = optionalSet(s);
+  const marks: Record<string, FieldMark> = {};
+  for (const f of s.fields) {
+    const st = fieldStatus(s, f.field_id);
+    if (st === "answered" || (st === "autofill" && s.filled.includes(f.field_id))) marks[f.field_id] = "done";
+    else if (st === "missing_value" || st === "unmapped") marks[f.field_id] = optional.has(f.field_id) ? "optional" : "missing";
+  }
+  return marks;
 }
 
 /** Vault fields not written into the form yet (and not excluded): what the vault prompt offers. */

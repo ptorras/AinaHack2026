@@ -11,13 +11,13 @@ The place where the user sees which of their data fills each field of a form, an
 │    [contrasenya ····] [Desbloqueja]  Ara no    │ ┌ Codi postal ──────────┐   │
 │ ┌──────────── PDF ─────────────────────────┐   │ │ [        ]  Omet      │   │
 │ │  Nom      [Anna      ]  (green: vault)    │   │ └───────────────────────┘   │
-│ │  Telèfon  [┄┄┄┄┄┄┄┄┄┄]  (orange: to fill) │   │ 3 camps omplerts ▸          │
+│ │  Telèfon  [┄┄┄┄┄┄┄┄┄┄]  (dashed: optional)│   │ 3 camps omplerts ▸          │
 │ └──────────────────────────────────────────┘   │ Banc · 0/2 …                │
 └────────────────────────────────────────────────┴─────────────────────────────┘
 ```
 
 1. **Vault step.** As soon as the form's plan is known, a strip over the form (`VaultPrompt`) says how many vault entries fit. Locked vault: the password box. Unlocked: one "Omple (N)" button. Unlocking, or the click, is the consent: every vault field fills at once. "Ara no" hides the strip; the panel keeps an "Omple amb el dipòsit (N)" link.
-2. **Guide.** The fields still to fill (`todoFields`: section order, required before likely optional) are outlined in orange in the form (`PdfForm.markFields`, also in the desktop web view). "Comença / Següent camp →" puts the cursor in the next one and shows its plain-language help. "Omet aquest" skips it. A field loses its mark once it has a value or is skipped. When none are left: "Formulari complet".
+2. **Guide.** The fields still to fill (`todoFields`: section order, required before likely optional) are outlined in the form (`fieldMarks` → `PdfForm.markFields`, also in the desktop web view): **green** filled (vault or by hand), **red** required and empty, **dashed orange** likely optional and empty. pdf.js's own red outline on `:required` fields is hidden. "Comença / Següent camp →" puts the cursor in the next one and shows its plain-language help. "Omet aquest" skips it. A field loses its mark once it has a value or is skipped. When none are left: "Formulari complet".
 3. The user checks the form and saves it from the **Desa ▾** menu (file, or an encrypted copy in the vault).
 
 ## Side panel (#126)

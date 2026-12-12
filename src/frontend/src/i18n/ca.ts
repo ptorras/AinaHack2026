@@ -228,7 +228,7 @@ export const t = {
   vaultPromptLater: "Ara no",
   vaultPromptAgain: (n: number) => `Omple amb el dipòsit (${n})`,
   vaultPromptFilled: (n: number) => `✓ ${n === 1 ? "1 camp omplert" : `${n} camps omplerts`} amb el dipòsit.`,
-  guideLeft: (n: number) => `${n === 1 ? "Falta 1 camp" : `Falten ${n} camps`} per omplir, marcats en taronja.`,
+  guideLeft: (n: number) => `${n === 1 ? "Falta 1 camp" : `Falten ${n} camps`} per omplir: en vermell els obligatoris, amb línia discontínua els opcionals.`,
   guideStart: "Comença →",
   guideNext: "Següent camp →",
   guideSkip: "Omet aquest",
