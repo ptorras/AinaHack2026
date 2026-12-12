@@ -245,3 +245,12 @@ button.demo-button { cursor: pointer; font: inherit; }
 .web-frame-note { color: #666; }
 .web-frame-view { flex: 1; min-width: 0; min-height: 60vh; border: 1px solid #ddd; border-radius: 8px; background: #fff; }
 .side-fields .fill-panel-head { position: sticky; top: 0; z-index: 1; background: #fff; padding-bottom: 6px; }
+
+/* Vault tab sections (#67): collapsible data and documents, one search over both. */
+.vault-section > summary { cursor: pointer; font-weight: 600; padding: 6px 0; display: flex; align-items: center; gap: 8px; }
+.vault-section > summary::before { content: "▸"; color: #777; }
+.vault-section[open] > summary::before { content: "▾"; }
+.vault-section > summary::-webkit-details-marker { display: none; }
+.vault-section > summary { list-style: none; }
+.vault-docs-below { margin-left: auto; font-weight: normal; font-size: .9em; }
+.vault-autolock { font-size: .8em; white-space: nowrap; }
