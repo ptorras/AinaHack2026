@@ -189,7 +189,8 @@ export const t = {
       ? "Aquest camp del formulari no és al teu dipòsit. L'he marcat al panell d'emplenat perquè l'omplis."
       : `Aquests ${n} camps del formulari no són al teu dipòsit. Els he marcat al panell d'emplenat perquè els omplis.`,
   chatGoTo: "Ves als camps",
-  chatOpenProcedure: "Obre",
+  chatOpenNumber: (n: number) => `Obre el ${n}`,
+  chatOpenNamed: (n: number, title: string) => `Obre el ${n}: ${title}`,
   askButton: "Pregunta sobre aquest camp",
   askAbout: (label: string) => `Pregunta sobre «${label}»`,
   askThinking: "Un moment, preparo una ajuda sobre aquest camp…",
