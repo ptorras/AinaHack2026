@@ -81,7 +81,7 @@ export function ReadDocumentDialog({ doc, title, onClose, onLocked }: {
   useEffect(() => {
     let cancelled = false;
     (async () => {
-      const data = await readDocumentData(doc.id);
+      const data = await readDocumentData(doc);
       if (cancelled) return;
       setLoad({ state: "loading", step: "comparing" });
       if (!(await store.getState().load())) throw new Error(store.getState().errors[""] ?? t.pdfError);
@@ -133,11 +133,14 @@ export function ReadDocumentDialog({ doc, title, onClose, onLocked }: {
         {load.state === "loading" && (
           <p className="hint">{load.step === "reading" ? t.readDocumentLoading : t.readDocumentComparing}</p>
         )}
+        {load.state === "ready" && load.data.kind === "text" && rows.length > 0 && (
+          <p className="hint small">{t.readDocumentFromText}</p>
+        )}
         {load.state === "error" && <p className="error">{load.message}</p>}
         {load.state === "ready" && (
           <>
             {rows.length === 0 && (
-              <p className="hint">{load.data.kind === "flat" ? t.readDocumentFlat : t.readDocumentEmpty}</p>
+              <p className="hint">{t.readDocumentEmpty}</p>
             )}
             {fresh.length > 0 && (
               <section className="read-document-rows">

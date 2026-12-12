@@ -113,6 +113,8 @@ def _ask(redacted: str) -> _Out | None:
 
 
 _MARKER = re.compile(r"\[[A-Z_]+_\d+\]")
+_NUMBER = re.compile(r"-?\d+(?:[.,]\d+)?")
+_HONORIFIC = re.compile(r"^(?:(?:D|Dª|Dña|Sr|Sra|Srta|Don|Doña|En|Na)\.?\s+)+", re.IGNORECASE)
 
 
 def _mentions_a_value(text: str, values: dict[str, str]) -> bool:
@@ -146,7 +148,10 @@ def read_text(text: str) -> DocumentReading:
         if _mentions_a_value(item.label, redacted.values):
             continue
         context = "" if _mentions_a_value(item.context, redacted.values) else item.context
-        kind = item.field_type if item.field_type in ("date", "number") else "text"
+        # Models call any string of digits a number (a DNI, a phone): only a real one is.
+        kind = item.field_type if item.field_type == "date" else "number" if _NUMBER.fullmatch(value) else "text"
+        if item.marker.startswith("[NOM_"):
+            value = _HONORIFIC.sub("", value)
         fields.append(FormField(field_id=item.marker, label=item.label.strip(), field_type=kind, context=context))
         values[item.marker] = value
     log.info("document_reader: %d of %d markers identified", len(fields), len(redacted.values))

@@ -180,6 +180,8 @@ export interface VaultDocumentMeta {
   /** #155: when "Llegeix les dades" last saved its data to the vault; null if never. */
   data_read_at?: string | null;
 }
+/** #157: the personal data read from a document's text. `field_id` is the value's placeholder. */
+export interface DocumentReading { fields: FormField[]; values: Record<string, string> }
 /** 409 body of POST /vault/documents: the same bytes are already stored. */
 export interface DuplicateDocument { detail: string; document: VaultDocumentMeta }
 export interface VaultDocumentUpload {

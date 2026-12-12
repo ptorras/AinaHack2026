@@ -108,9 +108,10 @@ export const t = {
   readDocument: "Llegeix les dades",
   readDocumentTitle: "Llegeix les dades del document",
   readDocumentHint: "Les dades es llegeixen aquí, al teu ordinador: l'assistent només veu el nom de cada camp, mai el valor. No es desa res fins que ho confirmis.",
-  readDocumentLoading: "Llegint els camps del document…",
-  readDocumentEmpty: "Aquest PDF no té cap camp emplenat.",
-  readDocumentFlat: "Aquest PDF no té camps de formulari. Llegir-ne el text encara no és possible.",
+  readDocumentLoading: "Llegint el document…",
+  readDocumentEmpty: "No s'hi ha trobat cap dada personal per desar.",
+  readDocumentFromText:
+    "Llegit del text del document: les dades personals s'han amagat aquí, al teu ordinador, abans que l'assistent llegís el text. Revisa que cada dada vagi on toca.",
   readDocumentSkipped: (n: number) =>
     `${n === 1 ? "1 camp" : `${n} camps`} amb dades no es ${n === 1 ? "pot" : "poden"} desar com una sola dada (caselles o camps compostos).`,
   readDocumentReview: (n: number) => `${n === 1 ? "1 dada necessita" : `${n} dades necessiten`} que hi diguis la teva.`,

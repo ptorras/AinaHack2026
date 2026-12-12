@@ -69,3 +69,12 @@ def test_endpoint_reads_a_stored_pdf(fake_llm):  # noqa: F811
         r = c.post(f"/api/vault/documents/{doc['id']}/read-text")
         assert r.status_code == 200, r.text
         assert r.json()["values"] == {"[DNI_1]": "47823156K"}
+
+
+def test_types_and_honorifics(fake_llm, monkeypatch):  # noqa: F811
+    # The model's name span includes the honorific.
+    monkeypatch.setattr(anonymiser, "model_spans", lambda t: [anonymiser.Span(t.find("Sra."), t.find(","), "NOM")])
+    fake_llm(reply(("[NOM_1]", "Nom i cognoms", "text", ""), ("[DNI_1]", "DNI", "number", "")))
+    got = document_reader.read_text("Dades de la Sra. Montserrat Vilaplana, amb DNI 47823156K, interessada.")
+    assert got.values["[NOM_1]"] == "Montserrat Vilaplana"
+    assert [f.field_type for f in got.fields] == ["text", "text"]  # a DNI is not a number
