@@ -1,43 +1,32 @@
-// Flow graph of a procedure (#133): the tràmit, one branch per modality (alternative ways to do
-// it), each modality's steps left to right, and the related tràmits to do before / after it (#23).
-// Clicking a step opens what it needs: an online form inside the app (web view, #116), a PDF in
-// the viewer with the fill panel, or the link. #23 dropped a diagram because the raw flow is mostly
-// a line of generic steps; what makes this one worth showing is the branching and the actions.
+// Flow graph of a procedure (#133), top to bottom: each modality (way of doing the tràmit) is a
+// column of numbered steps, with related tràmits above ("abans") and below ("després", #23).
+// Up to four modalities sit side by side; with more, a select picks the one shown. Clicking a step
+// opens what it needs: an online form inside the app (web view, #116), a PDF in the viewer with the
+// fill panel, or the link. Steps with several options list them below the graph.
+// Styled like the rest of the app: plain boxes, thin grey borders, the one blue accent.
 import { useMemo, useState } from "react";
-import {
-  Background,
-  Controls,
-  Handle,
-  MarkerType,
-  Position,
-  ReactFlow,
-  type Edge,
-  type Node,
-  type NodeProps,
-} from "@xyflow/react";
+import { Controls, Handle, MarkerType, Position, ReactFlow, type Edge, type Node, type NodeProps } from "@xyflow/react";
 import "@xyflow/react/dist/style.css";
 import { api } from "../../api/client";
-import type { FlowNode, ProcedureDetail, ProcedureFlow, RelatedProcedure, Requirement, RequirementKind } from "../../api/types";
+import type { FlowNode, ProcedureDetail, ProcedureFlow, RelatedProcedure, Requirement } from "../../api/types";
 import { t } from "../../i18n/ca";
 import { useWorkspace } from "../../state/workspace";
 
-const COL_W = 230;
-const ROW_H = 96;
-const COLLAPSED_ROW_H = 58;
-const EXPAND_ALL_UP_TO = 4; // more modalities than this: only the selected one starts expanded
+const COL_W = 240; // column pitch
+const ROW_H = 84; // step pitch
+const SIDE_BY_SIDE_UP_TO = 4; // more modalities than this: a select picks the one shown
 
-type Kind = RequirementKind;
 type Action = { label: string; run: () => void };
+interface Openers {
+  web(url: string, title: string): void;
+  pdf(url: string, title: string): void;
+  tab(url: string): void;
+}
 
-type StartData = { title: string; subtitle: string };
-type ModalityData = { title: string; steps: number; expanded: boolean; selected: boolean };
-type StepData = { title: string; kind: Kind; formats: string[]; selected: boolean; actionable: boolean };
-type RelatedData = { title: string; side: "before" | "after"; inCatalogue: boolean };
-type GraphNode =
-  | Node<StartData, "start">
-  | Node<ModalityData, "modality">
-  | Node<StepData, "step">
-  | Node<RelatedData, "related">;
+type HeadData = { title: string; selected: boolean };
+type StepData = { n: number; title: string; meta: string; selected: boolean; actionable: boolean };
+type RelatedData = { title: string; label: string; inCatalogue: boolean };
+type GraphNode = Node<HeadData, "head"> | Node<StepData, "step"> | Node<RelatedData, "related">;
 
 /** What a requirement opens, or null when it is information only. */
 function actionOf(req: Requirement, open: Openers): Action | null {
@@ -48,21 +37,20 @@ function actionOf(req: Requirement, open: Openers): Action | null {
   return { label: t.flowOpenTab, run: () => open.tab(url) };
 }
 
-interface Openers {
-  web(url: string, title: string): void;
-  pdf(url: string, title: string): void;
-  tab(url: string): void;
-}
-
-/** Generic step titles are fine; empty ones (about 1 in 20) borrow their first requirement's. */
+/** Step titles are mostly generic; empty ones (about 1 in 20) borrow their first requirement's. */
 function stepTitle(node: FlowNode, index: number): string {
   return node.title.trim() || node.requirements[0]?.title || t.flowStep(index + 1);
 }
 
-/** The raw flow has no payment kind: "Fer el pagament" steps are recognised by their title. */
-function stepKind(node: FlowNode): Kind {
-  if (/pagament|pagar|abonar|taxa/i.test(node.title)) return "payment";
-  return node.kind;
+/** One muted line under the title: the form formats, or what kind of step it is. */
+function stepMeta(node: FlowNode): string {
+  const formats = [...new Set(node.requirements.filter((r) => r.kind === "form").map((r) => r.form_format))]
+    .filter((f): f is "pdf" | "web" | "docx" | "xlsx" => !!f && f !== "unknown")
+    .map((f) => (f === "web" ? "Web" : f.toUpperCase()));
+  if (formats.length) return formats.join(" · ");
+  if (/pagament|pagar|abonar|taxa/i.test(node.title)) return t.flowKind.payment;
+  if (node.kind === "in_person") return t.flowKind.in_person;
+  return "";
 }
 
 export function hasGraph(flows: ProcedureFlow[]): boolean {
@@ -76,13 +64,8 @@ export function FlowGraph({ detail, flows }: { detail: ProcedureDetail; flows: P
   const modalityId = useWorkspace((s) => s.modalityId);
   const openWeb = useWorkspace((s) => s.openWeb);
   const openPdf = useWorkspace((s) => s.openPdf);
-  const [expanded, setExpanded] = useState<Set<string>>(() =>
-    flows.length <= EXPAND_ALL_UP_TO
-      ? new Set(flows.map((f) => f.modality_id))
-      : new Set([modalityId ?? flows[0]?.modality_id].filter(Boolean) as string[]),
-  );
   const [busy, setBusy] = useState<string | null>(null);
-  const [error, setError] = useState<{ url: string; message: string } | null>(null);
+  const [error, setError] = useState<string | null>(null); // url of a PDF that could not be opened
 
   const open: Openers = useMemo(
     () => ({
@@ -95,23 +78,22 @@ export function FlowGraph({ detail, flows }: { detail: ProcedureDetail; flows: P
         api.forms
           .fetch(url)
           .then((ref) => openPdf({ url: `/api/forms/files/${ref.ref}`, title }))
-          .catch((e) => setError({ url, message: String((e as Error).message ?? e) }))
+          .catch(() => setError(url))
           .finally(() => setBusy(null));
       },
     }),
     [openWeb, openPdf],
   );
 
-  const titles = useMemo(
-    () => Object.fromEntries(detail.modalities.map((m) => [m.id, m.title])),
-    [detail.modalities],
-  );
-  const single = flows.length === 1;
+  const titles = useMemo(() => Object.fromEntries(detail.modalities.map((m) => [m.id, m.title])), [detail.modalities]);
+  const current = flows.find((f) => f.modality_id === modalityId) ?? flows[0];
+  const picker = flows.length > SIDE_BY_SIDE_UP_TO;
+  const shown = picker ? [current] : flows;
+  const heads = flows.length > 1 && !picker; // side by side: each column starts with its modality
   const before = detail.related.filter((r) => r.kind === "before");
   const after = detail.related.filter((r) => r.kind === "after");
-  const selectedModality = modalityId ?? flows[0]?.modality_id;
 
-  const { nodes, edges } = useMemo(() => {
+  const { nodes, edges, height } = useMemo(() => {
     const nodes: GraphNode[] = [];
     const edges: Edge[] = [];
     const edge = (source: string, target: string, dashed = false): Edge => ({
@@ -119,114 +101,77 @@ export function FlowGraph({ detail, flows }: { detail: ProcedureDetail; flows: P
       source,
       target,
       type: "smoothstep",
-      markerEnd: { type: MarkerType.ArrowClosed },
-      style: dashed ? { strokeDasharray: "5 4" } : undefined,
+      markerEnd: { type: MarkerType.ArrowClosed, width: 14, height: 14, color: "#bbb" },
+      style: { stroke: "#bbb", ...(dashed ? { strokeDasharray: "4 4" } : {}) },
     });
+    const width = shown.length * COL_W;
+    const centre = (count: number, i: number) => (width - count * COL_W) / 2 + i * COL_W;
 
-    // Rows: one per modality; collapsed ones are shorter.
-    const rowY: number[] = [];
     let y = 0;
-    for (const f of flows) {
-      rowY.push(y);
-      y += expanded.has(f.modality_id) || single ? ROW_H : COLLAPSED_ROW_H;
+    if (before.length) {
+      before.forEach((r, i) => nodes.push(related(r, centre(before.length, i), 0, t.flowBefore)));
+      y += ROW_H;
     }
-    const middle = (y - ROW_H) / 2;
-    const startCol = before.length ? 1 : 0;
-    const stepCol0 = startCol + (single ? 1 : 2);
-
-    before.forEach((r, i) => {
-      nodes.push(relatedNode(r, 0, middle + (i - (before.length - 1) / 2) * ROW_H, "before"));
-      edges.push(edge(`rel:${r.id}`, "start", true));
-    });
-    nodes.push({
-      id: "start",
-      type: "start",
-      position: { x: startCol * COL_W, y: middle },
-      data: {
-        title: detail.title,
-        subtitle: single ? titles[flows[0].modality_id] ?? "" : t.flowModalities(flows.length),
-      },
-    });
-
-    let lastCol = stepCol0;
-    const ends: string[] = [];
-    flows.forEach((f, row) => {
-      const isOpen = single || expanded.has(f.modality_id);
-      let prev = "start";
-      if (!single) {
-        const id = `mod:${f.modality_id}`;
-        nodes.push({
-          id,
-          type: "modality",
-          position: { x: (startCol + 1) * COL_W, y: rowY[row] },
-          data: {
-            title: titles[f.modality_id] || f.modality_id,
-            steps: f.nodes.length,
-            expanded: isOpen,
-            selected: f.modality_id === selectedModality,
-          },
-        });
-        edges.push(edge("start", id));
+    const firsts: string[] = [];
+    const lasts: string[] = [];
+    let bottom = y;
+    shown.forEach((f, col) => {
+      const x = col * COL_W;
+      let row = y;
+      let prev: string | null = null;
+      if (heads) {
+        const id = `head:${f.modality_id}`;
+        nodes.push({ id, type: "head", position: { x, y: row }, data: { title: titles[f.modality_id] || f.modality_id, selected: f.modality_id === current.modality_id } });
         prev = id;
+        firsts.push(id);
+        row += ROW_H;
       }
-      if (!isOpen) return;
       f.nodes.forEach((n, i) => {
         const id = `step:${f.modality_id}:${n.step_id}`;
-        const formats = [...new Set(n.requirements.filter((r) => r.kind === "form").map((r) => r.form_format ?? ""))];
         nodes.push({
           id,
           type: "step",
-          position: { x: (stepCol0 + i) * COL_W, y: rowY[row] },
+          position: { x, y: row },
           data: {
+            n: i + 1,
             title: stepTitle(n, i),
-            kind: stepKind(n),
-            formats: formats.filter((x) => x && x !== "unknown"),
-            selected: stepId === n.step_id && f.modality_id === selectedModality,
+            meta: stepMeta(n),
+            selected: stepId === n.step_id && f.modality_id === current.modality_id,
             actionable: n.requirements.some((r) => actionOf(r, open) !== null),
           },
         });
-        edges.push(edge(prev, id));
+        if (prev) edges.push(edge(prev, id));
+        else firsts.push(id);
         prev = id;
-        lastCol = Math.max(lastCol, stepCol0 + i);
+        row += ROW_H;
       });
-      if (prev !== "start") ends.push(prev);
+      if (prev) lasts.push(prev);
+      bottom = Math.max(bottom, row);
     });
+    before.forEach((r) => firsts.forEach((f) => edges.push(edge(`rel:${r.id}`, f, true))));
+    if (after.length) {
+      after.forEach((r, i) => nodes.push(related(r, centre(after.length, i), bottom, t.flowAfter)));
+      after.forEach((r) => lasts.forEach((l) => edges.push(edge(l, `rel:${r.id}`, true))));
+      bottom += ROW_H;
+    }
+    return { nodes, edges, height: Math.min(620, Math.max(260, bottom + 40)) };
+  }, [shown, heads, before, after, titles, stepId, current, open]); // eslint-disable-line react-hooks/exhaustive-deps
 
-    after.forEach((r, i) => {
-      const id = `rel:${r.id}`;
-      nodes.push(relatedNode(r, (lastCol + 1) * COL_W, middle + (i - (after.length - 1) / 2) * ROW_H, "after"));
-      // From the end of the selected (or only expanded) modality; from the tràmit when none is open.
-      const from = ends.find((e) => e.startsWith(`step:${selectedModality}:`)) ?? ends[0] ?? "start";
-      edges.push(edge(from, id, true));
-    });
-    return { nodes, edges };
-  }, [flows, expanded, single, before, after, detail.title, titles, stepId, selectedModality, open]); // eslint-disable-line react-hooks/exhaustive-deps
-
-  const flowOf = (mid: string) => flows.find((f) => f.modality_id === mid);
   const selected = (() => {
-    const f = flowOf(selectedModality ?? "");
-    const i = f?.nodes.findIndex((n) => n.step_id === stepId) ?? -1;
-    return f && i >= 0 ? { node: f.nodes[i], index: i } : null;
+    const i = current.nodes.findIndex((n) => n.step_id === stepId);
+    return i >= 0 ? { node: current.nodes[i], index: i } : null;
   })();
 
   function onNodeClick(_: unknown, node: GraphNode) {
-    if (node.type === "modality") {
-      const mid = node.id.slice(4);
-      selectProcedure(detail.id, mid);
-      setExpanded((s) => {
-        // Few modalities: each toggles on its own. Many: one open at a time, so the graph stays small.
-        const next = new Set(flows.length > EXPAND_ALL_UP_TO ? [] : s);
-        if (s.has(mid) && mid === selectedModality) next.delete(mid);
-        else next.add(mid);
-        return next;
-      });
+    if (node.type === "head") {
+      selectProcedure(detail.id, node.id.slice(5));
     } else if (node.type === "step") {
       const [, mid, ...rest] = node.id.split(":");
       const sid = rest.join(":");
-      if (mid !== selectedModality) selectProcedure(detail.id, mid);
+      if (mid !== current.modality_id) selectProcedure(detail.id, mid);
       selectStep(sid);
-      // One thing to open: open it. Several: the panel below lists them.
-      const actions = (flowOf(mid)?.nodes.find((n) => n.step_id === sid)?.requirements ?? [])
+      // One thing to open: open it. Several: the list below the graph shows them.
+      const actions = (flows.find((f) => f.modality_id === mid)?.nodes.find((n) => n.step_id === sid)?.requirements ?? [])
         .map((r) => actionOf(r, open))
         .filter((a): a is Action => a !== null);
       if (actions.length === 1) actions[0].run();
@@ -240,11 +185,22 @@ export function FlowGraph({ detail, flows }: { detail: ProcedureDetail; flows: P
   return (
     <section className="proc-section flow">
       <h3>{t.flowTitle}</h3>
-      <p className="muted small">{t.flowHint}</p>
-      {/* Remounted when branches open or close, so the view fits the new graph. */}
-      <div className="flow-canvas" style={{ height: flows.length > EXPAND_ALL_UP_TO ? 540 : 380 }}>
+      {picker && (
+        <label className="flow-picker">
+          {t.flowModality(flows.length)}
+          <select value={current.modality_id} onChange={(e) => selectProcedure(detail.id, e.target.value)}>
+            {flows.map((f) => (
+              <option key={f.modality_id} value={f.modality_id}>
+                {titles[f.modality_id] || f.modality_id}
+              </option>
+            ))}
+          </select>
+        </label>
+      )}
+      {/* Remounted per modality shown, so the view fits the new graph. */}
+      <div className="flow-canvas" style={{ height }}>
         <ReactFlow<GraphNode>
-          key={[...expanded].sort().join("|")}
+          key={shown.map((f) => f.modality_id).join("|")}
           nodes={nodes}
           edges={edges}
           nodeTypes={NODE_TYPES}
@@ -252,66 +208,54 @@ export function FlowGraph({ detail, flows }: { detail: ProcedureDetail; flows: P
           nodesDraggable={false}
           nodesConnectable={false}
           fitView
-          fitViewOptions={{ padding: 0.15, maxZoom: 1 }}
-          minZoom={0.2}
+          fitViewOptions={{ padding: 0.12, maxZoom: 1 }}
+          minZoom={0.3}
         >
-          <Background gap={20} />
-          <Controls showInteractive={false} />
+          <Controls showInteractive={false} showFitView={false} />
         </ReactFlow>
       </div>
-      {selected && (
-        <StepDetail node={selected.node} index={selected.index} open={open} busy={busy} error={error} />
-      )}
+      <p className="hint small">{t.flowHint}</p>
+      {selected && <StepDetail node={selected.node} index={selected.index} open={open} busy={busy} error={error} />}
     </section>
   );
 }
 
-function relatedNode(r: RelatedProcedure, x: number, y: number, side: "before" | "after"): GraphNode {
-  return { id: `rel:${r.id}`, type: "related", position: { x, y }, data: { title: r.title, side, inCatalogue: r.in_catalogue } };
+function related(r: RelatedProcedure, x: number, y: number, label: string): GraphNode {
+  return { id: `rel:${r.id}`, type: "related", position: { x, y }, data: { title: r.title, label, inCatalogue: r.in_catalogue } };
 }
 
-function StepDetail({
-  node,
-  index,
-  open,
-  busy,
-  error,
-}: {
-  node: FlowNode;
-  index: number;
-  open: Openers;
-  busy: string | null;
-  error: { url: string; message: string } | null;
-}) {
-  const rows = node.requirements.map((r) => ({ r, action: actionOf(r, open) }));
+function StepDetail(props: { node: FlowNode; index: number; open: Openers; busy: string | null; error: string | null }) {
+  const { node, index, open, busy, error } = props;
   return (
     <div className="flow-detail">
-      <small className="muted">{t.flowSelected}</small>
-      <strong>{stepTitle(node, index)}</strong>
-      {rows.length === 0 && <p className="muted small">{t.flowStepEmpty}</p>}
+      <h4>
+        {index + 1}. {stepTitle(node, index)}
+      </h4>
+      {node.requirements.length === 0 && <p className="hint small">{t.flowStepEmpty}</p>}
       <ul className="proc-list">
-        {rows.map(({ r, action }) => (
-          <li key={r.id}>
-            <span>
-              {r.title}
-              {r.form_format && r.form_format !== "unknown" && (
-                <small className="muted"> ({r.form_format.toUpperCase()})</small>
+        {node.requirements.map((r) => {
+          const action = actionOf(r, open);
+          return (
+            <li key={r.id}>
+              <span>
+                {r.title}
+                {r.form_format && r.form_format !== "unknown" && <small className="muted"> ({r.form_format.toUpperCase()})</small>}
+                {r.description && <small className="muted block">{r.description}</small>}
+                {error && error === r.form_url && (
+                  <small className="error block">
+                    {t.procFormUnavailable}{" "}
+                    <a href={error} target="_blank" rel="noopener noreferrer">{t.procOriginalLink}</a>
+                  </small>
+                )}
+              </span>
+              {action && (
+                <button disabled={busy !== null} onClick={action.run}>
+                  {busy && busy === r.form_url ? t.procOpening : action.label}
+                </button>
               )}
-              {r.description && <small className="muted block">{r.description}</small>}
-              {error && error.url === r.form_url && (
-                <small className="error block">
-                  {t.procFormUnavailable}{" "}
-                  <a href={error.url} target="_blank" rel="noopener noreferrer">{t.procOriginalLink}</a>
-                </small>
-              )}
-            </span>
-            {action && (
-              <button disabled={busy !== null} onClick={action.run}>
-                {busy && busy === r.form_url ? t.procOpening : action.label}
-              </button>
-            )}
-          </li>
-        ))}
+            </li>
+          );
+        })}
       </ul>
     </div>
   );
@@ -319,49 +263,28 @@ function StepDetail({
 
 // ------------------------------------------------------------------------------------- nodes
 
-const left = <Handle type="target" position={Position.Left} isConnectable={false} />;
-const right = <Handle type="source" position={Position.Right} isConnectable={false} />;
+const top = <Handle type="target" position={Position.Top} isConnectable={false} />;
+const bottom = <Handle type="source" position={Position.Bottom} isConnectable={false} />;
 
-function StartNode({ data }: NodeProps<Node<StartData, "start">>) {
+function HeadNode({ data }: NodeProps<Node<HeadData, "head">>) {
   return (
-    <div className="flow-node flow-start" title={data.title}>
-      {left}
-      <strong>{data.title}</strong>
-      {data.subtitle && <small>{data.subtitle}</small>}
-      {right}
-    </div>
-  );
-}
-
-function ModalityNode({ data }: NodeProps<Node<ModalityData, "modality">>) {
-  return (
-    <div className={`flow-node flow-modality${data.selected ? " selected" : ""}`} title={data.title}>
-      {left}
-      <span className="flow-toggle">{data.expanded ? "▾" : "▸"}</span>
+    <div className={`flow-node flow-head${data.selected ? " selected" : ""}`} title={data.title}>
+      {top}
       <span className="flow-text">{data.title}</span>
-      <small>{data.steps}</small>
-      {right}
+      {bottom}
     </div>
   );
 }
 
 function StepNode({ data }: NodeProps<Node<StepData, "step">>) {
   return (
-    <div
-      className={`flow-node flow-step flow-${data.kind}${data.selected ? " selected" : ""}${data.actionable ? " actionable" : ""}`}
-      title={data.title}
-    >
-      {left}
-      <small className="flow-kind">{t.flowKind[data.kind]}</small>
-      <span className="flow-text">{data.title}</span>
-      {data.formats.length > 0 && (
-        <span className="flow-badges">
-          {data.formats.map((f) => (
-            <span key={f} className={`flow-badge flow-badge-${f}`}>{f === "web" ? "Web" : f.toUpperCase()}</span>
-          ))}
-        </span>
-      )}
-      {right}
+    <div className={`flow-node${data.selected ? " selected" : ""}${data.actionable ? " actionable" : ""}`} title={data.title}>
+      {top}
+      <span className="flow-text">
+        <span className="flow-n">{data.n}.</span> {data.title}
+      </span>
+      {data.meta && <small>{data.meta}</small>}
+      {bottom}
     </div>
   );
 }
@@ -369,12 +292,12 @@ function StepNode({ data }: NodeProps<Node<StepData, "step">>) {
 function RelatedNode({ data }: NodeProps<Node<RelatedData, "related">>) {
   return (
     <div className={`flow-node flow-related${data.inCatalogue ? " actionable" : ""}`} title={data.title}>
-      {left}
-      <small className="flow-kind">{data.side === "before" ? t.flowBefore : t.flowAfter}</small>
+      {top}
+      <small>{data.label}</small>
       <span className="flow-text">{data.title}</span>
-      {right}
+      {bottom}
     </div>
   );
 }
 
-const NODE_TYPES = { start: StartNode, modality: ModalityNode, step: StepNode, related: RelatedNode };
+const NODE_TYPES = { head: HeadNode, step: StepNode, related: RelatedNode };
