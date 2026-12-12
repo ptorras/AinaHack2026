@@ -160,8 +160,9 @@ button.demo-button { cursor: pointer; font: inherit; }
 .fill-panel { display: flex; flex-direction: column; gap: 6px; }
 .fill-panel-head { display: flex; flex-direction: column; gap: 6px; }
 .fill-counts { display: flex; gap: 4px; flex-wrap: wrap; }
-.fields-tabs { display: flex; gap: 4px; overflow-x: auto; padding-bottom: 2px; scrollbar-width: thin; }
-.fields-tabs button { flex-shrink: 0; white-space: nowrap; border-radius: 14px; }
+/* Wrapped, not scrolled: every section stays in sight. */
+.fields-tabs { display: flex; flex-wrap: wrap; gap: 4px; }
+.fields-tabs button { white-space: nowrap; border-radius: 14px; padding: 3px 10px; }
 .fields-tabs button small { color: #777; }
 .fields-tabs button[aria-selected="true"] { background: #eef; border-color: #3b4bd8; font-weight: 600; }
 .section-why { margin: 0; color: #555; font-size: .9em; }
