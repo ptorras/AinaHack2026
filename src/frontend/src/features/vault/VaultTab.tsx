@@ -3,10 +3,12 @@
 // the unlock screen; a timer re-checks status when the idle auto-lock deadline passes.
 import { useCallback, useEffect, useState } from "react";
 import { api } from "../../api/client";
-import type { TaxonomyKey, VaultKeyMeta, VaultStatus } from "../../api/types";
+import type { VaultKeyDef, VaultKeyMeta, VaultStatus } from "../../api/types";
 import { t } from "../../i18n/ca";
 import { EntryDialog } from "./EntryDialog";
 import { EntryTable } from "./EntryTable";
+import { MergeDialog } from "./MergeDialog";
+import { MissingKeys } from "./MissingKeys";
 import { SnapshotBar } from "./SnapshotBar";
 import { UnlockScreen } from "./UnlockScreen";
 
@@ -40,16 +42,18 @@ export function VaultTab() {
 
 function VaultBrowser({ status, onLocked }: { status: VaultStatus; onLocked: () => void }) {
   const [entries, setEntries] = useState<VaultKeyMeta[] | null>(null);
-  const [taxonomy, setTaxonomy] = useState<TaxonomyKey[]>([]);
-  const [editing, setEditing] = useState<VaultKeyMeta | "new" | null>(null);
+  const [catalog, setCatalog] = useState<VaultKeyDef[]>([]);
+  // "new", a catalogue key to fill in, or an entry to edit.
+  const [editing, setEditing] = useState<VaultKeyMeta | { newKey?: string } | null>(null);
+  const [merging, setMerging] = useState<VaultKeyMeta | null>(null);
   const [error, setError] = useState<unknown>(null);
 
   const reload = useCallback(() => {
     api.vault.keys().then(setEntries, setError);
+    api.vault.catalog().then(setCatalog, setError);
   }, []);
   useEffect(() => {
     reload();
-    api.vault.taxonomy().then(setTaxonomy, setError);
   }, [reload]);
 
   async function lock() {
@@ -60,7 +64,7 @@ function VaultBrowser({ status, onLocked }: { status: VaultStatus; onLocked: () 
   return (
     <>
       <div className="toolbar">
-        <button className="primary" onClick={() => setEditing("new")}>+ {t.newEntry}</button>
+        <button className="primary" onClick={() => setEditing({})}>+ {t.newEntry}</button>
         <span className="grow" />
         {status.expires_at && (
           <span className="hint">
@@ -71,13 +75,30 @@ function VaultBrowser({ status, onLocked }: { status: VaultStatus; onLocked: () 
       </div>
       {error ? <ErrorMessage error={error} />
         : !entries ? <p className="hint">{t.loading}</p>
-        : <EntryTable entries={entries} onEdit={setEditing} onChanged={reload} onLocked={onLocked} />}
+        : (
+          <>
+            <EntryTable entries={entries} onEdit={setEditing} onMerge={setMerging} onChanged={reload} onLocked={onLocked} />
+            <MissingKeys catalog={catalog} onAdd={(key) => setEditing({ newKey: key })} />
+          </>
+        )}
       {editing && (
         <EntryDialog
-          entry={editing === "new" ? null : editing}
-          taxonomy={taxonomy}
+          entry={"id" in editing ? editing : null}
+          initialKey={"id" in editing ? undefined : editing.newKey}
+          catalog={catalog}
+          entries={entries ?? []}
           onClose={() => setEditing(null)}
           onSaved={() => { setEditing(null); reload(); }}
+          onLocked={onLocked}
+        />
+      )}
+      {merging && (
+        <MergeDialog
+          source={merging}
+          catalog={catalog}
+          entries={entries ?? []}
+          onClose={() => setMerging(null)}
+          onMerged={() => { setMerging(null); reload(); }}
           onLocked={onLocked}
         />
       )}

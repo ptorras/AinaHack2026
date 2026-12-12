@@ -1,11 +1,11 @@
-"""Mapping agent (D6): FormField[] + vault key metadata + taxonomy → FillPlan.
+"""Mapping agent (D6): FormField[] + the vault key catalogue → FillPlan.
 
-Inputs to the model: field labels/context/options and taxonomy + existing key metadata. No
-values. Output is validated: unknown keys and fields are dropped. A deterministic exact-label
-matcher runs first, so the LLM only handles the leftovers (cheaper and more predictable).
+Inputs to the model: field labels/context/options and key definitions (label, description). No
+values. Output is validated: unknown keys and fields are dropped. A deterministic exact matcher
+(field label = a key's label, description or alias, Catalan or Spanish) runs first, so the LLM
+only handles the leftovers (cheaper and more predictable).
 
-Candidate keys are the taxonomy plus every key already in the vault (so non-taxonomy keys work,
-see #60). `FillPlan.items` holds every mapped field; `missing` holds the fields with no usable
+Candidate keys are the whole catalogue (#84): seed keys and every key defined since. `FillPlan.items` holds every mapped field; `missing` holds the fields with no usable
 value: unmapped ones, plus mapped ones whose key has no entry, no value, or an expired one. Those
 stay in `items` too, so the fill dialog knows which key to ask for and store.
 
@@ -16,104 +16,49 @@ from __future__ import annotations
 
 import json
 import logging
-import re
-import unicodedata
 from dataclasses import dataclass
 from datetime import date
 
 from pydantic import BaseModel, Field, ValidationError
 
 from app.schemas import FillPlan, FillPlanItem, FormField, FormRef, ValueType
+from app.vault.keys import normalise
 
 log = logging.getLogger(__name__)
 
 MIN_CONFIDENCE = 0.7
 
-# Extra label (or field_id) spellings → key, for labels that don't equal a taxonomy description.
-# Written naturally; normalised at import. Keep entries unambiguous: exact match only.
-_SYNONYMS_RAW: dict[str, str] = {
-    "nom": "identity.first_name",
-    "nom de pila": "identity.first_name",
-    "nombre": "identity.first_name",
-    "cognom 1": "identity.surname_1",
-    "cognom1": "identity.surname_1",
-    "primer apellido": "identity.surname_1",
-    "cognom 2": "identity.surname_2",
-    "cognom2": "identity.surname_2",
-    "segundo apellido": "identity.surname_2",
-    "dni": "identity.nif",
-    "nif": "identity.nif",
-    "nie": "identity.nif",
-    "dni/nie": "identity.nif",
-    "dni/nif": "identity.nif",
-    "nif/nie": "identity.nif",
-    "dni/nif/nie": "identity.nif",
-    "document d'identitat": "identity.nif",
-    "passaport": "identity.passport",
-    "data naixement": "identity.birth_date",
-    "fecha de nacimiento": "identity.birth_date",
-    "nacionalitat": "identity.nationality",
-    "sexe": "identity.sex",
-    "sexo": "identity.sex",
-    "email": "contact.email",
-    "e-mail": "contact.email",
-    "correu electronic": "contact.email",
-    "adreca electronica": "contact.email",
-    "correo electronico": "contact.email",
-    "telefon": "contact.phone",
-    "telefon mobil": "contact.phone",
-    "mobil": "contact.phone",
-    "telefono": "contact.phone",
-    "adreca": "address.street",
-    "domicili": "address.street",
-    "pis": "address.floor_door",
-    "cp": "address.postal_code",
-    "codigo postal": "address.postal_code",
-    "localitat": "address.municipality",
-    "poblacio": "address.municipality",
-    "provincia": "address.province",
-    "pais": "address.country",
-    "naf": "social_security.number",
-    "nuss": "social_security.number",
-    "cip": "health.cip",
-    "iban": "bank.iban",
-}
-
-
-def _norm(s: str) -> str:
-    """Lowercase, strip accents and punctuation, collapse spaces."""
-    s = unicodedata.normalize("NFKD", s or "")
-    s = "".join(c for c in s if not unicodedata.combining(c)).lower()
-    return " ".join(re.sub(r"[^\w]+", " ", s).replace("_", " ").split())
-
-
-_SYNONYMS = {_norm(k): v for k, v in _SYNONYMS_RAW.items()}
+_norm = normalise  # lower case, no accents or punctuation, collapsed spaces
 
 
 @dataclass(frozen=True)
 class _Key:
     key: str
+    label: str
     description: str
     value_type: ValueType
     has_entry: bool
+    names: frozenset[str] = frozenset()  # normalised label, description and aliases
 
 
 def _candidates() -> dict[str, _Key]:
-    """Taxonomy ∪ vault keys. Metadata only, so this works while the vault is locked."""
+    """The key catalogue (#84): every active definition, with or without an entry. Metadata
+    only, so this works while the vault is locked."""
+    from app.vault import catalog
     from app.vault import service as vault
 
     today = date.today()
-    keys = {t.key: _Key(t.key, t.description, t.value_type, False) for t in vault.taxonomy()}
-    for m in vault.list_keys():
-        usable = m.has_value and (m.expires_at is None or m.expires_at >= today)
-        prev = keys.get(m.key)
-        keys[m.key] = _Key(
-            m.key,
-            m.description or (prev.description if prev else ""),
-            m.value_type,
-            usable or (prev.has_entry if prev else False),
+    usable = {
+        m.key for m in vault.list_keys()
+        if m.has_value and (m.expires_at is None or m.expires_at >= today)
+    }
+    return {
+        d.key: _Key(
+            d.key, d.label, d.description, d.value_type, d.key in usable,
+            frozenset(n for n in map(_norm, (d.label, d.description, *d.aliases)) if n),
         )
-    return keys
+        for d in catalog.catalog()
+    }
 
 
 def _compatible(field: FormField, value_type: ValueType) -> bool:
@@ -127,17 +72,15 @@ def _compatible(field: FormField, value_type: ValueType) -> bool:
 
 
 def _match_exact(fields: list[FormField], keys: dict[str, _Key]) -> dict[str, str]:
-    """field_id → key for labels (or ids) that equal a description or a synonym."""
-    by_desc: dict[str, str | None] = {}
+    """field_id → key for labels (or ids) that equal a key's label, description or alias."""
+    by_name: dict[str, str | None] = {}
     for k in keys.values():
-        d = _norm(k.description)
-        if d:
-            by_desc[d] = None if d in by_desc and by_desc[d] != k.key else k.key  # None: ambiguous
+        for n in k.names:
+            by_name[n] = None if n in by_name and by_name[n] != k.key else k.key  # None: ambiguous
     out = {}
     for f in fields:
         for text in (f.label, f.field_id):
-            n = _norm(text)
-            key = by_desc.get(n) or _SYNONYMS.get(n)
+            key = by_name.get(_norm(text))
             if key and key in keys and _compatible(f, keys[key].value_type):
                 out[f.field_id] = key
                 break
@@ -170,7 +113,7 @@ data about other people. Use null for them.
 
 Answer with one JSON object only (no prose, no code fences, do not repeat the input or a \
 schema), shaped like this example:
-{"items": [{"field_id": "nom", "vault_key": "identity.first_name", "confidence": 0.95}, \
+{"items": [{"field_id": "nom", "vault_key": "identitat.nom", "confidence": 0.95}, \
 {"field_id": "observacions", "vault_key": null, "confidence": 0.9}]}
 """
 
@@ -179,7 +122,7 @@ def _prompt(fields: list[FormField], keys: dict[str, _Key]) -> list[dict[str, st
     payload = {
         "fields": [f.model_dump(exclude_none=True) for f in fields],
         "keys": [
-            {"key": k.key, "description": k.description, "value_type": k.value_type.value}
+            {"key": k.key, "label": k.label, "description": k.description, "value_type": k.value_type.value}
             for k in keys.values()
         ],
     }
@@ -220,21 +163,28 @@ def _ask_llm(fields: list[FormField], keys: dict[str, _Key]) -> _LlmPlan | None:
     return None
 
 
+LLM_BATCH = 25  # leftover fields per call, run in parallel: one call for 100 fields took ~18 s
+
+
 def _match_llm(fields: list[FormField], keys: dict[str, _Key]) -> dict[str, tuple[str, float]]:
+    from app.agents import llm
     from app.config import get_settings
 
     if not fields or not get_settings().llm_api_key:
         return {}
-    try:
-        plan = _ask_llm(fields, keys)
-    except Exception:  # network or API errors: the deterministic plan still stands
-        log.exception("mapping: LLM call failed")
-        return {}
-    if plan is None:
-        return {}
+
+    def batch(chunk: list[FormField]) -> _LlmPlan | None:
+        try:
+            return _ask_llm(chunk, keys)
+        except Exception:  # network or API errors: the deterministic plan still stands
+            log.exception("mapping: LLM call failed")
+            return None
+
+    chunks = [fields[i : i + LLM_BATCH] for i in range(0, len(fields), LLM_BATCH)]
+    items = [it for plan in llm.parallel_map(batch, chunks) if plan for it in plan.items]
     by_id = {f.field_id: f for f in fields}
     out: dict[str, tuple[str, float]] = {}
-    for it in plan.items:
+    for it in items:
         f, k = by_id.get(it.field_id), keys.get(it.vault_key)
         conf = min(max(it.confidence, 0.0), 1.0)
         if f is None or k is None or it.field_id in out:  # null, unknown or duplicate

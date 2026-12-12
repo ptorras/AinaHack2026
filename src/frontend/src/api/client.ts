@@ -2,7 +2,8 @@
 import type * as T from "./types";
 
 export class ApiError extends Error {
-  constructor(public status: number, message: string) {
+  /** body: the parsed JSON error body, e.g. KeyCollision on a 409 from POST /vault/catalog. */
+  constructor(public status: number, message: string, public body: unknown = null) {
     super(message);
   }
   get notImplemented() { return this.status === 501; }
@@ -16,8 +17,9 @@ async function request<R>(method: string, path: string, body?: unknown): Promise
     body: body === undefined ? undefined : JSON.stringify(body),
   });
   if (!res.ok) {
-    const detail = await res.json().then((j) => j.detail, () => res.statusText);
-    throw new ApiError(res.status, typeof detail === "string" ? detail : JSON.stringify(detail));
+    const body = await res.json().catch(() => null);
+    const detail = body?.detail ?? res.statusText;
+    throw new ApiError(res.status, typeof detail === "string" ? detail : JSON.stringify(detail), body);
   }
   return res.status === 204 ? (undefined as R) : res.json();
 }
@@ -37,6 +39,7 @@ export const api = {
   procedures: {
     search: (p: { q?: string; category?: string[]; profile?: string; online?: boolean; limit?: number }) =>
       request<T.ProcedureSummary[]>("GET", `/procedures${qs(p)}`),
+    find: (text: string) => request<T.FinderResult>("POST", "/procedures/find", { request: text }),
     categories: () => request<T.CategoryNode[]>("GET", "/procedures/categories"),
     get: (id: string) => request<T.ProcedureDetail>("GET", `/procedures/${id}`),
     flow: (id: string, modality?: string) =>
@@ -46,7 +49,13 @@ export const api = {
     status: () => request<T.VaultStatus>("GET", "/vault/status"),
     unlock: (password: string) => request<T.VaultStatus>("POST", "/vault/unlock", { password }),
     lock: () => request<void>("POST", "/vault/lock"),
-    taxonomy: () => request<T.TaxonomyKey[]>("GET", "/vault/taxonomy"),
+    catalog: (include_merged = false) =>
+      request<T.VaultKeyDef[]>("GET", `/vault/catalog${qs({ include_merged: include_merged || undefined })}`),
+    searchKeys: (q: string, k = 5) => request<T.KeyCandidate[]>("GET", `/vault/catalog/search${qs({ q, k })}`),
+    suggestKey: (r: T.KeySuggestRequest) => request<T.KeySuggestion>("POST", "/vault/catalog/suggest", r),
+    defineKey: (k: T.VaultKeyCreate) => request<T.VaultKeyDef>("POST", "/vault/catalog", k),
+    editKey: (key: string, p: T.VaultKeyPatch) => request<T.VaultKeyDef>("PATCH", `/vault/catalog/${key}`, p),
+    mergeKey: (key: string, m: T.VaultKeyMerge) => request<T.VaultKeyDef>("POST", `/vault/catalog/${key}/merge`, m),
     keys: () => request<T.VaultKeyMeta[]>("GET", "/vault/keys"),
     create: (e: T.VaultEntryWrite) => request<T.VaultKeyMeta>("POST", "/vault/entries", e),
     // Only the fields present in `p` change; an explicit null clears expires_at.
@@ -64,6 +73,11 @@ export const api = {
     inspect: (form: T.FormRef) => request<T.FormField[]>("POST", "/forms/inspect", form),
     map: (form: T.FormRef, fields: T.FormField[]) => request<T.FillPlan>("POST", "/forms/map", { form, fields }),
     consent: (c: T.FillConsent) => request<T.ConsentToken>("POST", "/forms/consent", c),
+    explain: (r: T.ExplainRequest) => request<T.FieldExplanations>("POST", "/forms/explain", r),
+    ask: (q: T.FieldQuestion) => request<T.FieldAnswer>("POST", "/forms/ask", q),
+    // Redeems the token (403 on reuse or expiry). Values go straight to the form, never to chat.
+    fillValues: (consentToken: string) =>
+      request<T.FillValues>("POST", "/forms/fill-values", { consent_token: consentToken }),
     upload: async (file: Blob, filename: string): Promise<T.FormRef> => {
       const body = new FormData();
       body.append("file", file, filename);
@@ -71,7 +85,19 @@ export const api = {
       if (!res.ok) throw new ApiError(res.status, await res.json().then((j) => j.detail, () => res.statusText));
       return res.json();
     },
-    // /forms/fill returns a file: implement with blob() in the forms issue (#17).
+    // Downloads a PDF from a catalogue link (gencat.cat only). 400 if the link is not a PDF.
+    fetch: (url: string) => request<T.FormRef>("POST", `/forms/fetch${qs({ url })}`),
+    // Server-side fill, AcroForm PDFs only (FormRef.pdf_kind === "acroform"); XFA goes through
+    // fillValues in the browser viewer. Redeems the token. `answers` never go to the chat.
+    fill: async (req: T.FormFillRequest): Promise<Blob> => {
+      const res = await fetch("/api/forms/fill", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(req),
+      });
+      if (!res.ok) throw new ApiError(res.status, await res.json().then((j) => j.detail, () => res.statusText));
+      return res.blob();
+    },
   },
   chat: (r: T.ChatRequest) => request<T.ChatResponse>("POST", "/chat", r),
   // Backend dev mode only (DEV_MODE=true, on with `make dev`); 404 otherwise.

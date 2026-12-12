@@ -1,6 +1,6 @@
 # Backend: search (procedures and vault keys)
 
-Status: **draft for discussion** (#60, #6). Updates D12. Shared by two corpora: the procedure catalogue, and the catalogue of vault **key definitions** (see [vault-keys.md](vault-keys.md)). Vault **values** are never indexed, embedded or sent to a model.
+Status: **implemented** (#6 procedures, #85–#86 vault keys). Updates D12. Shared by two corpora: the procedure catalogue, and the catalogue of vault **key definitions** (see [vault-keys.md](vault-keys.md)). Vault **values** are never indexed, embedded or sent to a model.
 
 ## Two corpora, one pipeline
 

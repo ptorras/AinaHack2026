@@ -5,8 +5,9 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { openPdfForm, type PdfForm } from "../../../../shared/pdf-fill/pdf-fill";
 import { t } from "../../i18n/ca";
 import { useWorkspace } from "../../state/workspace";
-import type { FillPlan, FormRef } from "../../api/types";
-import { FieldMapping } from "./FieldMapping";
+import type { FormRef } from "../../api/types";
+import { useFillSync } from "./useFillSync";
+import { FillPanel } from "../fill/FillPanel";
 
 type PdfjsLibs = { pdfjsLib: unknown; viewerLib: unknown };
 let pdfjs: Promise<PdfjsLibs> | null = null;
@@ -34,20 +35,17 @@ const KIND_LABEL: Record<PdfForm["kind"], string> = {
 };
 
 export function PdfFormViewer() {
-  const { pdf, pdfForm, openPdf, closePdf, setPdfForm } = useWorkspace();
+  const { pdf, pdfForm, openPdf, closePdf, setPdfForm, panelOpen, setPanelOpen } = useWorkspace();
+  const plan = useWorkspace((s) => s.fill?.plan ?? null);
   const host = useRef<HTMLDivElement>(null);
   const picker = useRef<HTMLInputElement>(null);
   const [error, setError] = useState<string | null>(null);
   const [note, setNote] = useState<string | null>(null);
-  const [showMap, setShowMap] = useState(false);
-  const [plan, setPlan] = useState<FillPlan | null>(null);
 
   useEffect(() => {
     if (!pdf || !host.current) return;
     setError(null);
     setNote(null);
-    setShowMap(false);
-    setPlan(null);
     // A fresh container per load: StrictMode or a quick reopen can overlap two loads.
     const container = document.createElement("div");
     container.className = "pdf-container";
@@ -75,6 +73,7 @@ export function PdfFormViewer() {
   }, [pdf, setPdfForm]);
 
   const fields = useMemo(() => pdfForm?.collectFields() ?? [], [pdfForm]);
+  useFillSync(pdfForm);
   const fieldCount = fields.length;
   const formRef = useMemo<FormRef | null>(
     () => (pdf ? { kind: "pdf", ref: "url" in pdf ? pdf.url : pdf.title } : null),
@@ -88,7 +87,11 @@ export function PdfFormViewer() {
     const values = Object.fromEntries(
       plan.items.filter((i) => text.has(i.field_id)).map((i) => [i.field_id, i.vault_key]),
     );
-    setNote(t.mapPreviewed(pdfForm.applyValues(values).applied.length));
+    const n = pdfForm.applyValues(values).applied.length;
+    // That apply replaced the previous one: put the user's answers back on top (#71).
+    const fill = useWorkspace.getState().fill;
+    if (fill) pdfForm.applyValues({ ...fill.answers, ...fill.typed }, { merge: true });
+    setNote(t.mapPreviewed(n));
   }
 
   async function download() {
@@ -121,10 +124,10 @@ export function PdfFormViewer() {
         )}
         {note && <span className="hint">{note}</span>}
         <span className="spacer" />
-        <button disabled={!fieldCount} onClick={() => setShowMap((v) => !v)}>
-          {showMap ? t.mapHide : t.mapAnalyse}
+        <button className={panelOpen ? "" : "primary"} disabled={!fieldCount} onClick={() => setPanelOpen(!panelOpen)}>
+          {panelOpen ? t.mapHide : t.mapAnalyse}
         </button>
-        {showMap && (
+        {panelOpen && (
           <button disabled={!plan?.items.length} onClick={preview}>{t.mapPreview}</button>
         )}
         <button disabled={!pdfForm || pdfForm.kind === "flat"} onClick={undo}>{t.pdfUndo}</button>
@@ -147,12 +150,14 @@ export function PdfFormViewer() {
       </div>
       {error && <p className="error">{t.pdfError}: {error}</p>}
       {pdfForm?.kind === "flat" && <p className="hint">{t.pdfFlatHint}</p>}
-      {showMap && formRef && (
-        <div className="pdf-mapping">
-          <FieldMapping form={formRef} fields={fields} onPlan={setPlan} />
-        </div>
-      )}
-      <div ref={host} className="pdf-host" />
+      <div className="pdf-body">
+        <div ref={host} className="pdf-host" />
+        {panelOpen && formRef && (
+          <aside className="fill-side">
+            <FillPanel title={pdf.title} form={formRef} fields={fields} pdfForm={pdfForm} />
+          </aside>
+        )}
+      </div>
     </div>
   );
 }

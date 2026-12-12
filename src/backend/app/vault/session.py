@@ -16,6 +16,7 @@ _VERIFIER_AD = b"vault-verifier"
 _lock = threading.Lock()
 _key: bytes | None = None
 _deadline: datetime | None = None
+_epoch = 0  # bumped whenever the key is dropped or set; consent grants are bound to it
 
 
 class VaultLocked(Exception):
@@ -32,15 +33,15 @@ def _idle() -> timedelta:
 
 def _expire_if_idle() -> None:
     """Caller holds _lock."""
-    global _key, _deadline
+    global _key, _deadline, _epoch
     if _deadline is not None and _now() >= _deadline:
-        _key, _deadline = None, None
+        _key, _deadline, _epoch = None, None, _epoch + 1
 
 
 def unlock(password: str) -> datetime:
     """First call initialises the vault (creates VaultMeta). Returns the auto-lock deadline.
     Raises ValueError on a wrong password."""
-    global _key, _deadline
+    global _key, _deadline, _epoch
     if not password:
         raise ValueError("Empty password")
     with AppSession() as db:
@@ -63,14 +64,14 @@ def unlock(password: str) -> datetime:
             if not ok:
                 raise ValueError("Wrong password")
     with _lock:
-        _key, _deadline = key, _now() + _idle()
+        _key, _deadline, _epoch = key, _now() + _idle(), _epoch + 1
         return _deadline
 
 
 def lock() -> None:
-    global _key, _deadline
+    global _key, _deadline, _epoch
     with _lock:
-        _key, _deadline = None, None
+        _key, _deadline, _epoch = None, None, _epoch + 1
 
 
 def current_key() -> bytes:
@@ -82,6 +83,14 @@ def current_key() -> bytes:
             raise VaultLocked()
         _deadline = _now() + _idle()
         return _key
+
+
+def epoch() -> int:
+    """Identifies the current unlock session. Changes on unlock, lock and idle expiry, so
+    anything bound to an epoch (consent grants) dies with the session that created it."""
+    with _lock:
+        _expire_if_idle()
+        return _epoch
 
 
 def is_initialised() -> bool:

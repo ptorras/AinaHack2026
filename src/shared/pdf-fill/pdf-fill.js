@@ -6,7 +6,15 @@
 //   form.kind                 "acroform" | "xfa" | "flat"
 //   form.collectFields()      FormField[] (app/schemas.py): never current values
 //   form.applyValues(values)  { field_id: string } → { applied, missing, invalid: [{ id, reason }] }
-//   form.undo()               → { restored }  (state before the last applyValues)
+//   form.applyValues(values, { merge: true })  add to the current fill instead of replacing it
+//   form.undo()               → { restored }  (state before the last applyValues, merges included)
+//   form.readValues(ids?)     { field_id: string } of non-empty current values (trusted side only:
+//                             the fill store and saving to the vault, never the agent; #71)
+//   form.onUserInput(cb)      cb(field_id) when the user edits a field by hand → unsubscribe()
+//   form.onUserFocus(cb)      cb(field_id) when the user focuses a field in the PDF → unsubscribe()
+//   form.pageOf(id)           1-based page number of a field (null if unknown)
+//   await form.focusField(id) scroll to the field, highlight it and put the cursor in it → found?
+//                             ({ focus: false }: scroll and highlight only, e.g. while typing in a panel)
 //   await form.save()         → Uint8Array of the filled PDF
 //   form.destroy()
 //
@@ -100,10 +108,12 @@ export async function openPdfForm({ pdfjsLib, viewerLib, container, source, asse
     }
   }
 
-  function applyValues(values) {
-    if (snapshot) undo(); // one level of undo: a new apply starts from the original document
+  function applyValues(values, { merge = false } = {}) {
+    // One level of undo: a new apply starts from the original document, unless it merges into
+    // the current fill (answers given one at a time, #71), in which case undo reverts them all.
+    if (snapshot && !merge) undo();
     const result = { applied: [], missing: [], invalid: [] };
-    const saved = [];
+    const saved = merge && snapshot ? snapshot : [];
     for (const [id, raw] of Object.entries(values || {})) {
       const f = byId.get(id);
       if (!f) {
@@ -146,6 +156,93 @@ export async function openPdfForm({ pdfjsLib, viewerLib, container, source, asse
     return { restored: touched.size };
   }
 
+  // Logical value of a field as text: checkboxes "true" or "", radios and selects their label.
+  function readOne(f) {
+    const label = (v) => f.options?.find((o) => o.value === String(v))?.label || String(v ?? "");
+    if (f.source === "acro") {
+      if (f.type === "checkbox") return f.widgets.some((w) => current(w.id, f)) ? "true" : "";
+      if (f.type === "radio") {
+        const on = f.widgets.find((w) => current(w.id, f) === true);
+        return on ? label(on.buttonValue) : "";
+      }
+      const v = current(f.widgets[0].id, f);
+      return f.type === "select" ? label(Array.isArray(v) ? v[0] : v) : String(v ?? "");
+    }
+    const v = current(f.id, f);
+    if (f.type === "checkbox") return v === f.on ? "true" : "";
+    if (f.type === "radio" || f.type === "select") return v == null || v === "" ? "" : label(v);
+    return String(v ?? "");
+  }
+
+  function readValues(ids) {
+    const out = {};
+    for (const id of ids ?? byId.keys()) {
+      const f = byId.get(id);
+      const v = f ? clean(readOne(f)) : "";
+      if (v) out[id] = v;
+    }
+    return out;
+  }
+
+  // Map a DOM control back to its field: AcroForm widgets carry data-element-id, XFA fieldid.
+  const byWidget = new Map();
+  const byDom = new Map();
+  for (const f of fields) {
+    if (f.source === "acro") for (const w of f.widgets) byWidget.set(String(w.id), f.id);
+    else for (const d of f.domIds) byDom.set(String(d), f.id);
+  }
+  function fieldOf(target) {
+    const el = target?.closest?.("[data-element-id], [fieldid]");
+    if (!el) return null;
+    return byWidget.get(el.getAttribute("data-element-id")) ?? byDom.get(el.getAttribute("fieldid")) ?? null;
+  }
+
+  function listen(events, cb) {
+    const handler = (e) => {
+      const id = fieldOf(e.target);
+      if (id) cb(id);
+    };
+    for (const ev of events) container.addEventListener(ev, handler);
+    return () => {
+      for (const ev of events) container.removeEventListener(ev, handler);
+    };
+  }
+
+  // pdf.js writes the value into its storage in the control's own listener, which runs before
+  // this bubbling one, so readValues() already sees it.
+  const onUserInput = (cb) => listen(["input", "change"], cb);
+  const onUserFocus = (cb) => listen(["focusin"], cb);
+
+  function pageOf(id) {
+    const f = byId.get(id);
+    if (!f) return null;
+    if (f.source === "acro") return Math.min(...f.widgets.map((w) => w.page)) || null;
+    return f.page || null;
+  }
+
+  let focusTimer = null;
+  async function focusField(id, { timeout = 3000, focus = true } = {}) {
+    const f = byId.get(id);
+    if (!f) return false;
+    const page = pageOf(id);
+    // Bring the page into view first: pages render lazily, so the field's control may not exist yet.
+    if (page && !domFor(f).length) viewer.scrollPageIntoView({ pageNumber: page });
+    const start = Date.now();
+    let el = null;
+    while (!(el = domFor(f)[0]?.[1]) && Date.now() - start < timeout) {
+      await new Promise((r) => setTimeout(r, 50));
+    }
+    if (!el) return false;
+    el.scrollIntoView({ block: "center", behavior: "smooth" });
+    if (focus) el.focus({ preventScroll: true });
+    for (const [, e] of domFor(f)) e.classList.add("aina-focus");
+    clearTimeout(focusTimer);
+    focusTimer = setTimeout(() => {
+      for (const [, e] of domFor(f)) e.classList.remove("aina-focus");
+    }, 1600);
+    return true;
+  }
+
   return {
     kind,
     collectFields: () =>
@@ -158,6 +255,11 @@ export async function openPdfForm({ pdfjsLib, viewerLib, container, source, asse
       })),
     applyValues,
     undo,
+    readValues,
+    onUserInput,
+    onUserFocus,
+    pageOf,
+    focusField,
     save: () => pdf.saveDocument(),
     destroy: () => {
       viewer.setDocument(null);
@@ -196,7 +298,7 @@ async function extractAcroForm(pdf) {
         };
         byName.set(a.fieldName, f);
       }
-      f.widgets.push({ id: a.id, buttonValue: a.buttonValue });
+      f.widgets.push({ id: a.id, buttonValue: a.buttonValue, page: p });
       f.initial.set(a.id, f.type === "radio" ? a.fieldValue === a.buttonValue
         : f.type === "checkbox" ? a.fieldValue === a.exportValue : a.fieldValue);
       if (f.type === "radio" && a.buttonValue && !f.options.some((o) => o.value === a.buttonValue)) {
@@ -216,7 +318,7 @@ function xfaText(node) {
 
 function extractXfa(pdf) {
   const byKey = new Map();
-  const walk = (node, parent) => {
+  const walk = (node, parent, page) => {
     if (!node || typeof node !== "object") return;
     const attrs = node.attributes || {};
     if (CONTROLS.includes(node.name) && (attrs.dataId || attrs.fieldId)) {
@@ -234,6 +336,7 @@ function extractXfa(pdf) {
           type,
           label: (type === "radio" ? attrs["aria-label"] : caption || attrs["aria-label"]) || attrs.title || key,
           source: "xfa",
+          page,
           domIds: [],
           initial: attrs.value ?? (typeof node.value === "string" ? node.value : undefined),
           options:
@@ -252,8 +355,9 @@ function extractXfa(pdf) {
         f.options.push({ value: String(attrs.xfaOn), label: caption || String(attrs.xfaOn) });
       }
     }
-    for (const c of node.children || []) walk(c, node);
+    for (const c of node.children || []) walk(c, node, page);
   };
-  walk(pdf.allXfaHtml, null);
+  // The root's children are the pages, in order.
+  (pdf.allXfaHtml?.children || []).forEach((pageNode, i) => walk(pageNode, pdf.allXfaHtml, i + 1));
   return [...byKey.values()];
 }

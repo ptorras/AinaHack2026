@@ -2,7 +2,14 @@ from fastapi import APIRouter, HTTPException, Query
 
 from app.catalogue import service
 from app.catalogue.search import SearchFilters
-from app.schemas import CategoryNode, ProcedureDetail, ProcedureFlow, ProcedureSummary
+from app.schemas import (
+    CategoryNode,
+    FinderResult,
+    FindRequest,
+    ProcedureDetail,
+    ProcedureFlow,
+    ProcedureSummary,
+)
 
 router = APIRouter(prefix="/procedures", tags=["procedures"])
 
@@ -14,10 +21,21 @@ def search(
     profile: str | None = None,
     online: bool | None = None,
     organism: str | None = None,
+    tipus: str | None = Query(None, description="Procedure type, e.g. 'Registres'"),
     limit: int = Query(20, le=200),
 ):
-    filters = SearchFilters(category=category, profile=profile, online=online, organism=organism)
+    filters = SearchFilters(
+        category=category, profile=profile, online=online, organism=organism, tipus=tipus
+    )
     return service.search_procedures(q, filters, limit)
+
+
+@router.post("/find", response_model=FinderResult)
+def find(body: FindRequest):
+    """Procedure finder (#93): a request in the user's own words → up to 3 procedures."""
+    from app.agents.procedure_finder import find_procedure
+
+    return find_procedure(body.request)
 
 
 @router.get("/categories", response_model=list[CategoryNode])
@@ -35,4 +53,7 @@ def detail(procedure_id: str):
 
 @router.get("/{procedure_id}/flow", response_model=ProcedureFlow)
 def flow(procedure_id: str, modality: str | None = None):
-    return service.get_flow(procedure_id, modality)
+    try:
+        return service.get_flow(procedure_id, modality)
+    except LookupError as e:
+        raise HTTPException(404, str(e)) from None

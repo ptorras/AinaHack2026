@@ -1,8 +1,9 @@
 """Shared API contracts. Mirrored in src/frontend/src/api/types.ts; change both together.
 
-Privacy rule (D5/D6): no model in this file that is sent to the agent may carry a vault value.
-Only `VaultEntryWrite`, `RevealedValue` and `ExtensionFillValues` carry values, and they travel
-only between the backend and the UI or the extension.
+Privacy rule (D5/D6/D7): no model in this file that is sent to the agent may carry a personal
+value. Only `VaultEntryWrite`, `RevealedValue`, `ExtensionFillValues` and `FormFillRequest` carry
+values, and they travel only between the backend and the UI or the extension. Everything reachable
+from `WorkspaceContext` and `UIAction` is value-free (tests/test_schemas_privacy.py).
 """
 
 from __future__ import annotations
@@ -11,7 +12,7 @@ from datetime import date, datetime
 from enum import StrEnum
 from typing import Any, Literal
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator, model_validator
 
 # --------------------------------------------------------------------------- catalogue
 
@@ -32,6 +33,37 @@ class CategoryNode(BaseModel):
     path: list[str]
     count: int = 0
     children: list[CategoryNode] = Field(default_factory=list)
+
+
+class FindRequest(BaseModel):
+    """A request in the user's own words, for the procedure finder (#93)."""
+
+    request: str
+
+
+class FoundProcedure(BaseModel):
+    id: str
+    title: str
+    url: str | None = Field(None, description="Official page, from the catalogue")
+    reason: str = Field("", description="Why it fits the request, one sentence by the model")
+
+
+class FinderSearch(BaseModel):
+    """One literal search the finder ran: its arguments and the ids it returned."""
+
+    query: str
+    tipus: str | None = None
+    profile: str | None = None
+    results: list[str] = Field(default_factory=list)
+
+
+class FinderResult(BaseModel):
+    procedures: list[FoundProcedure] = Field(default_factory=list, description="Best first, at most 3")
+    question: str | None = Field(None, description="Clarifying question when the request is ambiguous")
+    searches: list[FinderSearch] = Field(default_factory=list)
+    fallback: Literal["model_unavailable", "no_answer"] | None = Field(
+        None, description="Set when the result is the plain search instead of the model's answer"
+    )
 
 
 class Channel(BaseModel):
@@ -121,27 +153,132 @@ class VaultKeyMeta(BaseModel):
     """Everything the agent may know about a vault entry. Never includes the value."""
 
     id: int
-    key: str = Field(..., examples=["identity.nif"])
+    key: str = Field(..., examples=["identitat.nif"])
     value_type: ValueType = ValueType.STRING
-    description: str = ""
+    label: str = Field("", description="The key's label (vault_keys)")
+    description: str = Field("", description="The key's description (vault_keys), not per entry")
     created_at: datetime
     expires_at: date | None = None
-    source: str | None = Field(None, description="Provenance: 'manual', 'case:12', 'doc:3'")
+    # Read side stays a plain string, so entries written before #83 (`doc:N`, `case:N`) still load.
+    source: str | None = Field(None, description="Provenance: manual | snapshot | form")
     has_value: bool = True
 
 
-class VaultEntryWrite(BaseModel):
-    key: str
+EntrySource = Literal["manual", "snapshot", "form"]  # app.vault.keys.ENTRY_SOURCES
+
+
+KeyOrigin = Literal["seed", "user", "snapshot"]
+AliasOrigin = Literal["seed", "generated", "learned", "merged"]
+
+
+class VaultKeyCreate(BaseModel):
+    """A key definition to add (a confirmed suggestion, a snapshot key, or an inline `define`).
+    `name` may be Catalan words: the id is `namespace.slug(name)` (vault-keys.md §2)."""
+
+    namespace: str = Field(..., examples=["vehicle"])
+    name: str = Field(..., examples=["Matrícula"])
+    label: str = Field(..., min_length=1, examples=["Matrícula del vehicle"])
+    description: str = Field("", examples=["Matrícula del vehicle de la persona."])
     value_type: ValueType = ValueType.STRING
-    value: str
+    aliases: list[str] = Field(default_factory=list, examples=[["matrícula del vehículo"]])
+
+    @property
+    def key(self) -> str:
+        from app.vault.keys import make_key
+
+        return make_key(self.namespace, self.name)
+
+    @model_validator(mode="after")
+    def _valid_key(self) -> VaultKeyCreate:
+        from app.vault.keys import key_error
+
+        if self.value_type == ValueType.FILE:
+            raise ValueError("Encara no es poden desar fitxers al dipòsit")
+        if (error := key_error(self.key)) is not None:
+            raise ValueError(error)
+        return self
+
+
+class VaultKeyPatch(BaseModel):
+    label: str | None = Field(None, min_length=1)
     description: str | None = None
+    value_type: ValueType | None = Field(None, description="Only while the key has no entry")
+
+
+class VaultKeyMerge(BaseModel):
+    into: str = Field(..., examples=["contacte.telefon"])
+    keep: Literal["source", "target"] | None = Field(
+        None, description="Which value survives when both keys have one; required then"
+    )
+
+
+class VaultKeyDef(BaseModel):
+    """A key definition as the catalogue serves it. Metadata only."""
+
+    key: str
+    label: str
+    description: str
+    value_type: ValueType
+    origin: KeyOrigin
+    status: Literal["active", "merged"] = "active"
+    merged_into: str | None = None
+    aliases: list[str] = Field(default_factory=list)
+    has_entry: bool = False
+
+
+class KeyCandidate(BaseModel):
+    """A key definition found by the vault key search (#85). Metadata only."""
+
+    key: str
+    label: str
+    description: str
+    value_type: ValueType
+    score: float = Field(..., description="Fused rank score; higher is better")
+    exact: bool = Field(False, description="The query equals the key's label or an alias")
+    signals: dict[str, float] = Field(default_factory=dict)
+
+
+class KeySuggestRequest(BaseModel):
+    description: str = Field(..., min_length=1, max_length=500,
+                             examples=["El número de la meva targeta de transport metropolità"])
+    value_type: ValueType | None = Field(None, description="Restricts candidates and the proposal")
+
+
+class KeySuggestion(BaseModel):
+    """The key-naming agent's answer (#86). `key` on reuse; `candidates` on ask (and the chosen one on reuse);
+    `new` on new and ask."""
+
+    decision: Literal["reuse", "new", "ask"]
+    key: str | None = None
+    candidates: list[KeyCandidate] = Field(default_factory=list)
+    new: VaultKeyCreate | None = None
+    probabilities: dict[str, float] = Field(default_factory=dict, description="key or 'none' → p")
+    decided_by: Literal["exact", "decision_model", "chat_model", "fallback", "empty"]
+    generated_by: Literal["chat_model", "slug"] | None = None
+
+
+class VaultEntryWrite(BaseModel):
+    key: str = Field(..., examples=["identitat.nif"])
+    value_type: ValueType | None = Field(None, description="Defaults to the key's; must match it")
+    value: str
     expires_at: date | None = None
-    source: str | None = "manual"
+    source: EntrySource = "manual"
+    define: VaultKeyCreate | None = Field(
+        None, description="Define the key in the same call when it does not exist yet"
+    )
+
+    @field_validator("key")
+    @classmethod
+    def _valid_key(cls, key: str) -> str:
+        from app.vault.keys import key_error
+
+        if (error := key_error(key)) is not None:
+            raise ValueError(error)
+        return key
 
 
 class VaultEntryUpdate(BaseModel):
     value: str | None = None
-    description: str | None = None
     expires_at: date | None = None
 
 
@@ -182,6 +319,11 @@ class FormField(BaseModel):
 class FormRef(BaseModel):
     kind: Literal["pdf", "web", "docx", "xlsx"]
     ref: str = Field(..., description="Stored file id, URL or page URL for web forms")
+    pdf_kind: Literal["acroform", "xfa", "flat"] | None = Field(
+        None,
+        description="PDFs only, set on upload/fetch. acroform: filled server-side (/forms/fill). "
+        "xfa: filled in the browser viewer (/forms/fill-values). flat: filled by hand.",
+    )
 
 
 class FillPlanItem(BaseModel):
@@ -193,7 +335,107 @@ class FillPlanItem(BaseModel):
 class FillPlan(BaseModel):
     form: FormRef
     items: list[FillPlanItem] = Field(default_factory=list)
-    missing: list[str] = Field(default_factory=list, description="field_ids with no vault key")
+    missing: list[str] = Field(
+        default_factory=list,
+        description="field_ids with no usable value: unmapped ones, plus mapped ones whose key "
+        "has no (unexpired) entry. The latter are also in `items`.",
+    )
+
+
+class FillFieldStatus(StrEnum):
+    """Where a field of the open form stands (D7). Never says what the value is."""
+
+    AUTOFILL = "autofill"  # mapped to a vault key that has a usable value
+    MISSING_VALUE = "missing_value"  # mapped to a key, but the vault has no usable value
+    UNMAPPED = "unmapped"  # no vault key ("cap" in the mapping table)
+    ANSWERED = "answered"  # the user gave a value: fill panel or typed into the form
+    SKIPPED = "skipped"  # the user chose not to answer
+
+
+class FillFieldState(FormField):
+    """A field of the open form as the agent sees it: descriptor + status + key name, no value."""
+
+    status: FillFieldStatus
+    vault_key: str | None = None
+
+
+class FillContext(BaseModel):
+    """The form being filled, as sent to the agent in `WorkspaceContext.fill`. Value-free."""
+
+    form: FormRef
+    fields: list[FillFieldState] = Field(default_factory=list)
+    focus_field_id: str | None = Field(
+        None, description='The field the user is asking about (#80): what "this field" means'
+    )
+
+    @classmethod
+    def from_plan(cls, fields: list[FormField], plan: FillPlan) -> FillContext:
+        """Initial statuses from the mapping agent's plan (before the user answers anything)."""
+        keys = {i.field_id: i.vault_key for i in plan.items}
+        missing = set(plan.missing)
+        states = []
+        for f in fields:
+            key = keys.get(f.field_id)
+            if key is None:
+                status = FillFieldStatus.UNMAPPED
+            elif f.field_id in missing:
+                status = FillFieldStatus.MISSING_VALUE
+            else:
+                status = FillFieldStatus.AUTOFILL
+            states.append(FillFieldState(**f.model_dump(), status=status, vault_key=key))
+        return cls(form=plan.form, fields=states)
+
+    def pending(self) -> list[FillFieldState]:
+        """Fields the agent may still ask for."""
+        return [f for f in self.fields if f.status in _ASKABLE]
+
+
+_ASKABLE = {FillFieldStatus.MISSING_VALUE, FillFieldStatus.UNMAPPED, FillFieldStatus.SKIPPED}
+
+
+class ExplainRequest(BaseModel):
+    """`/forms/explain` (#78): field descriptors only, never values."""
+
+    form: FormRef
+    fields: list[FormField]
+    procedure_title: str | None = None
+
+
+class FieldExplanations(BaseModel):
+    explanations: dict[str, str] = Field(
+        default_factory=dict, description="field_id → Catalan text"
+    )
+
+
+class FieldTurn(BaseModel):
+    role: Literal["user", "assistant"]
+    content: str
+
+
+class FieldQuestion(BaseModel):
+    """`/forms/ask` (#80): a free question about one field. Redacted before the LLM sees it."""
+
+    form: FormRef
+    field: FormField
+    question: str = Field("", description='Empty: the automatic first help when the "?" opens')
+    explanation: str | None = None
+    procedure_title: str | None = None
+    history: list[FieldTurn] = Field(default_factory=list, description="Earlier turns about it")
+
+
+class FieldAnswer(BaseModel):
+    answer: str
+    redacted: bool = False
+    error: str | None = None
+
+
+class MissingValueRequest(BaseModel):
+    """Payload of the `request_missing_value` UI action: the fields to highlight in the fill panel.
+    Built by the backend from `WorkspaceContext.fill`, so the agent cannot invent fields."""
+
+    form: FormRef
+    fields: list[FormField]
+    reason: str | None = None
 
 
 class FillConsent(BaseModel):
@@ -210,8 +452,18 @@ class FillRequest(BaseModel):
     consent_token: str
 
 
+class FormFillRequest(FillRequest):
+    """`/forms/fill` only. `answers` are values the user typed for fields the vault could not
+    fill (fill panel or the form itself, D7). They come from the trusted UI, are written
+    into the file and never logged, stored or sent to the agent. Saving them to the vault is a
+    separate, explicit user action."""
+
+    answers: dict[str, str] = Field(default_factory=dict, description="field_id → typed value")
+
+
 class ExtensionFillValues(BaseModel):
-    """Returned only to the paired extension, only for approved fields."""
+    """Returned only to the web UI (/forms/fill-values) or the paired extension, only for
+    approved fields."""
 
     values: dict[str, str]
 
@@ -258,6 +510,7 @@ class WorkspaceContext(BaseModel):
     step_id: str | None = None
     case_id: int | None = None
     filters: dict[str, Any] = Field(default_factory=dict)
+    fill: FillContext | None = Field(None, description="The form being filled, if any (D7)")
 
 
 class UIActionType(StrEnum):
@@ -267,6 +520,7 @@ class UIActionType(StrEnum):
     SET_STEP_STATUS = "set_step_status"
     OPEN_FILL = "open_fill"
     REQUEST_MISSING_VALUE = "request_missing_value"
+    LEAVE_SCOPE = "leave_scope"
 
 
 class UIAction(BaseModel):
@@ -274,11 +528,25 @@ class UIAction(BaseModel):
     payload: dict[str, Any] = Field(default_factory=dict)
 
 
+class ChatScope(StrEnum):
+    """Which conversation thread a chat request belongs to (#20). Derived from WorkspaceContext:
+    `fill` set → fill, else `procedure_id` set → procedure, else discovery. Each scope has its own
+    history, prompt and tools; nothing but the context crosses scopes. Field questions (#80) are a
+    fourth scope served by `/forms/ask`."""
+
+    DISCOVERY = "discovery"
+    PROCEDURE = "procedure"
+    FILL = "fill"
+
+
 class ChatMessage(BaseModel):
     role: Literal["user", "assistant"]
     content: str
     procedure_id: str | None = None
     step_id: str | None = None
+    thread: str | None = Field(
+        None, description="Frontend thread key (discovery, proc:<id>, fill:<ref>); not used here"
+    )
 
 
 class ChatRequest(BaseModel):
@@ -290,4 +558,5 @@ class ChatRequest(BaseModel):
 class ChatResponse(BaseModel):
     message: ChatMessage
     ui_actions: list[UIAction] = Field(default_factory=list)
+    scope: ChatScope = ChatScope.DISCOVERY
     redacted: bool = Field(False, description="True if personal data was stripped from input")

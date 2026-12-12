@@ -4,17 +4,37 @@ vault/service.py). `ui_*` tools (and `request_missing_values`) do not act; they 
 returned to the frontend as UIAction objects.
 
 The chat loop uses `schemas()` for the `tools=` argument and `call()` to run a tool call; `call()`
-never raises, so a failing tool becomes an error result the model can recover from.
+never raises, so a failing tool becomes an error result the model can recover from. The loop passes
+the request's `WorkspaceContext` to `call()`; tools that need it (e.g. `request_missing_values`,
+which builds its payload from `context.fill`) read it with `current_context()`. It is not a tool
+parameter, so the model cannot forge it.
 """
 
 import json
 from collections.abc import Callable
+from contextvars import ContextVar
 from dataclasses import dataclass
 from typing import Any
 
 from pydantic import BaseModel
 
-from app.schemas import FormRef, StepStatus, UIAction, UIActionType
+from app.catalogue.search import PROCEDURE_TYPES
+from app.schemas import (
+    FormField,
+    FormRef,
+    MissingValueRequest,
+    StepStatus,
+    UIAction,
+    UIActionType,
+    WorkspaceContext,
+)
+
+_CONTEXT: ContextVar[WorkspaceContext | None] = ContextVar("workspace_context", default=None)
+
+
+def current_context() -> WorkspaceContext | None:
+    """The WorkspaceContext of the chat request whose tool call is running."""
+    return _CONTEXT.get()
 
 
 @dataclass
@@ -57,8 +77,11 @@ def tool(
     return decorator
 
 
-def schemas() -> list[dict[str, Any]]:
-    return [t.schema() for t in REGISTRY.values()]
+def schemas(names: list[str] | None = None) -> list[dict[str, Any]]:
+    """Tool schemas for `tools=`: all of them, or only `names` (a chat scope's toolset)."""
+    if names is None:
+        return [t.schema() for t in REGISTRY.values()]
+    return [REGISTRY[n].schema() for n in names if n in REGISTRY]
 
 
 @dataclass
@@ -67,8 +90,20 @@ class ToolResult:
     ui_action: UIAction | None = None
 
 
-def call(name: str, arguments: str | dict[str, Any] | None) -> ToolResult:
+def call(
+    name: str,
+    arguments: str | dict[str, Any] | None,
+    context: WorkspaceContext | None = None,
+) -> ToolResult:
     """Run one tool call from the model. Errors become `{"error": ...}` results."""
+    token = _CONTEXT.set(context)
+    try:
+        return _call(name, arguments)
+    finally:
+        _CONTEXT.reset(token)
+
+
+def _call(name: str, arguments: str | dict[str, Any] | None) -> ToolResult:
     t = REGISTRY.get(name)
     if t is None:
         return _error(f"unknown tool {name!r}")
@@ -139,12 +174,25 @@ def _obj(properties: dict[str, Any], required: list[str] | None = None) -> dict[
 @tool(
     "search_procedures",
     "Search the catalogue of Generalitat de Catalunya procedures (tràmits). Returns summaries "
-    "with id, title and categories. Use it before answering any question about a procedure.",
+    "with id, title and categories, best match first; editions of a yearly call appear once, as "
+    "the latest edition. Use it before answering any question about a procedure. Filters are "
+    "optional: add `tipus` or `profile` only when the user's request makes them clear.",
     _obj(
         {
             "query": {"type": "string", "description": "Free text in Catalan"},
             **_FILTERS,
-            "limit": {"type": "integer", "minimum": 1, "maximum": 20, "default": 8},
+            "tipus": {
+                "type": "string",
+                "enum": list(PROCEDURE_TYPES),
+                "description": "Procedure type, e.g. 'Ajuts, beques i subvencions' for grants",
+            },
+            "limit": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 20,
+                "default": 8,
+                "description": "Number of results",
+            },
         },
         ["query"],
     ),
@@ -155,12 +203,17 @@ def search_procedures(
     profile: str | None = None,
     online: bool | None = None,
     organism: str | None = None,
+    tipus: str | None = None,
     limit: int = 8,
 ):
     from app.catalogue import service
     from app.catalogue.search import SearchFilters
 
-    filters = SearchFilters(category=category, profile=profile, online=online, organism=organism)
+    if tipus is not None and tipus not in PROCEDURE_TYPES:
+        raise ValueError(f"unknown tipus {tipus!r}")
+    filters = SearchFilters(
+        category=category, profile=profile, online=online, organism=organism, tipus=tipus
+    )
     return service.search_procedures(query, filters, min(max(int(limit), 1), 20))
 
 
@@ -190,8 +243,22 @@ def get_flow(procedure_id: str, modality_id: str | None = None):
 
 
 @tool(
+    "find_procedure",
+    "Find the procedure for a request in the user's own words (e.g. 'Ha mort el meu pare'). Runs "
+    "several literal searches with official wording and returns up to 3 procedures with their "
+    "official URL and why each fits, or a clarifying question when the request is ambiguous. "
+    "Prefer it to search_procedures for requests that do not name the procedure.",
+    _obj({"request": {"type": "string", "description": "The user's request, as written"}}, ["request"]),
+)
+def find_procedure(request: str):
+    from app.agents.procedure_finder import find_procedure as run
+
+    return run(request)
+
+
+@tool(
     "list_vault_keys",
-    "Which personal data keys the user has stored (e.g. identity.nif), with expiry. "
+    "Which personal data keys the user has stored (e.g. identitat.nif), with expiry. "
     "Never returns the values themselves.",
     _obj({}),
 )
@@ -224,12 +291,23 @@ def _ui(action: UIActionType, **payload: Any) -> UIAction:
 
 @tool(
     "request_missing_values",
-    "Open the secure input dialog so the user types data that is not in the vault. Use this "
-    "instead of ever asking for personal data in the chat.",
+    "Ask the user for fields of the open form that the vault could not fill (status "
+    "missing_value or unmapped in the workspace context). Highlights them in the fill panel "
+    "next to the form, where the user types the values; you never see them, only the new statuses. "
+    "Group related fields (e.g. the whole address) in one call. Never ask for personal data in "
+    "the chat text itself.",
     _obj(
         {
-            "field_ids": {"type": "array", "items": _STR, "minItems": 1},
-            "reason": {"type": "string", "description": "Short explanation shown to the user"},
+            "field_ids": {
+                "type": "array",
+                "items": _STR,
+                "minItems": 1,
+                "description": "field_ids from the open form in the workspace context",
+            },
+            "reason": {
+                "type": "string",
+                "description": "Short Catalan explanation shown on the card",
+            },
         },
         ["field_ids"],
     ),
@@ -238,7 +316,19 @@ def _ui(action: UIActionType, **payload: Any) -> UIAction:
 def request_missing_values(field_ids: list[str], reason: str | None = None):
     if not field_ids:
         raise ValueError("field_ids must not be empty")
-    return _ui(UIActionType.REQUEST_MISSING_VALUE, field_ids=list(field_ids), reason=reason)
+    ctx = current_context()
+    if ctx is None or ctx.fill is None:
+        raise ValueError("no form is open in the workspace")
+    askable = {f.field_id: f for f in ctx.fill.pending()}
+    unknown = [i for i in field_ids if i not in askable]
+    if unknown:
+        raise ValueError(f"not pending fields of the open form: {unknown}")
+    fields = [
+        FormField.model_validate(askable[i].model_dump(include=set(FormField.model_fields)))
+        for i in dict.fromkeys(field_ids)
+    ]
+    req = MissingValueRequest(form=ctx.fill.form, fields=fields, reason=reason)
+    return UIAction(type=UIActionType.REQUEST_MISSING_VALUE, payload=req.model_dump(mode="json"))
 
 
 @tool(
@@ -303,4 +393,24 @@ def ui_set_step_status(step_id: str, status: str):
 )
 def ui_open_fill(form_ref: dict[str, Any], step_id: str | None = None):
     form = FormRef.model_validate(form_ref)
-    return _ui(UIActionType.OPEN_FILL, form_ref=form.model_dump(), step_id=step_id)
+    return _ui(UIActionType.OPEN_FILL, form_ref=form.model_dump(exclude_none=True), step_id=step_id)
+
+
+@tool(
+    "ui_leave_scope",
+    "Move the user out of the current conversation when the request belongs elsewhere: "
+    "to='procedure' closes the open form and goes back to its procedure; to='discovery' closes "
+    "the procedure to search for another one. Use it instead of handling an out-of-scope request.",
+    _obj(
+        {
+            "to": {"type": "string", "enum": ["procedure", "discovery"]},
+            "reason": {"type": "string", "description": "Short Catalan explanation for the user"},
+        },
+        ["to"],
+    ),
+    ui_action=UIActionType.LEAVE_SCOPE,
+)
+def ui_leave_scope(to: str, reason: str | None = None):
+    if to not in ("procedure", "discovery"):
+        raise ValueError(f"unknown scope {to!r}")
+    return _ui(UIActionType.LEAVE_SCOPE, to=to, reason=reason)

@@ -15,11 +15,19 @@ class Settings(BaseSettings):
     llm_model: str = "prelude-9b"
     llm_api_key: str = ""
     llm_extraction_model: str = ""
+    # Search (D12, design/backend/search.md). An empty model switches that stage off.
+    embedding_model: str = "qwen3-embedding"
+    # Seconds for a query embedding (or a rerank) before falling back. The endpoint took ~10 s
+    # per embedding on 2026-12-12; the cooldown in search/embeddings.py limits the cost of failures.
+    embedding_timeout: float = 12.0
+    decision_model: str = "catdecide-1"  # reuse / new / ask for vault keys (#86); empty: chat model
+    rerank_model: str = "rerank"  # reorders the top 20 procedures; MRR 0.29 → 0.68 on natural queries
 
     data_dir: Path = BACKEND_DIR / "../../data"
     gencat_dataset_url: str = "https://analisi.transparenciacatalunya.cat/resource/mpt8-vn6c.json"
 
     vault_idle_lock_minutes: int = 15
+    consent_ttl_seconds: int = 300  # how long a fill approval stays redeemable (D6)
     # Development helpers such as /api/dev/vault/snapshots. Never enable outside a dev machine.
     dev_mode: bool = False
     cors_origins: str = "http://localhost:5173"  # comma-separated

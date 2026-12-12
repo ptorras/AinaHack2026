@@ -1,6 +1,6 @@
-# Backend: vault keys as an open set (draft, #60)
+# Backend: vault keys as an open set (#60)
 
-Status: **draft for discussion**. Replaces the "shared taxonomy" part of D8 once agreed.
+Status: **implemented** in #83–#87 (catalogue, search, naming agent, Vault tab). D8 describes the result.
 
 **Scope:** data entered **manually** (Vault tab) and **pre-set** data (seed catalogue, dev snapshots). Data from uploaded documents (#31) and from filling forms (#21, #26) come later. They are covered only in "Later" at the end, to keep today's contracts compatible with them.
 
