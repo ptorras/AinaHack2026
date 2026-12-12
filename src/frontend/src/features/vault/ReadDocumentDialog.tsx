@@ -1,17 +1,55 @@
-// "Llegeix les dades del document" (#155): the data found in a stored PDF's form fields, one row
-// per field, to review and save to the vault. Each row says where its value goes (the mapping
-// agent's key, or the key-naming agent's answer for an unmapped field), and asks before replacing
-// a value the vault already holds. Saves are recorded as read from this document.
+// "Llegeix les dades del document" (#155): the data found in a stored PDF's form fields, to review
+// and save to the vault. The vault is unlocked here (reading the document needs it), so each value
+// is compared with what the vault already holds, and the rows say exactly what a save would do:
+//   - new: a known key with no value yet. Ticked: reusable data is what the vault is for.
+//   - changed: the key holds a different value. Shows both; unticked: updating is the user's call.
+//   - same: the vault already has it. Nothing to do.
+//   - other: no known key fits (often data for this procedure only). Unticked, folded away.
+// "Known key": the mapping agent's key, or the key-naming agent's `reuse` of a catalogue key for an
+// unmapped field. Both agents see the fields' wording only, never a value. Saves are recorded as
+// read from this document.
 import { useEffect, useMemo, useRef, useState } from "react";
 import { ApiError, api } from "../../api/client";
 import type { VaultDocumentMeta } from "../../api/types";
 import { t } from "../../i18n/ca";
 import { SaveChoice } from "../fill/SaveToVault";
-import { createVaultSave, type SaveCandidate } from "../fill/vaultSave";
+import { createVaultSave, normalise, type SaveCandidate, type VaultSaveStore } from "../fill/vaultSave";
 import { readDocumentData, type DocumentData } from "./documentRead";
 import { UnlockScreen } from "./UnlockScreen";
 
-type Load = { state: "loading" } | { state: "error"; message: string } | { state: "ready"; data: DocumentData };
+type Load =
+  | { state: "loading"; step: "reading" | "comparing" }
+  | { state: "error"; message: string }
+  | { state: "ready"; data: DocumentData; rows: Row[] };
+
+type Kind = "new" | "changed" | "same" | "other";
+interface Row {
+  c: SaveCandidate;
+  kind: Kind;
+  /** The known key the value goes to, if any. */
+  key: string | null;
+  /** The vault's current value of that key (changed and same rows). */
+  current?: string;
+}
+
+/** Sort the document's data against the vault: needs the store's catalogue and entries loaded. */
+async function classify(store: VaultSaveStore, candidates: SaveCandidate[]): Promise<Row[]> {
+  // Unmapped fields: does the wording match a key the vault already knows?
+  await store.getState().suggest(candidates.filter((c) => !c.key).map((c) => c.field));
+  const { naming, entries, catalog } = store.getState();
+  return Promise.all(
+    candidates.map(async (c): Promise<Row> => {
+      const n = naming[c.field.field_id];
+      const key = c.key ?? (n?.state === "ready" && n.suggestion.decision === "reuse" ? n.suggestion.key ?? null : null);
+      if (!key) return { c, kind: "other", key: null };
+      const entry = entries.get(key);
+      if (!entry) return { c, kind: "new", key };
+      const current = (await api.vault.reveal(entry.id)).value; // audited as a reveal
+      const value = normalise(c.value, catalog?.get(key)?.value_type ?? "string");
+      return { c, kind: value !== null && value === current.trim() ? "same" : "changed", key, current };
+    }),
+  );
+}
 
 export function ReadDocumentDialog({ doc, title, onClose, onLocked }: {
   doc: VaultDocumentMeta;
@@ -19,20 +57,20 @@ export function ReadDocumentDialog({ doc, title, onClose, onLocked }: {
   onClose: () => void;
   onLocked: () => void;
 }) {
-  const [load, setLoad] = useState<Load>({ state: "loading" });
+  const [load, setLoad] = useState<Load>({ state: "loading", step: "reading" });
   const [saved, setSaved] = useState<Record<string, string>>({}); // field → key it was saved to
   const [busy, setBusy] = useState(false);
   const [result, setResult] = useState<{ saved: number; review: number } | null>(null);
-  // The store reads the current rows through this ref: it is made once per dialog.
-  const rows = useRef<SaveCandidate[]>([]);
+  // The store reads the current candidates through this ref: it is made once per dialog.
+  const pending = useRef<SaveCandidate[]>([]);
   const store = useMemo(
     () =>
       createVaultSave({
         ref: () => `vault-document:${doc.id}`,
-        candidates: () => rows.current,
+        candidates: () => pending.current,
         source: { source: "document", source_document_id: doc.id },
         onSaved: (id, key) => {
-          rows.current = rows.current.filter((c) => c.field.field_id !== id);
+          pending.current = pending.current.filter((c) => c.field.field_id !== id);
           setSaved((s) => ({ ...s, [id]: key })); // the vault API announces the write itself
         },
       }),
@@ -42,41 +80,30 @@ export function ReadDocumentDialog({ doc, title, onClose, onLocked }: {
 
   useEffect(() => {
     let cancelled = false;
-    readDocumentData(doc.id).then(
-      async (data) => {
-        if (cancelled) return;
-        rows.current = data.candidates;
-        setLoad({ state: "ready", data });
-        // Conservative: only reusable data starts ticked, i.e. fields the mapping agent matched to
-        // a catalogue key that holds no value yet. A key with a value is offered unticked
-        // (replacing it is the user's call), and so is every unmapped field: most of a form's data
-        // only matters for its own procedure, so keeping it is opt-in.
-        if (!(await store.getState().load())) return;
-        const { entries } = store.getState();
-        for (const c of data.candidates)
-          if (c.key && !entries.has(c.key)) store.getState().setChecked(c.field.field_id, true);
-      },
-      (e) => {
-        if (cancelled) return;
-        if (e instanceof ApiError && e.locked) return onLocked();
-        setLoad({ state: "error", message: e instanceof Error ? e.message : String(e) });
-      },
-    );
+    (async () => {
+      const data = await readDocumentData(doc.id);
+      if (cancelled) return;
+      setLoad({ state: "loading", step: "comparing" });
+      if (!(await store.getState().load())) throw new Error(store.getState().errors[""] ?? t.pdfError);
+      const rows = await classify(store, data.candidates);
+      if (cancelled) return;
+      pending.current = rows.filter((r) => r.kind !== "same").map((r) => r.c);
+      setLoad({ state: "ready", data, rows });
+      for (const r of rows) if (r.kind === "new") store.getState().setChecked(r.c.field.field_id, true);
+    })().catch((e) => {
+      if (cancelled) return;
+      if (e instanceof ApiError && e.locked) return onLocked();
+      setLoad({ state: "error", message: e instanceof Error ? e.message : String(e) });
+    });
     return () => {
       cancelled = true;
     };
   }, [doc.id]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  const candidates = load.state === "ready" ? load.data.candidates : [];
-  // Data the vault already has a key for (reusable), and the rest (often only for this procedure).
-  const known = candidates.filter((c) => c.key);
-  const others = candidates.filter((c) => !c.key);
-  const row = (c: SaveCandidate) => (
-    <ReadRow key={c.field.field_id} candidate={c} savedTo={saved[c.field.field_id]}>
-      <SaveChoice candidate={c} store={store} />
-    </ReadRow>
-  );
-  const ticked = candidates.filter((c) => !saved[c.field.field_id] && st.checked.includes(c.field.field_id));
+  const rows = load.state === "ready" ? load.rows : [];
+  const of = (k: Kind) => rows.filter((r) => r.kind === k);
+  const [fresh, changed, same, others] = [of("new"), of("changed"), of("same"), of("other")];
+  const ticked = rows.filter((r) => !saved[r.c.field.field_id] && st.checked.includes(r.c.field.field_id));
 
   async function save() {
     setBusy(true);
@@ -90,6 +117,12 @@ export function ReadDocumentDialog({ doc, title, onClose, onLocked }: {
     }
   }
 
+  const row = (r: Row) => (
+    <ReadRow key={r.c.field.field_id} row={r} savedTo={saved[r.c.field.field_id]}>
+      {r.kind === "changed" ? <UpdateChoice row={r} store={store} /> : <SaveChoice candidate={r.c} store={store} />}
+    </ReadRow>
+  );
+
   return (
     <div className="modal-backdrop" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
       <div className="modal card modal-read-document" onKeyDown={(e) => e.key === "Escape" && onClose()}>
@@ -97,30 +130,43 @@ export function ReadDocumentDialog({ doc, title, onClose, onLocked }: {
         <p className="hint">
           <strong>{title}</strong>{doc.versions > 1 && ` (v${doc.version})`} · {t.readDocumentHint}
         </p>
-        {load.state === "loading" && <p className="hint">{t.readDocumentLoading}</p>}
+        {load.state === "loading" && (
+          <p className="hint">{load.step === "reading" ? t.readDocumentLoading : t.readDocumentComparing}</p>
+        )}
         {load.state === "error" && <p className="error">{load.message}</p>}
         {load.state === "ready" && (
           <>
-            {candidates.length === 0 ? (
+            {rows.length === 0 && (
               <p className="hint">{load.data.kind === "flat" ? t.readDocumentFlat : t.readDocumentEmpty}</p>
-            ) : (
-              <>
-                {known.length > 0 ? (
-                  <section className="read-document-rows">
-                    <h3>{t.readDocumentKnown}</h3>
-                    {known.map(row)}
-                  </section>
-                ) : (
-                  <p className="hint">{t.readDocumentNoKnown}</p>
-                )}
-                {others.length > 0 && (
-                  <details className="read-document-rows read-document-others">
-                    <summary>{t.readDocumentOthers(others.length)}</summary>
-                    <p className="hint small">{t.readDocumentOthersHint}</p>
-                    {others.map(row)}
-                  </details>
-                )}
-              </>
+            )}
+            {fresh.length > 0 && (
+              <section className="read-document-rows">
+                <h3>{t.readDocumentNew(fresh.length)}</h3>
+                {fresh.map(row)}
+              </section>
+            )}
+            {changed.length > 0 && (
+              <section className="read-document-rows">
+                <h3>{t.readDocumentChanged(changed.length)}</h3>
+                <p className="hint small">{t.readDocumentChangedHint}</p>
+                {changed.map(row)}
+              </section>
+            )}
+            {others.length > 0 && (
+              <details className="read-document-rows read-document-others">
+                <summary>{t.readDocumentOthers(others.length)}</summary>
+                <p className="hint small">{t.readDocumentOthersHint}</p>
+                {others.map(row)}
+              </details>
+            )}
+            {same.length > 0 && (
+              <details className="read-document-rows read-document-others">
+                <summary>✓ {t.readDocumentSame(same.length)}</summary>
+                {same.map((r) => <ReadRow key={r.c.field.field_id} row={r} />)}
+              </details>
+            )}
+            {rows.length > 0 && !fresh.length && !changed.length && !others.length && (
+              <p className="fill-done">✓ {t.readDocumentNothingNew}</p>
             )}
             {load.data.skipped > 0 && <p className="hint small">{t.readDocumentSkipped(load.data.skipped)}</p>}
           </>
@@ -138,7 +184,7 @@ export function ReadDocumentDialog({ doc, title, onClose, onLocked }: {
           <button onClick={onClose}>{t.close}</button>
           {ticked.length > 0 && (
             <button className="primary" disabled={busy} onClick={() => void save()}>
-              ⤓ {busy ? t.saveBusy : t.saveCheckedButton(ticked.length)}
+              ⤓ {busy ? t.saveBusy : t.readDocumentSave(ticked.length)}
             </button>
           )}
         </div>
@@ -147,13 +193,32 @@ export function ReadDocumentDialog({ doc, title, onClose, onLocked }: {
   );
 }
 
-/** A field found in the document: its wording, its value (hidden until asked), and what to do. */
-function ReadRow({ candidate: c, savedTo, children }: {
-  candidate: SaveCandidate;
+/** A changed row's one decision: update the key with the document's value. */
+function UpdateChoice({ row, store }: { row: Row; store: VaultSaveStore }) {
+  const st = store();
+  const id = row.c.field.field_id;
+  const label = (row.key && st.catalog?.get(row.key)?.label) || row.key;
+  return (
+    <div className="save-field">
+      <label className="check">
+        <input type="checkbox" checked={st.checked.includes(id)} disabled={st.busy.includes(id)}
+          onChange={(e) => {
+            st.setReplace(id, e.target.checked);
+            st.setChecked(id, e.target.checked);
+          }} />
+        {t.readDocumentUpdate} <strong>{label}</strong> <code>{row.key}</code>
+      </label>
+      {st.errors[id] && <small className="error">{st.errors[id]}</small>}
+    </div>
+  );
+}
+
+/** A field found in the document: its wording, its value, the vault's value when it differs. */
+function ReadRow({ row: { c, kind, current }, savedTo, children }: {
+  row: Row;
   savedTo?: string;
-  children: React.ReactNode;
+  children?: React.ReactNode;
 }) {
-  const [shown, setShown] = useState(false);
   const label = c.field.label || c.field.context || c.field.field_id;
   return (
     <div className="read-document-row">
@@ -161,8 +226,13 @@ function ReadRow({ candidate: c, savedTo, children }: {
         <strong>{label}</strong>
         {c.field.context && c.field.context !== label && <small className="hint"> · {c.field.context}</small>}
         <span className="read-document-value">
-          <code>{shown ? c.value : "••••••"}</code>
-          <button className="link" onClick={() => setShown(!shown)}>{shown ? t.hide : t.reveal}</button>
+          {kind === "changed" && (
+            <>
+              <small className="hint">{t.readDocumentNow}</small> <code className="read-document-old">{current}</code>
+              <span aria-hidden> → </span>
+            </>
+          )}
+          <code>{c.value}</code>
         </span>
       </div>
       {savedTo ? <small className="fill-done">✓ {t.readDocumentSaved} <code>{savedTo}</code></small> : children}
