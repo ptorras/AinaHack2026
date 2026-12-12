@@ -18,7 +18,7 @@ import { UnlockScreen } from "../vault/UnlockScreen";
 import { DataGroup, DataRow } from "./DataRow";
 import { filterLabel, templateParts } from "./template";
 import { FieldInput } from "./FieldInput";
-import { SaveToVault } from "./SaveToVault";
+import { SaveAllCard, SaveFieldButton, SaveFieldPanel } from "./SaveToVault";
 
 const STATUS_LABEL: Record<FillFieldStatus, string> = {
   autofill: t.fillFromVault,
@@ -132,7 +132,7 @@ export function FillPanel() {
         {load?.explaining && <small className="hint">{t.fillExplaining}</small>}
       </div>
       <ConsentBar session={session} pdfForm={pdfForm} onUnlocked={() => setUnlocks((n) => n + 1)} />
-      <SaveToVault />
+      <SaveAllCard />
       {groups.length === 0 && <p className="hint">{t.fillNothingPending}</p>}
       {groups.map(([group, gFields]) => (
         <DataGroup key={group} title={group} count={gFields.length}>
@@ -244,6 +244,7 @@ function FieldRow({
           <span className={`map-status ${filled ? "map-answered" : STATUS_CLASS[status]}`}>
             {filled ? t.fillFilled : STATUS_LABEL[status]}
           </span>
+          {fill.saved.includes(id) && status === "answered" && <span className="map-status map-ready">{t.saveSaved}</span>}
           {fill.optional.includes(id) && (status === "missing_value" || status === "unmapped") && (
             <span className="map-status map-skipped">{t.fillMaybeOptional}</span>
           )}
@@ -264,6 +265,7 @@ function FieldRow({
               {status === "withheld" ? "↺" : "✕"}
             </button>
           )}
+          {status === "answered" && <SaveFieldButton id={id} />}
           {pdfForm && (
             <button className="icon" title={t.fillGoTo} aria-label={t.fillGoTo} onClick={() => go(true)}>
               ↗
@@ -302,6 +304,7 @@ function FieldRow({
             {t.fillSkip}
           </label>
           {fill.typed[id] && !fill.answers[id] && <small className="hint">{t.fillTypedInForm}</small>}
+          {status === "answered" && <SaveFieldPanel id={id} />}
         </div>
       )}
     </DataRow>
