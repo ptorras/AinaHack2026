@@ -253,9 +253,30 @@ schema), shaped like this example:
 """
 
 
-def _prompt(fields: list[FormField], keys: dict[str, _Key]) -> list[dict[str, str]]:
+# Web forms (GenCat's AEM pages) have field ids like guideContainer-rootPanel-panel_1287153993-…
+# ___widget: ~100 characters, many differing only in a number. Copying them back made the model
+# slow (most of the output was ids) and, at temperature 0, loop on one item until cut off. Such a
+# batch goes to the LLM with short aliases (f1, f2…) instead, translated back on the way in.
+ALIAS_OVER = 32  # ids longer than this: the whole batch is aliased
+# A sane answer is one short item per field; a loop runs to the cap and ends in seconds, not at the
+# timeout. Items with a template are the longest, ~40 tokens with an alias.
+OUT_TOKENS_PER_FIELD = 60
+OUT_TOKENS_BASE = 200
+
+
+def _aliases(fields: list[FormField]) -> dict[str, str]:
+    """alias → field_id when the batch has long ids, else {} (the ids are sent as they are)."""
+    if all(len(f.field_id) <= ALIAS_OVER for f in fields):
+        return {}
+    return {f"f{i}": f.field_id for i, f in enumerate(fields, 1)}
+
+
+def _prompt(fields: list[FormField], keys: dict[str, _Key], aliases: dict[str, str] | None = None) -> list[dict[str, str]]:
+    alias_of = {fid: a for a, fid in (aliases or {}).items()}
     payload = {
-        "fields": [f.model_dump(exclude_none=True) for f in fields],
+        "fields": [
+            {**f.model_dump(exclude_none=True), "field_id": alias_of.get(f.field_id, f.field_id)} for f in fields
+        ],
         "keys": [
             {"key": k.key, "label": k.label, "description": k.description, "value_type": k.value_type.value}
             for k in keys.values()
@@ -277,11 +298,20 @@ def _parse(text: str) -> _LlmPlan:
 def _ask_llm(fields: list[FormField], keys: dict[str, _Key]) -> _LlmPlan | None:
     from app.agents import llm
 
-    messages = _prompt(fields, keys)
+    aliases = _aliases(fields)
+
+    def parse(text: str) -> _LlmPlan:
+        plan = _parse(text)
+        if aliases:  # back to the real ids; an id that is no alias matches no field and is dropped
+            for it in plan.items:
+                it.field_id = aliases.get(it.field_id, "")
+        return plan
+
+    messages = _prompt(fields, keys, aliases)
     key = llm.prompt_key(llm.chat_model(), messages)
     if (hit := llm.cached_answer(key)) is not None:
         try:
-            return _parse(hit)
+            return parse(hit)
         except (ValidationError, ValueError):
             pass  # an answer an older parser accepted: ask again
     for attempt in range(2):
@@ -290,11 +320,17 @@ def _ask_llm(fields: list[FormField], keys: dict[str, _Key]) -> _LlmPlan | None:
             messages=messages,
             temperature=0,
             reasoning_effort="none",
+            max_tokens=OUT_TOKENS_BASE + OUT_TOKENS_PER_FIELD * len(fields),
             timeout=llm.PANEL_TIMEOUT_S,
         )
-        content = resp.choices[0].message.content or ""
+        choice = resp.choices[0]
+        content = choice.message.content or ""
+        if getattr(choice, "finish_reason", None) == "length":
+            # Cut off at the cap: the model was looping. Asking again gets the same loop.
+            log.warning("mapping: LLM answer cut off at the token cap (%d fields)", len(fields))
+            return None
         try:
-            out = _parse(content)
+            out = parse(content)
         except (ValidationError, ValueError) as e:
             log.warning("mapping: invalid LLM output (attempt %d): %s", attempt + 1, e)
             messages = [
