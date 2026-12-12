@@ -35,7 +35,9 @@ export function useFillSync(pdfForm: PdfForm | null) {
   // A field focused in the PDF selects its row in the fill panel (#79).
   useEffect(() => pdfForm?.onUserFocus((id) => useWorkspace.getState().setActiveField(id)), [pdfForm]);
 
-  // Record hand edits of fields the vault does not fill: no value, or excluded by the user (#26).
+  // Record hand edits of fields the vault does not fill (no value, or excluded by the user, #26),
+  // and of fields it already filled: an edit there replaces the vault value with the user's own
+  // (#72, which can then be saved). Clearing a filled field makes it fillable again.
   useEffect(() => {
     if (!pdfForm) return;
     const pending = new Set<string>();
@@ -43,7 +45,9 @@ export function useFillSync(pdfForm: PdfForm | null) {
     const flush = () => {
       const { fill, setTyped } = useWorkspace.getState();
       const ids = [...pending].filter(
-        (id) => fill && fill.base[id] && (fill.base[id] !== "autofill" || fill.withheld.includes(id)),
+        (id) =>
+          fill && fill.base[id] &&
+          (fill.base[id] !== "autofill" || fill.withheld.includes(id) || fill.filled.includes(id)),
       );
       pending.clear();
       if (!ids.length) return;
@@ -51,6 +55,8 @@ export function useFillSync(pdfForm: PdfForm | null) {
       // An edit equal to the card answer is not a new value (it is the card's own write echoing).
       const own = ids.filter((id) => fill!.answers[id] !== values[id]);
       if (own.length) setTyped(values, own);
+      const cleared = ids.filter((id) => fill!.filled.includes(id) && !values[id]);
+      if (cleared.length) useWorkspace.getState().setFilled(fill!.filled.filter((id) => !cleared.includes(id)), true);
     };
     const off = pdfForm.onUserInput((id) => {
       pending.add(id);

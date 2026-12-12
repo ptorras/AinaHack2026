@@ -390,13 +390,21 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
   setSaved: (ids, keys) =>
     set((s) => {
       if (!s.fill) return {};
-      // `keys`: the key each field was saved to. An unmapped one is now mapped to it: its row
-      // shows the key.
-      const mapped = new Set(s.fill.plan.items.map((i) => i.field_id));
-      const added = Object.entries(keys)
-        .filter(([id]) => !mapped.has(id))
-        .map(([field_id, key]) => ({ field_id, vault_key: key, template: `{${key}}`, keys: [key], confidence: 1 }));
-      const plan = added.length ? { ...s.fill.plan, items: [...s.fill.plan.items, ...added] } : s.fill.plan;
+      // `keys`: the key each field was saved to. The field is now mapped to it (an unmapped one,
+      // or a replaced vault value saved as different data), so its row shows that key.
+      const plain = (key: string) => `{${key}}`;
+      const changed = Object.entries(keys).filter(
+        ([id, key]) => s.fill!.plan.items.find((i) => i.field_id === id)?.template !== plain(key),
+      );
+      const plan = changed.length
+        ? {
+            ...s.fill.plan,
+            items: [
+              ...s.fill.plan.items.filter((i) => !changed.some(([id]) => id === i.field_id)),
+              ...changed.map(([field_id, key]) => ({ field_id, vault_key: key, template: plain(key), keys: [key], confidence: 1 })),
+            ],
+          }
+        : s.fill.plan;
       const savedKeys = { ...s.fill.savedKeys, ...keys };
       return { fill: { ...s.fill, plan, savedKeys, saved: [...new Set([...s.fill.saved, ...ids])] } };
     }),

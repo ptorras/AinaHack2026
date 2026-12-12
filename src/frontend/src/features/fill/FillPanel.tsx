@@ -246,8 +246,9 @@ function FieldRow({
       }
       badges={
         <>
-          <span className={`map-status ${filled ? "map-answered" : STATUS_CLASS[status]}`}>
-            {filled ? t.fillFilled : STATUS_LABEL[status]}
+          {/* A filled field the user then changed is their own answer now (#72). */}
+          <span className={`map-status ${filled && status !== "answered" ? "map-answered" : STATUS_CLASS[status]}`}>
+            {filled && status !== "answered" ? t.fillFilled : STATUS_LABEL[status]}
           </span>
           {fill.saved.includes(id) && status === "answered" && <span className="map-status map-ready">{t.saveSaved}</span>}
           {fill.optional.includes(id) && (status === "missing_value" || status === "unmapped") && (

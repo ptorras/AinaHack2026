@@ -23,8 +23,16 @@ import { templateParts } from "./template";
 export const NEW = "__new__"; // "it's different data": the proposed key
 
 /** An answered field that could go to the vault. `key`: set for missing_value fields and for
- * fields saved before. `resave`: an edit of a saved field, which updates the value it wrote. */
-export interface SaveCandidate { field: FormField; value: string; key: string | null; resave?: boolean }
+ * fields saved before. `resave`: an edit of a saved field, which updates the value it wrote.
+ * `replaces`: set (maybe null) when the user replaced a value the vault filled: the key it came
+ * from, which the user may update, or a different (new or existing) key. */
+export interface SaveCandidate {
+  field: FormField;
+  value: string;
+  key: string | null;
+  resave?: boolean;
+  replaces?: string | null;
+}
 
 export type Naming =
   | { state: "loading" }
@@ -43,8 +51,9 @@ export interface Resolved {
   needs: "naming" | "choose" | "replace" | "value" | "error" | null;
 }
 
-/** Answers the vault did not provide, not yet saved. Composite or formatted templates are left
- * out (the typed value can't be split back into keys), and so are choice and file fields. */
+/** Answers the vault did not provide (or that replace what it filled), not yet saved. A missing
+ * value in a composite or formatted template is left out (the typed value can't be split back
+ * into keys), and so are choice and file fields. */
 export function saveCandidates(s: FillSession): SaveCandidate[] {
   const items = new Map(s.plan.items.map((i) => [i.field_id, i]));
   return s.fields.flatMap((f): SaveCandidate[] => {
@@ -56,12 +65,15 @@ export function saveCandidates(s: FillSession): SaveCandidate[] {
     // Saved before and edited since: back to its key, replacing the value it wrote there.
     if (s.savedKeys[id]) return [{ field: f, value, key: s.savedKeys[id], resave: true }];
     if (s.base[id] === "unmapped") return [{ field: f, value, key: null }];
-    if (s.base[id] !== "missing_value") return [];
     const item = items.get(id);
     const parts = item?.template ? templateParts(item.template) : [];
     const only = parts.length === 1 && "key" in parts[0] && !parts[0].filters.length ? parts[0].key : null;
-    const key = only ?? (!item?.template ? item?.vault_key ?? null : null);
-    return key && key !== "today" ? [{ field: f, value, key }] : [];
+    const plain = only ?? (!item?.template ? item?.vault_key ?? null : null);
+    const key = plain && plain !== "today" ? plain : null;
+    // The vault filled it and the user wrote something else: re-evaluate where it belongs.
+    if (s.base[id] === "autofill") return [{ field: f, value, key: null, replaces: key }];
+    if (s.base[id] !== "missing_value") return [];
+    return key ? [{ field: f, value, key }] : [];
   });
 }
 
@@ -209,9 +221,15 @@ export const useVaultSave = create<VaultSaveState>((set, get) => {
       await Promise.all(
         todo.map((f) =>
           api.vault.suggestKey({ description: describe(f), value_type: typeHint(f) }).then(
-            (s) => {
+            (res) => {
+              let s = res;
               const proposal = s.new ? { ...s.new, label: capitalise(s.new.label) } : null;
               const choice = s.decision === "reuse" ? s.key ?? null : s.decision === "new" ? NEW : null;
+              // A replaced vault value: the key it came from is always one of the options.
+              const fill = session();
+              const replaced = fill ? candidateFor(fill, f.field_id)?.replaces : undefined;
+              const def = replaced ? get().catalog?.get(replaced) : undefined;
+              if (def && !s.candidates.some((c) => c.key === def.key)) s = { ...s, candidates: [asCandidate(def), ...s.candidates] };
               set((st) => ({ naming: { ...st.naming, [f.field_id]: { state: "ready", suggestion: s, choice, proposal } } }));
             },
             async (e) => {
@@ -244,7 +262,9 @@ export const useVaultSave = create<VaultSaveState>((set, get) => {
       if (!catalog) return { target, value, existing, ready: false, needs: "naming" };
       if (value === null) return { target, value, existing, ready: false, needs: "value" };
       if (target === NEW && !proposal?.label.trim()) return { target, value, existing, ready: false, needs: "choose" };
-      if (existing && !c.resave && !replace.includes(id)) return { target, value, existing, ready: false, needs: "replace" };
+      // Replacing needs a tick, except for an edit of a saved field or a replaced vault value,
+      // where picking the key is the user's choice to update it.
+      if (existing && !c.resave && c.replaces === undefined && !replace.includes(id)) return { target, value, existing, ready: false, needs: "replace" };
       return { target, value, existing, ready: true, needs: null };
     },
 
@@ -290,7 +310,8 @@ export const useVaultSave = create<VaultSaveState>((set, get) => {
         // Learn the field's wording for this key, so the next mapping is an exact match. Best
         // effort: the value is already saved.
         const exact = n?.state === "ready" && n.suggestion.decided_by === "exact" && n.suggestion.key === key;
-        if (!c.key && !c.resave && !exact && c.field.label) await api.vault.addAlias(key, c.field.label).catch(() => undefined);
+        // Not for a replaced vault value: the field is already mapped to the key it came from.
+        if (!c.key && !c.resave && c.replaces === undefined && !exact && c.field.label) await api.vault.addAlias(key, c.field.label).catch(() => undefined);
         if (key !== r.target) void get().load(true); // a new key: refresh the catalogue
         return true;
       } catch (e) {
