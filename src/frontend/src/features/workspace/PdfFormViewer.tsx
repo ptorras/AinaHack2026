@@ -7,7 +7,7 @@ import { t } from "../../i18n/ca";
 import { useWorkspace } from "../../state/workspace";
 import type { FormRef } from "../../api/types";
 import { useFillSync } from "./useFillSync";
-import { FillPanel } from "../fill/FillPanel";
+import { useFillSession } from "../fill/useFillSession";
 
 type PdfjsLibs = { pdfjsLib: unknown; viewerLib: unknown };
 let pdfjs: Promise<PdfjsLibs> | null = null;
@@ -35,7 +35,7 @@ const KIND_LABEL: Record<PdfForm["kind"], string> = {
 };
 
 export function PdfFormViewer() {
-  const { pdf, pdfForm, openPdf, closePdf, setPdfForm, panelOpen, setPanelOpen } = useWorkspace();
+  const { pdf, pdfForm, openPdf, closePdf, setPdfForm } = useWorkspace();
   const plan = useWorkspace((s) => s.fill?.plan ?? null);
   const host = useRef<HTMLDivElement>(null);
   const picker = useRef<HTMLInputElement>(null);
@@ -79,6 +79,8 @@ export function PdfFormViewer() {
     () => (pdf ? { kind: "pdf", ref: "url" in pdf ? pdf.url : pdf.title } : null),
     [pdf],
   );
+  // The fill session starts as soon as the form's fields are known: the side panel shows them (#126).
+  useFillSession(pdf?.title ?? "", formRef, fields);
 
   /** Writes each mapped key's name (not its value) into the text fields, to check the plan by eye. */
   function preview() {
@@ -128,12 +130,7 @@ export function PdfFormViewer() {
         )}
         {note && <span className="hint">{note}</span>}
         <span className="spacer" />
-        <button className={panelOpen ? "" : "primary"} disabled={!fieldCount} onClick={() => setPanelOpen(!panelOpen)}>
-          {panelOpen ? t.mapHide : t.mapAnalyse}
-        </button>
-        {panelOpen && (
-          <button disabled={!plan?.items.length} onClick={preview}>{t.mapPreview}</button>
-        )}
+        {plan && plan.items.length > 0 && <button onClick={preview}>{t.mapPreview}</button>}
         <button disabled={!pdfForm || pdfForm.kind === "flat"} onClick={undo}>{t.pdfUndo}</button>
         <button disabled={!pdfForm} onClick={() => download().catch((e) => setError(String(e)))}>
           {t.pdfDownload}
@@ -156,11 +153,6 @@ export function PdfFormViewer() {
       {pdfForm?.kind === "flat" && <p className="hint">{t.pdfFlatHint}</p>}
       <div className="pdf-body">
         <div ref={host} className="pdf-host" />
-        {panelOpen && formRef && (
-          <aside className="fill-side">
-            <FillPanel title={pdf.title} form={formRef} fields={fields} pdfForm={pdfForm} />
-          </aside>
-        )}
       </div>
     </div>
   );

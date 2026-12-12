@@ -2,30 +2,29 @@
 
 The place where the user sees which of their data fills each field of a form, and types what is missing. It replaces the chat answer card (#70): the chat is for talking, not for typing data (D7).
 
-## Layout
+## Layout (single side panel, #126)
 
 ```
-┌──────────── Workspace ───────────────────────────────┬──────── Chat ──────────┐
-│ [form.pdf] XFA · 101 camps   [Amaga el panell] [⤓]   │ Agent: Aquests 3 camps │
-│ ┌──────────── PDF ─────────────┐ ┌── Fill panel ────┐│ no són al teu dipòsit. │
-│ │                              │ │ del dipòsit 12   ││ [↗ Ves als camps]      │
-│ │  Codi postal [ 08001  ]◀─────┼─┤ per omplir 3     ││                        │
-│ │                              │ │ respost 1        ││                        │
-│ │                              │ │ [Per omplir|Tots]││                        │
-│ │                              │ │ PÀGINA 2       3 ││                        │
-│ │                              │ │ ┌──────────────┐ ││                        │
-│ │                              │ │ │Matrícula  ↗ ?│ ││                        │
-│ │                              │ │ │La matrícula  │ ││                        │
-│ │                              │ │ │del vehicle…  │ ││                        │
-│ │                              │ │ │Dada nova     │ ││                        │
-│ │                              │ │ │[_______] Omet│ ││                        │
-│ └──────────────────────────────┘ └──────────────────┘│                        │
-└──────────────────────────────────────────────────────┴────────────────────────┘
+┌──────────── Workspace ─────────────────────────┬──── [ Xat | Camps (3) ] ────┐
+│ [form.pdf] XFA · 101 camps   [Previsualitza][⤓]│ Falten 9 camps en 3 blocs.  │
+│ ┌──────────── PDF ─────────────────────────┐   │ ┌─────────────────────────┐ │
+│ │                                          │   │ │Adreça · 0/4    [Omple →]│ │
+│ │  Codi postal [ 08001  ]                  │   │ │On rebràs les cartes.    │ │
+│ │                                          │   │ └─────────────────────────┘ │
+│ │                                          │   │ ┌─────────────────────────┐ │
+│ │                                          │   │ │Banc · 0/2      [Omple →]│ │
+│ │                                          │   │ └─────────────────────────┘ │
+│ │                                          │   │ Potser no cal: Fax.         │
+│ └──────────────────────────────────────────┘   │                             │
+└────────────────────────────────────────────────┴─────────────────────────────┘
+        "Omple →" slides the panel to the fields:  [Adreça 0/4][Banc 0/2][Per omplir][Tots]
 ```
 
-- The panel opens beside the PDF with **"Emplena amb les meves dades"**, or by itself when the agent asks for fields. DOCX forms show it full width, since there is no live document.
-- Counts at the top (from the vault, still to fill, answered), and a filter: **Per omplir** (the default: missing, unmapped and skipped fields, plus the ones just answered) or **Tots**.
-- Rows are grouped by PDF page, or for other formats by the field's section (its `context`).
+- One side panel, either the **chat** or the **fields** of the open form; both stay mounted on a sliding track, so the chat keeps its scroll and the rows their drafts. The `Xat | Camps` switch appears while a form is open; `sideView`/`fieldsTab` live in the store.
+- The fill session starts as soon as the form's fields are known (`useFillSession`): mapping, explanations and the overview (#69). The overview arrives in the chat as one line plus a card per block (why, progress, button).
+- Tabs: one per overview block (all its fields, answered ones included), **Per omplir** (missing, unmapped, skipped and just answered) and **Tots**. A finished block offers the next one. Without an overview only the last two show.
+- **"?"** on a row slides to the chat with the question block (#80); its **← Camps** returns to the same tab. The agent's `request_missing_value` opens the fields on the matching block, or on Per omplir with the fields highlighted.
+- In **Per omplir** and **Tots**, rows are grouped by PDF page, or for other formats by the field's section (its `context`). DOCX forms have no live document: the workspace only names the form.
 
 ## Row anatomy (shared with the Vault tab: `features/fill/DataRow.tsx`)
 

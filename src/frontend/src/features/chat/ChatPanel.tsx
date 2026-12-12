@@ -4,7 +4,15 @@ import { useEffect, useRef, useState } from "react";
 import { api } from "../../api/client";
 import { t } from "../../i18n/ca";
 import type { FoundProcedure } from "../../api/types";
-import { fieldThreadKey, threadKey, threadMessages, threadScope, useWorkspace } from "../../state/workspace";
+import {
+  fieldThreadKey,
+  sectionProgress,
+  threadKey,
+  threadMessages,
+  threadScope,
+  useWorkspace,
+  type FillSection,
+} from "../../state/workspace";
 import { DemoCards } from "../demo/DemoCards";
 import { demoAnswer, demoQuestion, type DemoMessage } from "../demo/demoAnswer";
 
@@ -13,6 +21,7 @@ export function ChatPanel() {
   const [draft, setDraft] = useState("");
   const [busy, setBusy] = useState(false);
   const askField = state.askField;
+  const preparing = state.guiding !== null && state.guiding === (state.fill?.form.ref ?? state.fillLoad?.ref);
   const askedField = askField ? state.fill?.fields.find((f) => f.field_id === askField) : undefined;
   // Scoped threads (#20): the main chat shows, and sends, only the open thread. In a "?" block
   // (#80) only that field's turns are shown.
@@ -164,6 +173,15 @@ export function ChatPanel() {
       </div>
       {askedField && (
         <div className="ask-block-head">
+          <button
+            className="link"
+            onClick={() => {
+              state.askAbout(null);
+              state.setSideView("fields");
+            }}
+          >
+            {t.backToFields}
+          </button>
           <strong>❓ {t.askAbout(askedField.label || askedField.field_id)}</strong>
           <button className="icon" onClick={() => state.askAbout(null)} title={t.askClose} aria-label={t.askClose}>✕</button>
         </div>
@@ -177,15 +195,7 @@ export function ChatPanel() {
               <ProcedureLinks procedures={m.procedures} onOpen={(id) => state.applyActions([{ type: "select_procedure", payload: { procedure_id: id } }])} />
             )}
             {(m as DemoMessage).demo && <DemoCards procedures={(m as DemoMessage).demo!} />}
-            {m.gotoGroups && m.gotoGroups.length > 0 && (
-              <div className="goto-groups">
-                {m.gotoGroups.map((g) => (
-                  <button key={g.title} className="goto" onClick={() => state.showFields(g.ids)}>
-                    ↗ {g.title}
-                  </button>
-                ))}
-              </div>
-            )}
+            {m.gotoGroups && m.gotoGroups.length > 0 && <SectionCards sections={m.gotoGroups} />}
             {m.goto && m.goto.length > 0 && (
               <div>
                 <button className="goto" onClick={() => state.showFields(m.goto!)}>↗ {t.chatGoTo}</button>
@@ -193,11 +203,48 @@ export function ChatPanel() {
             )}
           </div>
         ))}
+        {preparing && !askedField && (
+          <div className="msg msg-assistant pending">
+            <span className="typing-dots">{t.fillPreparing}</span>
+          </div>
+        )}
       </div>
       <small className="hint">{t.chatNoPersonalData}</small>
       <form onSubmit={(e) => { e.preventDefault(); send(); }}>
         <input value={draft} disabled={busy || messages.some((m) => m.pending)} onChange={(e) => setDraft(e.target.value)} placeholder={askedField ? t.askPlaceholder : t.chatPlaceholder} />
       </form>
+    </div>
+  );
+}
+
+/** The fill overview (#69, #126): one card per block of fields, each with why the form asks it and
+ * a button that opens it in the fields view. Progress is live; optional fields go in one line. */
+function SectionCards({ sections }: { sections: FillSection[] }) {
+  const fill = useWorkspace((s) => s.fill);
+  const showFields = useWorkspace((s) => s.showFields);
+  // Checkbox labels can be whole paragraphs: a few words are enough to recognise the field.
+  const short = (l: string) => (l.length > 40 ? `${l.slice(0, 38).trimEnd()}…` : l);
+  const labels = new Map(fill?.fields.map((f) => [f.field_id, short(f.label || f.field_id)]));
+  const optional = (fill?.optional ?? []).map((id) => labels.get(id) ?? id);
+  return (
+    <div className="section-cards">
+      {sections.map((sec) => {
+        const p = fill ? sectionProgress(fill, sec.ids) : { done: 0, total: sec.ids.length };
+        const done = p.done === p.total;
+        return (
+          <div key={sec.title} className={`section-card${done ? " done" : ""}`}>
+            <div className="section-card-text">
+              <strong>{done ? "✓ " : ""}{sec.title}</strong>
+              <small className="hint"> · {p.done}/{p.total}</small>
+              {sec.why && <small className="section-card-why">{sec.why}</small>}
+            </div>
+            <button className={done ? "" : "primary"} onClick={() => showFields(sec.ids)}>
+              {done ? t.sectionReview : t.sectionFill}
+            </button>
+          </div>
+        );
+      })}
+      {optional.length > 0 && <small className="hint">{t.overviewOptional(optional)}</small>}
     </div>
   );
 }
