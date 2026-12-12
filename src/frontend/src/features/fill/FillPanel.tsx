@@ -1,20 +1,16 @@
-// Fields view of the side panel (#76 design, #79, #26, #126): the open form's fields as a list of
-// "your data". Each row: what the field asks (plain language, #78), where the value comes from (the
-// vault entry it would use, or "dada nova"), and an inline input for what is missing. Clicking a row
-// takes you to the field in the form (#77). Tabs: one per overview section (#69), what is left, or
-// everything; a finished section offers the next one.
-// Vault values are never shown before consent (showing them would already release them, #26):
-// the user reviews which entries go where, excludes what they don't want, and "Omple amb aquestes
-// dades" sends only the ticked fields to /forms/consent → /forms/fill-values → pdf.js. The values
-// go straight into the PDF and are not kept in the store. The agent only ever sees statuses (D7).
+// Fields view of the side panel (#76 design, #79, #126, #166): the open form's fields as a list of
+// "your data", grouped by the overview's sections (#69), or by page / part of the form. Each row:
+// what the field asks (plain language, #78), where the value comes from (the vault entry it uses,
+// or "dada nova"), and an inline input for what is missing. Clicking a row takes you to the field
+// in the form (#77). In each group the fields left come first; those the vault filled fold away.
+// The vault fill itself runs from the prompt over the form (VaultPrompt, #166): values go from the
+// vault straight into the form, never through the store. The agent only ever sees statuses (D7).
 import { useEffect, useMemo, useRef, useState } from "react";
 import { api } from "../../api/client";
-import { ApiError } from "../../api/client";
 import type { FillFieldStatus, FormField, VaultKeyMeta } from "../../api/types";
 import { t } from "../../i18n/ca";
-import { fieldStatus, requiredLeft, sectionProgress, useWorkspace, type FillSession } from "../../state/workspace";
+import { fieldStatus, sectionProgress, useWorkspace, vaultPending, type FillSession } from "../../state/workspace";
 import type { PdfForm } from "../../../../shared/pdf-fill/pdf-fill";
-import { UnlockScreen } from "../vault/UnlockScreen";
 import { DataGroup, DataRow } from "./DataRow";
 import { filterLabel, templateParts } from "./template";
 import { FieldInput } from "./FieldInput";
@@ -37,18 +33,20 @@ const STATUS_CLASS: Record<FillFieldStatus, string> = {
   withheld: "map-skipped",
 };
 
+interface Group { title: string; why?: string; fields: FormField[] }
+
+/** A vault field already written into the form, and not changed by the user since. */
+const isFilled = (s: FillSession, id: string) => s.filled.includes(id) && fieldStatus(s, id) !== "answered";
+
 export function FillPanel() {
   const session = useWorkspace((s) => s.fill);
   const load = useWorkspace((s) => s.fillLoad);
   const pdfForm = useWorkspace((s) => s.pdfForm);
-  const tab = useWorkspace((s) => s.fieldsTab);
-  const setTab = useWorkspace((s) => s.setFieldsTab);
   const activeField = useWorkspace((s) => s.activeField);
   const highlighted = useWorkspace((s) => s.highlighted);
   const [keys, setKeys] = useState<Map<string, VaultKeyMeta> | null>(null);
-  const [unlocks, setUnlocks] = useState(0); // bumps after an unlock, to reload the key metadata
+  const [opened, setOpened] = useState<Set<string>>(new Set()); // groups whose filled fields are shown
   const rows = useRef(new Map<string, HTMLDivElement>());
-  const list = useRef<HTMLDivElement>(null);
 
   // Key metadata (label, description, expiry; never values) for the vault rows. Fails quietly
   // while the vault is locked: the rows then show only the key name.
@@ -56,42 +54,43 @@ export function FillPanel() {
   const vaultVersion = useWorkspace((s) => s.vaultVersion);
   useEffect(() => {
     api.vault.keys().then((ks) => setKeys(new Map(ks.map((k) => [k.key, k]))), () => setKeys(null));
-  }, [session?.plan, unlocks, vaultVersion]);
+  }, [session?.plan, vaultVersion]);
 
-  const visible = useWorkspace((s) => s.sideView === "fields");
-  // A new tab starts at its top, with its pill in view. Runs before the effect below, which then
-  // brings the selected row into view.
-  useEffect(() => {
-    list.current?.scrollTo({ top: 0 });
-    list.current?.querySelector('.fields-tabs [aria-selected="true"]')?.scrollIntoView({ block: "nearest", inline: "nearest" });
-  }, [tab, visible]);
-
-  // Follow the selection (a click here, a focus in the form, or the agent's "Ves al camp"), only
-  // while the fields are on screen. setActiveField has already switched to a tab that shows it.
-  useEffect(() => {
-    if (activeField && visible) rows.current.get(activeField)?.scrollIntoView({ block: "nearest", behavior: "smooth" });
-  }, [activeField, visible, tab]);
-
-  const sections = session?.sections ?? [];
-  const section = typeof tab === "number" ? sections[tab] : undefined;
-
-  const groups = useMemo(() => {
+  const groups = useMemo<Group[]>(() => {
     if (!session) return [];
-    if (section) {
-      const ids = new Set(section.ids);
-      return [[section.title, session.fields.filter((f) => ids.has(f.field_id))]] as [string, FormField[]][];
+    if (session.sections.length) {
+      const byId = new Map(session.fields.map((f) => [f.field_id, f]));
+      const inSection = new Set(session.sections.flatMap((sec) => sec.ids));
+      const out: Group[] = session.sections.map((sec) => ({
+        title: sec.title,
+        why: sec.why,
+        fields: sec.ids.flatMap((id) => byId.get(id) ?? []),
+      }));
+      const rest = session.fields.filter((f) => !inSection.has(f.field_id));
+      if (rest.length) out.push({ title: t.vaultOther, fields: rest });
+      return out;
     }
     const byGroup = new Map<string, FormField[]>();
     for (const f of session.fields) {
-      // "Per omplir": everything not yet in the form, i.e. all but the vault fields already filled.
-      // Answered fields stay visible so the user sees what they just did.
-      if (tab === "pending" && session.filled.includes(f.field_id)) continue;
       const page = pdfForm?.pageOf(f.field_id);
       const g = page ? t.fillPage(page) : f.context.split(" · ")[0] || t.fillFields;
       byGroup.set(g, [...(byGroup.get(g) ?? []), f]);
     }
-    return [...byGroup.entries()];
-  }, [session, section, tab, pdfForm]);
+    return [...byGroup.entries()].map(([title, fields]) => ({ title, fields }));
+  }, [session, pdfForm]);
+
+  // Follow the selection (a click here, a focus in the form, the guide or the agent's "Ves al
+  // camp"), only while the fields are on screen. A filled field folded away opens its group first.
+  const visible = useWorkspace((s) => s.sideView === "fields");
+  const activeGroup = activeField && session && isFilled(session, activeField)
+    ? groups.find((g) => g.fields.some((f) => f.field_id === activeField))?.title
+    : undefined;
+  useEffect(() => {
+    if (activeGroup && !opened.has(activeGroup)) setOpened((o) => new Set(o).add(activeGroup));
+  }, [activeGroup]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => {
+    if (activeField && visible) rows.current.get(activeField)?.scrollIntoView({ block: "nearest", behavior: "smooth" });
+  }, [activeField, visible, opened]);
 
   if (load?.error) return <p className="error">{t.mapError}: {load.error}</p>;
   if (!session) return <p className="hint">{load ? t.mapRunning : t.mapNoFields}</p>;
@@ -101,90 +100,70 @@ export function FillPanel() {
     const st = fieldStatus(session, f.field_id);
     if (st === "autofill") counts.vault++;
     else if (st === "answered") counts.answered++;
-    else if (st !== "withheld") counts.todo++;
+    else if (st !== "withheld" && st !== "skipped") counts.todo++;
   }
-  const pendingCount = session.fields.filter((f) => !session.filled.includes(f.field_id)).length;
+  const pending = vaultPending(session).length;
+  const row = (f: FormField) => (
+    <FieldRow
+      key={f.field_id}
+      field={f}
+      pdfForm={pdfForm}
+      keyMeta={keys}
+      active={activeField === f.field_id}
+      highlighted={highlighted.includes(f.field_id)}
+      rowRef={(el) => (el ? rows.current.set(f.field_id, el) : rows.current.delete(f.field_id))}
+    />
+  );
 
   // The list scrolls; the save bar is its footer, always in view below it (#72).
   return (
     <div className="fill-panel-wrap">
-      <div className="fill-panel" ref={list}>
+      <div className="fill-panel">
         <div className="fill-panel-head">
           <div className="fill-counts">
             <span className="map-status map-ready">{t.fillFromVault} {counts.vault}</span>
             <span className="map-status map-missing">{t.fillToFill} {counts.todo}</span>
             <span className="map-status map-answered">{t.fillAnswered} {counts.answered}</span>
           </div>
-          <div className="fields-tabs" role="tablist">
-            {sections.map((sec, i) => {
-              const p = sectionProgress(session, sec.ids);
-              return (
-                <button key={sec.title} role="tab" aria-selected={tab === i} onClick={() => setTab(i)} title={sec.why}>
-                  {p.done === p.total && "✓ "}
-                  {sec.title} <small>{p.done}/{p.total}</small>
-                </button>
-              );
-            })}
-            <button role="tab" aria-selected={tab === "pending"} onClick={() => setTab("pending")}>
-              {t.fillOnlyPending} <small>{pendingCount}</small>
-            </button>
-            <button role="tab" aria-selected={tab === "all"} onClick={() => setTab("all")}>
-              {t.fillAll(session.fields.length)}
-            </button>
-          </div>
-          {section?.why && <p className="section-why">{section.why}</p>}
+          {pending > 0 && (pdfForm ? (
+            session.vaultDismissed && (
+              <button className="link" onClick={() => useWorkspace.getState().dismissVault(false)}>
+                {t.vaultPromptAgain(pending)}
+              </button>
+            )
+          ) : (
+            <small className="hint">{t.fillConsentNoPdf}</small>
+          ))}
           {load?.explaining && <small className="hint">{t.fillExplaining}</small>}
         </div>
-        <ConsentBar session={session} pdfForm={pdfForm} onUnlocked={() => setUnlocks((n) => n + 1)} />
-        {groups.length === 0 && <p className="hint">{t.fillNothingPending}</p>}
-        {groups.map(([group, gFields]) => (
-          <DataGroup key={group} title={group} count={gFields.length}>
-            {gFields.map((f) => (
-              <FieldRow
-                key={f.field_id}
-                field={f}
-                pdfForm={pdfForm}
-                keyMeta={keys}
-                active={activeField === f.field_id}
-                highlighted={highlighted.includes(f.field_id)}
-                rowRef={(el) => (el ? rows.current.set(f.field_id, el) : rows.current.delete(f.field_id))}
-              />
-            ))}
-          </DataGroup>
-        ))}
-        {typeof tab === "number" && section && <SectionFooter session={session} index={tab} />}
+        {groups.map((g) => {
+          const filled = g.fields.filter((f) => isFilled(session, f.field_id));
+          const open = g.fields.filter((f) => !isFilled(session, f.field_id));
+          const p = sectionProgress(session, g.fields.map((f) => f.field_id));
+          const shown = opened.has(g.title);
+          const toggle = () =>
+            setOpened((o) => {
+              const n = new Set(o);
+              if (shown) n.delete(g.title);
+              else n.add(g.title);
+              return n;
+            });
+          return (
+            <DataGroup key={g.title} title={`${p.done === p.total ? "✓ " : ""}${g.title}`} count={g.fields.length}>
+              {g.why && <p className="section-why">{g.why}</p>}
+              {open.map(row)}
+              {filled.length > 0 && (
+                <button className="link filled-toggle" aria-expanded={shown} onClick={toggle}>
+                  {t.fillFilledGroup(filled.length)} {shown ? "▾" : "▸"}
+                </button>
+              )}
+              {shown && filled.map(row)}
+            </DataGroup>
+          );
+        })}
         <small className="hint">{t.mapPrivacy}</small>
       </div>
       <SaveBar />
-    </div>
-  );
-}
-
-/** Under a finished section: the next one with fields left, or the whole form is done. */
-function SectionFooter({ session, index }: { session: FillSession; index: number }) {
-  const showFields = useWorkspace((s) => s.showFields);
-  const setSideView = useWorkspace((s) => s.setSideView);
-  const { sections } = session;
-  const left = (i: number) => {
-    const p = sectionProgress(session, sections[i].ids);
-    return p.done < p.total;
-  };
-  if (left(index)) return null;
-  const order = [...sections.keys()].map((k) => (index + 1 + k) % sections.length);
-  const next = order.find((i) => i !== index && left(i));
-  return (
-    <div className="section-done">
-      <p>✓ {t.sectionDone}</p>
-      {next !== undefined ? (
-        <button className="primary" onClick={() => showFields(sections[next].ids)}>
-          {t.sectionNext(sections[next].title)}
-        </button>
-      ) : (
-        <>
-          <p className="hint">{requiredLeft(session).length ? t.sectionAllSeen : t.fillComplete}</p>
-          <button onClick={() => setSideView("chat")}>{t.backToChat}</button>
-        </>
-      )}
     </div>
   );
 }
@@ -222,7 +201,6 @@ function FieldRow({
   };
   const meta = vaultKeyFor(vaultKey, keyMeta);
   const filled = fill.filled.includes(id);
-  const fromVault = status === "autofill" || status === "withheld";
 
   return (
     <DataRow
@@ -258,17 +236,34 @@ function FieldRow({
       }
       actions={
         <>
-          {fromVault && !filled && (
+          {/* After the vault fill (#166): empty a field the user doesn't want to give, or take it back. */}
+          {status === "autofill" && filled && pdfForm && (
             <button
               className="icon"
-              title={status === "withheld" ? t.fillInclude : t.fillExclude}
-              aria-label={status === "withheld" ? t.fillInclude : t.fillExclude}
+              title={t.fillClear}
+              aria-label={t.fillClear}
               onClick={(e) => {
                 e.stopPropagation();
-                useWorkspace.getState().setWithheld(id, status !== "withheld");
+                pdfForm.applyValues({ [id]: "" }, { merge: true });
+                const ws = useWorkspace.getState();
+                ws.setFilled(fill.filled.filter((x) => x !== id), true);
+                ws.setWithheld(id, true);
               }}
             >
-              {status === "withheld" ? "↺" : "✕"}
+              ✕
+            </button>
+          )}
+          {status === "withheld" && (
+            <button
+              className="icon"
+              title={t.fillInclude}
+              aria-label={t.fillInclude}
+              onClick={(e) => {
+                e.stopPropagation();
+                useWorkspace.getState().setWithheld(id, false);
+              }}
+            >
+              ↺
             </button>
           )}
           {pdfForm && (
@@ -349,90 +344,6 @@ function expiryNote(date: string): { text: string; cls: string } | null {
   if (days < 0) return { text: t.fillExpired(when), cls: "expired" };
   if (days <= 30) return { text: t.fillExpiresSoon(when), cls: "soon" };
   return null;
-}
-
-/** #26: consent for the ticked vault fields, then fill them into the open PDF. */
-function ConsentBar({
-  session,
-  pdfForm,
-  onUnlocked,
-}: {
-  session: FillSession;
-  pdfForm: PdfForm | null;
-  onUnlocked: () => void;
-}) {
-  const setFilled = useWorkspace((s) => s.setFilled);
-  const [busy, setBusy] = useState(false);
-  const [locked, setLocked] = useState<{ initialised: boolean } | null>(null);
-  const [error, setError] = useState<string | null>(null);
-  const [done, setDone] = useState<{ filled: number; failed: number } | null>(null);
-
-  const approved = session.fields
-    .map((f) => f.field_id)
-    .filter((id) => fieldStatus(session, id) === "autofill" && !session.filled.includes(id));
-  const withheld = session.fields.filter((f) => fieldStatus(session, f.field_id) === "withheld").length;
-
-  async function fill() {
-    if (!pdfForm || !approved.length) return;
-    setBusy(true);
-    setError(null);
-    try {
-      const token = await api.forms.consent({ plan: session.plan, approved_field_ids: approved });
-      const { values } = await api.forms.fillValues(token.token);
-      const res = pdfForm.applyValues(values, { merge: true });
-      setFilled(res.applied);
-      setDone({ filled: res.applied.length, failed: approved.length - res.applied.length });
-    } catch (e) {
-      if (e instanceof ApiError && e.locked) {
-        const status = await api.vault.status().catch(() => null);
-        setLocked({ initialised: status?.initialised ?? true });
-      } else setError(e instanceof Error ? e.message : String(e));
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  if (locked)
-    return (
-      <div className="fill-consent">
-        <p className="hint">{t.fillUnlockToFill}</p>
-        <UnlockScreen
-          initialised={locked.initialised}
-          onUnlocked={() => {
-            setLocked(null);
-            onUnlocked();
-            void fill();
-          }}
-        />
-      </div>
-    );
-  // The success note only while its fields are still filled: an undo of the fill hides it.
-  const shownDone = done && session.filled.length ? done : null;
-  if (!approved.length && !shownDone) return null;
-  return (
-    <div className="fill-consent">
-      {approved.length > 0 ? (
-        <>
-          <p>{t.fillConsentIntro(approved.length)}</p>
-          {withheld > 0 && <small className="hint">{t.fillConsentWithheld(withheld)}</small>}
-          {pdfForm ? (
-            <button className="primary" disabled={busy} onClick={() => void fill()}>
-              {busy ? t.fillConsentBusy : t.fillConsentButton(approved.length)}
-            </button>
-          ) : (
-            <small className="hint">{t.fillConsentNoPdf}</small>
-          )}
-        </>
-      ) : null}
-      {shownDone && (
-        <p className="fill-done">
-          ✓ {t.fillConsentDone(shownDone.filled)}
-          {shownDone.failed > 0 && <small className="hint"> {t.fillConsentFailed(shownDone.failed)}</small>}
-        </p>
-      )}
-      {error && <p className="error">{error}</p>}
-    </div>
-  );
 }
 
 /** A template as text and key chips: `[Primer cognom] [Segon cognom?]`. Names only, never values. */

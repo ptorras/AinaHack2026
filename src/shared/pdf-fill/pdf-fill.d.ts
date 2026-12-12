@@ -30,6 +30,8 @@ export interface PdfForm {
   pageOf(fieldId: string): number | null;
   /** Scroll to the field, highlight it and focus it. Resolves to false if it never rendered. */
   focusField(fieldId: string, options?: { timeout?: number; focus?: boolean }): Promise<boolean>;
+  /** Persistent "still to fill" mark on these fields; replaces the previous set ([] clears). */
+  markFields(fieldIds: string[]): void;
   save(): Promise<Uint8Array>;
   destroy(): Promise<void>;
 }

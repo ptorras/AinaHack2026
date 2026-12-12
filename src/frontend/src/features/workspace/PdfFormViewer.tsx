@@ -12,6 +12,7 @@ import { ApiError, api } from "../../api/client";
 import { UnlockScreen } from "../vault/UnlockScreen";
 import { canPickFolder, savePdfAs } from "./saveFile";
 import { PDFJS_ASSETS, loadPdfjs } from "./pdfjs";
+import { VaultPrompt } from "../fill/VaultPrompt";
 
 const KIND_LABEL: Record<PdfForm["kind"], string> = {
   acroform: t.pdfKindAcroform,
@@ -20,10 +21,9 @@ const KIND_LABEL: Record<PdfForm["kind"], string> = {
 };
 
 export function PdfFormViewer() {
-  const { pdf, pdfForm, openPdf, closePdf, setPdfForm } = useWorkspace();
-  const plan = useWorkspace((s) => s.fill?.plan ?? null);
+  const { pdf, pdfForm, closePdf, setPdfForm } = useWorkspace();
   const host = useRef<HTMLDivElement>(null);
-  const picker = useRef<HTMLInputElement>(null);
+  const saveMenu = useRef<HTMLDetailsElement>(null);
   const [error, setError] = useState<string | null>(null);
   const [note, setNote] = useState<string | null>(null);
   const procedureId = useWorkspace((s) => s.procedureId);
@@ -72,20 +72,6 @@ export function PdfFormViewer() {
   );
   // The fill session starts as soon as the form's fields are known: the side panel shows them (#126).
   useFillSession(pdf?.title ?? "", formRef, fields);
-
-  /** Writes each mapped key's name or template (not a value) into the text fields, to check the plan by eye. */
-  function preview() {
-    if (!pdfForm || !plan) return;
-    const text = new Set(fields.filter((f) => f.field_type === "text").map((f) => f.field_id));
-    const values = Object.fromEntries(
-      plan.items.filter((i) => text.has(i.field_id)).map((i) => [i.field_id, i.template ?? i.vault_key ?? ""]),
-    );
-    const n = pdfForm.applyValues(values).applied.length;
-    // That apply replaced the previous one: put the user's answers back on top (#71).
-    const fill = useWorkspace.getState().fill;
-    if (fill) pdfForm.applyValues({ ...fill.answers, ...fill.typed }, { merge: true });
-    setNote(t.mapPreviewed(n));
-  }
 
   /** #137: to a folder the user picks (or the downloads, where the browser cannot ask). */
   async function saveAs() {
@@ -155,30 +141,24 @@ export function PdfFormViewer() {
         )}
         {note && <span className="hint">{note}</span>}
         <span className="spacer" />
-        {plan && plan.items.length > 0 && <button onClick={preview}>{t.mapPreview}</button>}
         <button disabled={!pdfForm || pdfForm.kind === "flat"} onClick={undo}>{t.pdfUndo}</button>
-        <button disabled={!pdfForm} onClick={() => saveAs().catch((e) => setNote(`${t.pdfSaveError}: ${e instanceof Error ? e.message : e}`))}
-          title={canPick ? t.pdfSaveAsHint : undefined}>
-          {canPick ? t.pdfSaveAs : t.pdfDownload}
-        </button>
-        <button disabled={!pdfForm || savingToVault} onClick={() => void saveToVault()} title={t.pdfSaveToVaultHint}>
-          {savingToVault ? t.loading : t.pdfSaveToVault}
-        </button>
-        <button onClick={() => picker.current?.click()}>{t.pdfOpenLocal}</button>
-        <input
-          ref={picker}
-          type="file"
-          accept="application/pdf,.pdf"
-          hidden
-          onChange={(e) => {
-            const file = e.target.files?.[0];
-            if (file) openPdf({ title: file.name, file });
-            e.target.value = "";
-          }}
-        />
+        {/* One "Desa" menu: to a file, or an encrypted copy in the vault (#137, #138). */}
+        <details className="menu" ref={saveMenu}>
+          <summary className={`button${pdfForm ? "" : " disabled"}`}>{savingToVault ? t.loading : t.pdfSave} ▾</summary>
+          <div className="menu-items" onClick={() => saveMenu.current?.removeAttribute("open")}>
+            <button disabled={!pdfForm} title={canPick ? t.pdfSaveAsHint : undefined}
+              onClick={() => saveAs().catch((e) => setNote(`${t.pdfSaveError}: ${e instanceof Error ? e.message : e}`))}>
+              {canPick ? t.pdfSaveAs : t.pdfDownload}
+            </button>
+            <button disabled={!pdfForm || savingToVault} onClick={() => void saveToVault()} title={t.pdfSaveToVaultHint}>
+              {t.pdfSaveToVault}
+            </button>
+          </div>
+        </details>
         <button onClick={closePdf} aria-label={t.pdfClose}>✕</button>
       </div>
       {error && <p className="error">{t.pdfError}: {error}</p>}
+      {pdfForm && pdfForm.kind !== "flat" && <VaultPrompt onUndo={undo} />}
       {unlockFor && (
         <div className="modal-backdrop" onMouseDown={(e) => e.target === e.currentTarget && setUnlockFor(null)}>
           <div className="modal card modal-unlock">
