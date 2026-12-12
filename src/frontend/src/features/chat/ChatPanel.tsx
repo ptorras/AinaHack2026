@@ -3,7 +3,6 @@
 import { useEffect, useRef, useState } from "react";
 import { api } from "../../api/client";
 import { t } from "../../i18n/ca";
-import type { FoundProcedure } from "../../api/types";
 import {
   fieldThreadKey,
   sectionProgress,
@@ -85,6 +84,12 @@ export function ChatPanel() {
       });
       s.updateMessage(id, { ...res.message, ...tag, pending: false, streaming: false });
       s.applyActions(res.ui_actions);
+      // Found procedures go to the main window as cards (#131); the reply only points there.
+      // The finder runs in discovery only, so no procedure is open to cover them.
+      if (res.message.procedures?.length && !res.ui_actions.some((a) => a.type === "select_procedure")) {
+        s.setFound(res.message.procedures);
+        s.setTab("workspace");
+      }
       if (mayReroute && res.ui_actions.some((a) => a.type === "leave_scope")) await ask(content, false);
     } catch (e) {
       s.updateMessage(id, { content: `⚠️ ${String(e)}`, pending: false, streaming: false });
@@ -191,9 +196,6 @@ export function ChatPanel() {
         {messages.map((m, i) => (
           <div key={m.id ?? i} className={`msg msg-${m.role}${m.pending ? " pending" : ""}${m.streaming ? " streaming" : ""}`}>
             {m.pending ? <span className="typing-dots">{m.content.replace(/…$/, "")}</span> : <Linkified text={m.content} />}
-            {m.procedures && m.procedures.length > 0 && (
-              <ProcedureLinks procedures={m.procedures} onOpen={(id) => state.applyActions([{ type: "select_procedure", payload: { procedure_id: id } }])} />
-            )}
             {(m as DemoMessage).demo && <DemoCards procedures={(m as DemoMessage).demo!} />}
             {m.gotoGroups && m.gotoGroups.length > 0 && <SectionCards sections={m.gotoGroups} />}
             {m.goto && m.goto.length > 0 && (
@@ -245,22 +247,6 @@ function SectionCards({ sections }: { sections: FillSection[] }) {
         );
       })}
       {optional.length > 0 && <small className="hint">{t.overviewOptional(optional)}</small>}
-    </div>
-  );
-}
-
-/** "Obre el N" for each procedure an agent reply found (#110, #121): opens it in the workspace
- * without another model call. Its accessible name adds the title. */
-function ProcedureLinks({ procedures, onOpen }: { procedures: FoundProcedure[]; onOpen: (id: string) => void }) {
-  // The reply text already lists them with title, reason and URL (#111): only the buttons here,
-  // numbered as in the text (#121).
-  return (
-    <div className="msg-procedures">
-      {procedures.map((p, i) => (
-        <button key={p.id} className="open" onClick={() => onOpen(p.id)} title={p.title} aria-label={t.chatOpenNamed(i + 1, p.title)}>
-          {t.chatOpenNumber(i + 1)}
-        </button>
-      ))}
     </div>
   );
 }

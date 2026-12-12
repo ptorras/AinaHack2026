@@ -14,8 +14,9 @@ When a request belongs to another scope the agent says so in one line and calls 
 it never acts outside its scope.
 
 Procedures found (#110): the procedures that `find_procedure` returns in a turn go out with the reply
-(`ChatMessage.procedures`, id, title and official URL, in order). The reply text lists them (#111);
-the panel adds an "Obre el N" button for each (#121) and sends them back in the history, where they
+(`ChatMessage.procedures`: id, title, organism, reason and official URL, in order). The main window
+shows them as cards and the reply text is a fixed line pointing there (#131). The panel sends them
+back in the history, where they
 are written into the assistant turn for the model, so a follow-up such as "obre el primer" refers to
 known ids. `ui_select_procedure` only accepts a
 procedure that a tool returned in this turn or that an earlier reply of the thread listed.
@@ -422,14 +423,21 @@ def _unseen_procedure(call: Any, messages: list[dict[str, Any]]) -> str | None:
     )
 
 
-MSG_FOUND = "He trobat aquests tràmits:"
-MSG_PICK = "Quin vols obrir?"
 MSG_NOT_FOUND = "No he trobat cap tràmit per a això. Pots explicar-ho amb altres paraules?"
 
 
+def msg_found(n: int) -> str:
+    """The chat line for a search that found procedures: the main window shows them as cards (#131)."""
+    found = "1 tràmit que pot encaixar" if n == 1 else f"{n} tràmits que poden encaixar"
+    return (
+        f"He trobat {found}: els tens a la finestra principal. Si cap no és el que busques, "
+        "explica'm més el teu cas o demana'm una altra cerca."
+    )
+
+
 def _render_found(content: str) -> str | None:
-    """The reply for a find_procedure result: the procedures in the finder's order, each with its
-    reason and official URL, then the finder's question or "which one?". None if not a result."""
+    """The reply for a find_procedure result: a fixed line pointing to the cards in the main
+    window (#131), then the finder's question if any. None if not a result."""
     try:
         data = json.loads(content)
     except ValueError:
@@ -440,15 +448,7 @@ def _render_found(content: str) -> str | None:
     question = (data.get("question") or "").strip()
     if not procedures:
         return question or MSG_NOT_FOUND
-    lines = [MSG_FOUND]
-    for n, p in enumerate(procedures, 1):
-        lines.append(f"{n}. {p.get('title', '')}")
-        if p.get("reason"):
-            lines.append(f"   {p['reason']}")
-        if p.get("url"):
-            lines.append(f"   {p['url']}")
-    lines += ["", question or MSG_PICK]
-    return "\n".join(lines)
+    return f"{msg_found(len(procedures))}\n\n{question}" if question else msg_found(len(procedures))
 
 
 def _arguments(call: Any, user_text: str) -> Any:
@@ -489,7 +489,15 @@ def _found_procedures(content: str) -> list[FoundProcedure]:
     out = []
     for p in items:
         if isinstance(p, dict) and p.get("id") and p.get("title"):
-            out.append(FoundProcedure(id=str(p["id"]), title=p["title"], url=p.get("url")))
+            out.append(
+                FoundProcedure(
+                    id=str(p["id"]),
+                    title=p["title"],
+                    url=p.get("url"),
+                    reason=p.get("reason") or "",
+                    organism=p.get("organism") or "",
+                )
+            )
     return out
 
 

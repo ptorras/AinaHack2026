@@ -226,7 +226,11 @@ def _found(procedure_id: str, reason: str = "") -> FoundProcedure | None:
     if p is None:
         return None
     return FoundProcedure(
-        id=p.id, title=p.title, url=p.source_urls[0] if p.source_urls else None, reason=reason
+        id=p.id,
+        title=p.title,
+        url=p.source_urls[0] if p.source_urls else None,
+        reason=reason,
+        organism=p.organism,
     )
 
 
