@@ -73,6 +73,19 @@ def test_endpoints():
         assert client.get("/api/procedures/no-such-id/flow").status_code == 404
 
 
+def test_flows_returns_every_modality_in_order():
+    detail = service.get_procedure("8598")
+    with TestClient(app) as client:
+        res = client.get("/api/procedures/8598/flows")
+        assert res.status_code == 200
+        flows = res.json()
+        assert [f["modality_id"] for f in flows] == [m.id for m in detail.modalities]
+        for f, m in zip(flows, detail.modalities):
+            assert [n["step_id"] for n in f["nodes"]] == [s.id for s in m.steps]
+        assert flows[0] == client.get("/api/procedures/8598/flow").json()
+        assert client.get("/api/procedures/no-such-id/flows").status_code == 404
+
+
 def test_every_procedure_has_a_flow():
     from app.catalogue import flows
     from app.catalogue.models import Procedure

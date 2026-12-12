@@ -9,7 +9,7 @@ import { useWorkspace } from "../../state/workspace";
 import type { WebSource } from "../../state/workspace";
 import type { PdfFormField } from "../../../../shared/pdf-fill/pdf-fill";
 import { useFillSession } from "../fill/useFillSession";
-import { useFillSync } from "../workspace/useFillSync";
+import { useFillSync } from "./useFillSync";
 import { desktop, openWebFrameForm, type WebFrameForm } from "./webFrameForm";
 
 const TEXT = {

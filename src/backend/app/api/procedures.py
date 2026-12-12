@@ -51,6 +51,15 @@ def detail(procedure_id: str):
     return procedure
 
 
+@router.get("/{procedure_id}/flows", response_model=list[ProcedureFlow])
+def flows(procedure_id: str):
+    """All modalities' flows in one call (#133)."""
+    try:
+        return service.get_flows(procedure_id)
+    except LookupError as e:
+        raise HTTPException(404, str(e)) from None
+
+
 @router.get("/{procedure_id}/flow", response_model=ProcedureFlow)
 def flow(procedure_id: str, modality: str | None = None):
     try:

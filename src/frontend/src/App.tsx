@@ -3,13 +3,19 @@ import { useWorkspace } from "./state/workspace";
 import { WorkspaceTab } from "./features/workspace/WorkspaceTab";
 import { VaultTab } from "./features/vault/VaultTab";
 import { SidePanel } from "./features/side/SidePanel";
+import { SessionTabs } from "./features/tabs/SessionTabs";
+import { useSessions } from "./state/sessions";
 
 export default function App() {
   const tab = useWorkspace((s) => s.tab);
   const setTab = useWorkspace((s) => s.setTab);
+  const activeId = useSessions((s) => s.activeId);
 
   return (
-    <div className="layout">
+    <div className="app">
+      <SessionTabs />
+      {/* Remounted per tràmit tab (#142): every panel restarts from the restored session. */}
+      <div className="layout" key={activeId}>
       <main className="main">
         <nav className="tabs">
           <button className={tab === "workspace" ? "active" : ""} onClick={() => setTab("workspace")}>
@@ -33,6 +39,7 @@ export default function App() {
       <aside className="side-col">
         <SidePanel />
       </aside>
+      </div>
     </div>
   );
 }
