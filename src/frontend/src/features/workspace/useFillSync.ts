@@ -1,5 +1,6 @@
 // Keeps the open PDF and the fill store (#71) in step, on the trusted side only:
-// - answers given in the chat card are written into the PDF as they arrive;
+// - answers given in the chat card are written into the PDF as they arrive, and removed answers
+//   (skipped, or deleted) are emptied there;
 // - values the user types into the PDF by hand are recorded as answers too.
 // Neither ever reaches the agent: it only sees the resulting statuses (D7).
 import { useEffect, useRef } from "react";
@@ -25,6 +26,26 @@ export function useFillSync(pdfForm: PdfForm | null) {
     const { applied: ok } = pdfForm.applyValues(delta, { merge: true });
     for (const id of ok) applied.current.set(id, delta[id]);
   }, [pdfForm, answers]);
+
+  // A field that lost its own value (ticked "Omet", or its answer deleted in the panel) is emptied
+  // in the form too, so the PDF never keeps a value the panel no longer shows (#72). Fields the
+  // user already emptied by hand are left alone.
+  useEffect(() => {
+    if (!pdfForm) return;
+    const own = (f: { answers: Record<string, string>; typed: Record<string, string> }) =>
+      new Set([...Object.keys(f.answers), ...Object.keys(f.typed)]);
+    return useWorkspace.subscribe((s, prev) => {
+      if (!s.fill || !prev.fill || s.fill.form.ref !== prev.fill.form.ref) return;
+      if (s.fill.answers === prev.fill.answers && s.fill.typed === prev.fill.typed) return;
+      const now = own(s.fill);
+      const gone = [...own(prev.fill)].filter((id) => !now.has(id));
+      if (!gone.length) return;
+      const still = pdfForm.readValues(gone);
+      const clear = gone.filter((id) => still[id]);
+      for (const id of gone) applied.current.delete(id);
+      if (clear.length) pdfForm.applyValues(Object.fromEntries(clear.map((id) => [id, ""])), { merge: true });
+    });
+  }, [pdfForm]);
 
   // The agent's "Ves al camp" (#69/#79): show the first highlighted field in the PDF.
   const highlighted = useWorkspace((s) => s.highlighted);

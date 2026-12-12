@@ -330,14 +330,23 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
       if (!s.fill) return {};
       const answered = Object.keys(values).filter((id) => values[id]);
       const answers = { ...s.fill.answers };
+      const typed = { ...s.fill.typed };
       for (const id of answered) answers[id] = values[id];
+      // Skipped in the card: the field is left empty, whatever it held (#72).
+      const left = skipped.filter((id) => !answered.includes(id));
+      for (const id of left) {
+        delete answers[id];
+        delete typed[id];
+      }
       const done = new Set([...answered, ...skipped]);
       return {
         fill: {
           ...s.fill,
           answers,
+          typed,
+          filled: s.fill.filled.filter((id) => !left.includes(id)),
           skipped: [...s.fill.skipped.filter((id) => !done.has(id)), ...skipped.filter((id) => !answered.includes(id))],
-          saved: stillSaved(s.fill, answers, s.fill.typed),
+          saved: stillSaved(s.fill, answers, typed),
         },
       };
     }),
@@ -365,16 +374,22 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
       const saved = stillSaved(s.fill, answers, typed);
       return { fill: { ...s.fill, answers, typed, saved, skipped: s.fill.skipped.filter((x) => x !== id) } };
     }),
+  // "Omet" means "leave this field empty": the panel answer, a value typed into the form and a
+  // vault fill all go (useFillSync clears the form field too). Unticking makes it answerable again.
   setSkipped: (id, on) =>
     set((s) => {
       if (!s.fill) return {};
       const skipped = s.fill.skipped.filter((x) => x !== id);
       const answers = { ...s.fill.answers };
+      const typed = { ...s.fill.typed };
+      let filled = s.fill.filled;
       if (on) {
         skipped.push(id);
         delete answers[id];
+        delete typed[id];
+        filled = filled.filter((x) => x !== id);
       }
-      return { fill: { ...s.fill, skipped, answers, saved: stillSaved(s.fill, answers, s.fill.typed) } };
+      return { fill: { ...s.fill, skipped, answers, typed, filled, saved: stillSaved(s.fill, answers, typed) } };
     }),
   setWithheld: (id, on) =>
     set((s) => {

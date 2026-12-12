@@ -346,6 +346,15 @@ export const useVaultSave = create<VaultSaveState>((set, get) => {
   };
 });
 
+// A skipped field is left empty: it can't stay ticked for saving.
+useWorkspace.subscribe((s, prev) => {
+  const skipped = s.fill?.skipped;
+  if (!skipped || skipped === prev.fill?.skipped) return;
+  const { checked } = useVaultSave.getState();
+  if (checked.some((id) => skipped.includes(id)))
+    useVaultSave.setState({ checked: checked.filter((id) => !skipped.includes(id)) });
+});
+
 // A different form (or none): its decisions don't carry over.
 useWorkspace.subscribe((s, prev) => {
   const ref = s.fill?.form.ref ?? null;
