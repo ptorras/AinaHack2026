@@ -28,6 +28,7 @@ export const t = {
     fill: "Emplenant formulari",
   } as Record<string, string>,
   chatNoPersonalData: "No escriguis dades personals al xat: l'agent te les demanarà de forma segura.",
+  chatRedacted: "S'han tret dades personals d'aquest missatge abans d'enviar-lo a l'agent.",
   // Landing (#149): the chat is the way in, the left side points at it.
   landingTitle: "Quin tràmit necessites?",
   landingBody: "Explica-ho amb les teves paraules a l'agent del xat i et buscarà els tràmits que t'hi encaixen.",
@@ -274,7 +275,6 @@ export const t = {
   askPlaceholder: "Pregunta sobre aquest camp…",
   askClose: "Torna al xat general",
   askUnavailable: "Ara mateix no puc respondre (l'assistent no està disponible). Torna-ho a provar més tard.",
-  askRedacted: "He amagat dades personals de la teva pregunta: no cal escriure-les aquí.",
   fillAnsweredCount: (n: number) => `${n} ${n === 1 ? "resposta teva" : "respostes teves"}`,
   mapNoFields: "No s'han trobat camps en aquest formulari.",
   mapPrivacy: "L'agent només veu les etiquetes dels camps i els noms de les claus, mai les teves dades.",
