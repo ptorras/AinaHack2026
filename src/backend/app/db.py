@@ -35,6 +35,9 @@ def init_db() -> None:
     from app.vault import models as _vault  # noqa: F401
 
     CatalogueBase.metadata.create_all(catalogue_engine)
+    from app.catalogue.ingest import ensure_current
+
+    ensure_current()  # reload a catalogue that predates the current columns
     AppBase.metadata.create_all(app_engine)
     from app.vault.migrate import migrate
 

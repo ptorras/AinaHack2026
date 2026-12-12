@@ -9,6 +9,7 @@ import { t } from "../../i18n/ca";
 import { useWorkspace } from "../../state/workspace";
 import { useSessions } from "../../state/sessions";
 import { FlowGraph, graphable } from "./FlowGraph";
+import { TermBadge } from "./TermBadge";
 
 export function ProcedureView({ procedureId }: { procedureId: string }) {
   const selectProcedure = useWorkspace((s) => s.selectProcedure);
@@ -52,7 +53,9 @@ export function ProcedureView({ procedureId }: { procedureId: string }) {
   const graphFlows = flows ? graphable(flows) : null;
   const before = detail?.related.filter((r) => r.kind === "before") ?? [];
   const after = detail?.related.filter((r) => r.kind === "after") ?? [];
-  const [online, ...moreOnline] = detail?.online_urls ?? [];
+  // Out of term (#139): the information stays, the ways to apply (online links, forms) go.
+  const locked = detail ? !detail.in_term : false;
+  const [online, ...moreOnline] = locked ? [] : (detail?.online_urls ?? []);
 
   return (
     <div className="procedure">
@@ -60,8 +63,10 @@ export function ProcedureView({ procedureId }: { procedureId: string }) {
       {error && <p className="error">{error}</p>}
       {detail && (
         <>
-          <header className="proc-head">
+          <header className={`proc-head${locked ? " out-of-term" : ""}`}>
             <h2>{detail.title}</h2>
+            <TermBadge term={detail} />
+            {locked && <p className="term-notice">{t.termNotice}</p>}
             {detail.organism && <p className="muted">{detail.organism}</p>}
             {detail.summary && <p>{detail.summary}</p>}
             <div className="proc-actions">
@@ -107,7 +112,9 @@ export function ProcedureView({ procedureId }: { procedureId: string }) {
                         </small>
                       )}
                     </span>
-                    {f.format === "pdf" ? (
+                    {locked ? (
+                      <button disabled title={t.termNotice}>{f.format === "pdf" ? t.procOpenForm : t.procDownload}</button>
+                    ) : f.format === "pdf" ? (
                       <button disabled={opening !== null} onClick={() => openForm(f)}>
                         {opening === f.url ? t.procOpening : t.procOpenForm}
                       </button>
@@ -123,7 +130,7 @@ export function ProcedureView({ procedureId }: { procedureId: string }) {
           <Related title={t.procBefore} items={before} onOpen={selectProcedure} />
           <Related title={t.procAfter} items={after} onOpen={selectProcedure} />
 
-          {detail.forms.length === 0 && !online && detail.related.length === 0 && (
+          {!locked && detail.forms.length === 0 && !online && detail.related.length === 0 && (
             <p className="muted">
               {t.procNothingElse}{" "}
               {detail.url ? (
