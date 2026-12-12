@@ -12,7 +12,7 @@ from datetime import date, datetime
 from enum import StrEnum
 from typing import Any, Literal
 
-from pydantic import BaseModel, Field, field_validator
+from pydantic import BaseModel, Field, field_validator, model_validator
 
 # --------------------------------------------------------------------------- catalogue
 
@@ -33,6 +33,37 @@ class CategoryNode(BaseModel):
     path: list[str]
     count: int = 0
     children: list[CategoryNode] = Field(default_factory=list)
+
+
+class FindRequest(BaseModel):
+    """A request in the user's own words, for the procedure finder (#93)."""
+
+    request: str
+
+
+class FoundProcedure(BaseModel):
+    id: str
+    title: str
+    url: str | None = Field(None, description="Official page, from the catalogue")
+    reason: str = Field("", description="Why it fits the request, one sentence by the model")
+
+
+class FinderSearch(BaseModel):
+    """One literal search the finder ran: its arguments and the ids it returned."""
+
+    query: str
+    tipus: str | None = None
+    profile: str | None = None
+    results: list[str] = Field(default_factory=list)
+
+
+class FinderResult(BaseModel):
+    procedures: list[FoundProcedure] = Field(default_factory=list, description="Best first, at most 3")
+    question: str | None = Field(None, description="Clarifying question when the request is ambiguous")
+    searches: list[FinderSearch] = Field(default_factory=list)
+    fallback: Literal["model_unavailable", "no_answer"] | None = Field(
+        None, description="Set when the result is the plain search instead of the model's answer"
+    )
 
 
 class Channel(BaseModel):
@@ -124,7 +155,8 @@ class VaultKeyMeta(BaseModel):
     id: int
     key: str = Field(..., examples=["identitat.nif"])
     value_type: ValueType = ValueType.STRING
-    description: str = ""
+    label: str = Field("", description="The key's label (vault_keys)")
+    description: str = Field("", description="The key's description (vault_keys), not per entry")
     created_at: datetime
     expires_at: date | None = None
     # Read side stays a plain string, so entries written before #83 (`doc:N`, `case:N`) still load.
@@ -135,13 +167,105 @@ class VaultKeyMeta(BaseModel):
 EntrySource = Literal["manual", "snapshot", "form"]  # app.vault.keys.ENTRY_SOURCES
 
 
+KeyOrigin = Literal["seed", "user", "snapshot"]
+AliasOrigin = Literal["seed", "generated", "learned", "merged"]
+
+
+class VaultKeyCreate(BaseModel):
+    """A key definition to add (a confirmed suggestion, a snapshot key, or an inline `define`).
+    `name` may be Catalan words: the id is `namespace.slug(name)` (vault-keys.md §2)."""
+
+    namespace: str = Field(..., examples=["vehicle"])
+    name: str = Field(..., examples=["Matrícula"])
+    label: str = Field(..., min_length=1, examples=["Matrícula del vehicle"])
+    description: str = Field("", examples=["Matrícula del vehicle de la persona."])
+    value_type: ValueType = ValueType.STRING
+    aliases: list[str] = Field(default_factory=list, examples=[["matrícula del vehículo"]])
+
+    @property
+    def key(self) -> str:
+        from app.vault.keys import make_key
+
+        return make_key(self.namespace, self.name)
+
+    @model_validator(mode="after")
+    def _valid_key(self) -> VaultKeyCreate:
+        from app.vault.keys import key_error
+
+        if self.value_type == ValueType.FILE:
+            raise ValueError("Encara no es poden desar fitxers al dipòsit")
+        if (error := key_error(self.key)) is not None:
+            raise ValueError(error)
+        return self
+
+
+class VaultKeyPatch(BaseModel):
+    label: str | None = Field(None, min_length=1)
+    description: str | None = None
+    value_type: ValueType | None = Field(None, description="Only while the key has no entry")
+
+
+class VaultKeyMerge(BaseModel):
+    into: str = Field(..., examples=["contacte.telefon"])
+    keep: Literal["source", "target"] | None = Field(
+        None, description="Which value survives when both keys have one; required then"
+    )
+
+
+class VaultKeyDef(BaseModel):
+    """A key definition as the catalogue serves it. Metadata only."""
+
+    key: str
+    label: str
+    description: str
+    value_type: ValueType
+    origin: KeyOrigin
+    status: Literal["active", "merged"] = "active"
+    merged_into: str | None = None
+    aliases: list[str] = Field(default_factory=list)
+    has_entry: bool = False
+
+
+class KeyCandidate(BaseModel):
+    """A key definition found by the vault key search (#85). Metadata only."""
+
+    key: str
+    label: str
+    description: str
+    value_type: ValueType
+    score: float = Field(..., description="Fused rank score; higher is better")
+    exact: bool = Field(False, description="The query equals the key's label or an alias")
+    signals: dict[str, float] = Field(default_factory=dict)
+
+
+class KeySuggestRequest(BaseModel):
+    description: str = Field(..., min_length=1, max_length=500,
+                             examples=["El número de la meva targeta de transport metropolità"])
+    value_type: ValueType | None = Field(None, description="Restricts candidates and the proposal")
+
+
+class KeySuggestion(BaseModel):
+    """The key-naming agent's answer (#86). `key` on reuse; `candidates` on ask (and the chosen one on reuse);
+    `new` on new and ask."""
+
+    decision: Literal["reuse", "new", "ask"]
+    key: str | None = None
+    candidates: list[KeyCandidate] = Field(default_factory=list)
+    new: VaultKeyCreate | None = None
+    probabilities: dict[str, float] = Field(default_factory=dict, description="key or 'none' → p")
+    decided_by: Literal["exact", "decision_model", "chat_model", "fallback", "empty"]
+    generated_by: Literal["chat_model", "slug"] | None = None
+
+
 class VaultEntryWrite(BaseModel):
     key: str = Field(..., examples=["identitat.nif"])
-    value_type: ValueType = ValueType.STRING
+    value_type: ValueType | None = Field(None, description="Defaults to the key's; must match it")
     value: str
-    description: str | None = None
     expires_at: date | None = None
     source: EntrySource = "manual"
+    define: VaultKeyCreate | None = Field(
+        None, description="Define the key in the same call when it does not exist yet"
+    )
 
     @field_validator("key")
     @classmethod
@@ -155,7 +279,6 @@ class VaultEntryWrite(BaseModel):
 
 class VaultEntryUpdate(BaseModel):
     value: str | None = None
-    description: str | None = None
     expires_at: date | None = None
 
 

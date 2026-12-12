@@ -12,10 +12,13 @@ fictícies**: no hi poseu mai dades personals reals. El dipòsit conté les dade
 Format: `description`, `password` (`null` = dipòsit no creat) i `entries`. Cada entrada és un
 `VaultEntryWrite` (`src/backend/app/schemas.py`) amb un camp opcional `expires_in_days`, que es
 calcula a partir del dia en què es carrega la instantània perquè "caducada" i "caduca aviat"
-continuïn sent certs amb el temps. Si no s'indica `description`, s'agafa la de la taxonomia.
-Les claus segueixen la regla de noms (`espai_de_noms.nom`, en català i sense caràcters
-especials, amb un espai de noms de la llista tancada de `taxonomy.py`). No indiqueu `source`:
-el carregador desa totes les entrades amb `source = snapshot`.
+continuïn sent certs amb el temps. Les claus segueixen la regla de noms (`espai_de_noms.nom`, en
+català i sense caràcters especials, amb un espai de noms de la llista tancada de
+`src/backend/app/vault/keys.py`). Les claus de la llista inicial (`seed_keys.py`) ja porten
+l'etiqueta i la descripció. Una clau que no hi és ha de portar `label` i, si cal, `description`
+a la mateixa entrada: el carregador la defineix amb `origin = snapshot`. Etiquetes i descripcions
+descriuen la dada, mai no contenen el valor. No indiqueu `source`: el carregador desa totes les
+entrades amb `source = snapshot`.
 
 ## Carregar una instantània
 

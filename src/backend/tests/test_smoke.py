@@ -11,7 +11,7 @@ def test_health():
 
 def test_unimplemented_endpoints_return_501():
     with TestClient(app) as client:
-        assert client.get("/api/procedures/categories").status_code == 501
+        assert client.get("/api/cases").status_code == 501  # cases service (#15)
 
 
 def test_taxonomy_is_served_without_values():

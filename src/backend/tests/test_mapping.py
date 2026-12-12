@@ -136,9 +136,11 @@ def test_missing_only_lists_fields_without_usable_value(no_llm):
 
 
 def test_non_taxonomy_vault_key_is_a_candidate(no_llm):
-    seed([{"key": "vehicle.plate", "value": "1234ABC", "description": "Matrícula del vehicle"}])
-    plan = mapping.propose_fill_plan(FORM, [F("mat", "Matrícula del vehicle")])
-    assert plan_map(plan) == {"mat": "vehicle.plate"} and plan.missing == []
+    define = {"namespace": "vehicle", "name": "matricula", "label": "Matrícula del vehicle",
+              "description": "Matrícula del vehicle de la persona.", "aliases": ["matrícula del vehículo"]}
+    seed([{"key": "vehicle.matricula", "value": "1234ABC", "define": define}])
+    plan = mapping.propose_fill_plan(FORM, [F("mat", "Matrícula del vehicle"), F("m2", "Matrícula del vehículo")])
+    assert plan_map(plan) == {"mat": "vehicle.matricula", "m2": "vehicle.matricula"} and plan.missing == []
 
 
 def test_llm_handles_leftovers_and_output_is_validated(fake_llm):
