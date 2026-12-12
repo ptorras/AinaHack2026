@@ -7,6 +7,7 @@ export const t = {
   chatPlaceholder: "Escriu la teva pregunta…",
   // Progress of a chat turn (#112): shown until the answer starts arriving.
   chatThinking: "Pensant",
+  fillPreparing: "Repasso el formulari per veure què falta",
   chatTool: {
     find_procedure: "Cercant tràmits",
     get_procedure: "Consultant el tràmit",

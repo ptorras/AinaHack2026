@@ -148,6 +148,7 @@ interface WorkspaceState {
   mapping: FormMapping | null; // DOCX (or other server-inspected) form shown as a mapping plan
   fill: FillSession | null; // the form being filled: plan, statuses and in-memory answers (#71)
   fillLoad: FillLoad | null; // the open form's session while it loads, or why it failed
+  guiding: string | null; // ref of the form whose chat overview is being prepared (#126)
   sideView: SideView; // the side panel: chat or the form's fields (#126)
   fieldsTab: FieldsTab;
   activeField: string | null; // field selected in the panel or focused in the PDF
@@ -172,6 +173,8 @@ interface WorkspaceState {
   startFill: (form: FormRef, fields: FormField[], plan: FillPlan) => void;
   guideFill: (ref: string, overview: FillOverview) => void;
   setFillLoad: (load: FillLoad | null) => void;
+  /** Mark the overview of form `ref` as in preparation (true) or settled (false). */
+  setGuiding: (ref: string, on: boolean) => void;
   /** Answers from the chat card: values for some fields, others skipped. */
   answerFields: (values: Record<string, string>, skipped: string[]) => void;
   /** Values the user typed into the form itself (replaces the previous set for these fields). */
@@ -201,6 +204,7 @@ const NO_FILL = {
   fillLoad: null,
   sideView: "chat" as SideView,
   fieldsTab: "pending" as FieldsTab,
+  guiding: null as string | null,
   activeField: null,
   highlighted: [] as string[],
   askField: null,
@@ -273,6 +277,7 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
     });
   },
   setFillLoad: (fillLoad) => set({ fillLoad }),
+  setGuiding: (ref, on) => set((s) => (on ? { guiding: ref } : s.guiding === ref ? { guiding: null } : {})),
   answerFields: (values, skipped) =>
     set((s) => {
       if (!s.fill) return {};

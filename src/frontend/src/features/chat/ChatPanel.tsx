@@ -21,6 +21,7 @@ export function ChatPanel() {
   const [draft, setDraft] = useState("");
   const [busy, setBusy] = useState(false);
   const askField = state.askField;
+  const preparing = state.guiding !== null && state.guiding === (state.fill?.form.ref ?? state.fillLoad?.ref);
   const askedField = askField ? state.fill?.fields.find((f) => f.field_id === askField) : undefined;
   // Scoped threads (#20): the main chat shows, and sends, only the open thread. In a "?" block
   // (#80) only that field's turns are shown.
@@ -202,6 +203,11 @@ export function ChatPanel() {
             )}
           </div>
         ))}
+        {preparing && !askedField && (
+          <div className="msg msg-assistant pending">
+            <span className="typing-dots">{t.fillPreparing}</span>
+          </div>
+        )}
       </div>
       <small className="hint">{t.chatNoPersonalData}</small>
       <form onSubmit={(e) => { e.preventDefault(); send(); }}>
