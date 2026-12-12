@@ -31,7 +31,26 @@ MIME_TYPES = {
     "image/png": "png",
     "image/jpeg": "jpg",
     "image/webp": "webp",
+    "application/vnd.openxmlformats-officedocument.wordprocessingml.document": "docx",
+    "application/msword": "doc",
+    "application/vnd.oasis.opendocument.text": "odt",
+    "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet": "xlsx",
+    "application/vnd.ms-excel": "xls",
+    "application/vnd.oasis.opendocument.spreadsheet": "ods",
+    "application/vnd.openxmlformats-officedocument.presentationml.presentation": "pptx",
 }
+# Browsers often send no type (or octet-stream) for office files: fall back to the extension.
+_BY_EXTENSION = {ext: mime for mime, ext in MIME_TYPES.items()} | {"jpeg": "image/jpeg"}
+
+
+def mime_type_of(content_type: str | None, filename: str | None) -> str:
+    """The upload's type: the declared one, or, when the browser sent none (or a generic one),
+    the one its extension names.
+    The file name is used for this only, and then discarded."""
+    if content_type not in (None, "", "application/octet-stream"):
+        return content_type  # checked against MIME_TYPES by store()
+    ext = (filename or "").rsplit(".", 1)[-1].lower() if "." in (filename or "") else ""
+    return _BY_EXTENSION.get(ext, content_type or "")
 MAX_TITLE = 200
 
 
@@ -91,7 +110,8 @@ def _check(data: bytes, mime_type: str, kind: str, title: str) -> None:
     if kind not in KINDS:
         raise InvalidDocument(f"Tipus de document desconegut: {kind}")
     if mime_type not in MIME_TYPES:
-        raise InvalidDocument("Només es poden desar PDF i imatges (PNG, JPEG, WebP)")
+        raise InvalidDocument("Només es poden desar PDF, imatges (PNG, JPEG, WebP) i documents "
+                              "d'Office o LibreOffice (Word, Excel, PowerPoint, ODT, ODS)")
     if not data:
         raise InvalidDocument("El fitxer és buit")
     if len(data) > MAX_BYTES:
@@ -143,8 +163,9 @@ def exists(db: Session, document_id: int) -> bool:
     return db.get(VaultDocument, document_id) is not None
 
 
-def read(document_id: int, purpose: str = "vault-tab") -> tuple[VaultDocumentMeta, bytes]:
-    """Decrypted bytes, audited as `download`."""
+def read(document_id: int, purpose: str = "vault-tab",
+         action: str = "download") -> tuple[VaultDocumentMeta, bytes]:
+    """Decrypted bytes, audited as `action` (`download`, or `view` when opened in a viewer)."""
     key = session.current_key()
     with AppSession() as db:
         row = _get(db, document_id)
@@ -153,7 +174,7 @@ def read(document_id: int, purpose: str = "vault-tab") -> tuple[VaultDocumentMet
         except FileNotFoundError:
             raise DocumentNotFound(document_id) from None
         data = crypto.decrypt(key, blob, _ad(row.uuid))
-        db.add(AuditLog(at=_now(), document_id=row.id, action="download", purpose=purpose))
+        db.add(AuditLog(at=_now(), document_id=row.id, action=action, purpose=purpose))
         db.commit()
         return _meta(row), data
 

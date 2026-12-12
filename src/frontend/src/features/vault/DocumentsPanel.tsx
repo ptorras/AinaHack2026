@@ -8,7 +8,39 @@ import type { VaultDocumentMeta } from "../../api/types";
 import { t } from "../../i18n/ca";
 import { DataRow } from "../fill/DataRow";
 
-const ACCEPT = "application/pdf,image/png,image/jpeg,image/webp";
+const ACCEPT = "application/pdf,image/png,image/jpeg,image/webp,.docx,.doc,.odt,.xlsx,.xls,.ods,.pptx";
+
+// How "Obre" opens a document, by its extension: the browser's own viewer, or the desktop office
+// app through its URL scheme (ms-word:ofv|u|<url>), which then fetches the file from the backend.
+type Opener = { app: string; scheme?: string };
+const OPENERS: Record<string, Opener> = {
+  pdf: { app: "" }, png: { app: "" }, jpg: { app: "" }, webp: { app: "" },
+  docx: { app: "Word", scheme: "ms-word" }, doc: { app: "Word", scheme: "ms-word" }, odt: { app: "Word", scheme: "ms-word" },
+  xlsx: { app: "Excel", scheme: "ms-excel" }, xls: { app: "Excel", scheme: "ms-excel" }, ods: { app: "Excel", scheme: "ms-excel" },
+  pptx: { app: "PowerPoint", scheme: "ms-powerpoint" },
+};
+
+function openerOf(d: VaultDocumentMeta): Opener | undefined {
+  return OPENERS[d.download_name.split(".").pop() ?? ""];
+}
+
+/** The URL a viewer loads (inline, audited as a view). Absolute: an office app fetches it. */
+function viewUrl(d: VaultDocumentMeta): string {
+  return `${location.origin}/api/vault/documents/${d.id}/view/${encodeURIComponent(d.download_name)}`;
+}
+
+/** Opens the document: PDFs and images in a new tab, office files in their desktop app. */
+export function openDocument(d: VaultDocumentMeta) {
+  const opener = openerOf(d);
+  if (!opener) return;
+  if (opener.scheme) location.href = `${opener.scheme}:ofv|u|${viewUrl(d)}`;
+  else window.open(viewUrl(d), "_blank", "noopener");
+}
+
+export function openLabel(d: VaultDocumentMeta): string | null {
+  const opener = openerOf(d);
+  return !opener ? null : opener.app ? t.documentOpenIn(opener.app) : t.documentOpen;
+}
 
 /** Hands a blob to the browser as a download. */
 export function saveBlob(blob: Blob, name: string) {
@@ -34,7 +66,8 @@ export function documentTitle(d: VaultDocumentMeta): string {
 }
 
 function formatType(d: VaultDocumentMeta): string {
-  return d.mime_type === "application/pdf" ? "PDF" : t.documentImage;
+  if (d.mime_type.startsWith("image/")) return t.documentImage;
+  return (d.download_name.split(".").pop() ?? "").toUpperCase();
 }
 
 function formatSize(bytes: number): string {
@@ -75,6 +108,7 @@ export function DocumentList({ docs, filtered, onLocked }: {
           meta={<>{t.documentKinds[d.kind]} · {formatType(d)} · {formatSize(d.size)} · {new Date(d.created_at).toLocaleDateString("ca")}</>}
           actions={
             <>
+              {openLabel(d) && <button onClick={() => openDocument(d)}>{openLabel(d)}</button>}
               <button onClick={() => void downloadDocument(d.id, onLocked)}>{t.documentDownload}</button>
               <button className="danger" onClick={() => void remove(d)}>{t.remove}</button>
             </>

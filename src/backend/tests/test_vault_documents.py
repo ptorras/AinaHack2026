@@ -145,3 +145,22 @@ def test_migrates_a_database_from_before_documents(tmp_path):
         db.commit()
         cols = {r[1] for r in db.execute(text("PRAGMA table_info(vault_entries)"))}
     assert "source_document_id" in cols
+
+
+DOCX = "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+
+
+def test_office_documents_and_inline_view():
+    with unlocked_client() as c:
+        # Browsers often send office files as octet-stream: the extension decides.
+        r = c.post("/api/vault/documents", files={"file": ("carta.docx", b"PK\x03\x04fake", "application/octet-stream")},
+                   data={"title": "Carta"})
+        assert r.status_code == 201, r.text
+        doc = r.json()
+        assert doc["mime_type"] == DOCX and doc["download_name"] == "carta.docx"
+        r = c.get(f"/api/vault/documents/{doc['id']}/view/carta.docx")
+        assert r.status_code == 200 and r.content == b"PK\x03\x04fake"
+        assert r.headers["content-type"] == DOCX and r.headers["content-disposition"].startswith("inline")
+        assert c.post("/api/vault/documents", files={"file": ("x.exe", b"MZ", "application/octet-stream")}).status_code == 422
+    with AppSession() as db:
+        assert [a.action for a in db.scalars(select(AuditLog))] == ["view"]
