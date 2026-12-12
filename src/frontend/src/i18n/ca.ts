@@ -28,7 +28,11 @@ export const t = {
     fill: "Emplenant formulari",
   } as Record<string, string>,
   chatNoPersonalData: "No escriguis dades personals al xat: l'agent te les demanarà de forma segura.",
-  searchPlaceholder: "Què vols fer? (p. ex. demanar una beca)",
+  // Landing (#149): the chat is the way in, the left side points at it.
+  landingTitle: "Quin tràmit necessites?",
+  landingBody: "Explica-ho amb les teves paraules a l'agent del xat i et buscarà els tràmits que t'hi encaixen.",
+  landingExamples: ["Vull demanar una beca per estudiar", "M'he quedat sense feina, quins ajuts hi ha?", "Com empadrono el meu fill?"],
+  landingStart: "Comença al xat",
   foundTitle: "Tràmits que t'he trobat",
   foundOpen: "Obre el tràmit",
   foundOpenNamed: (title: string) => `Obre el tràmit: ${title}`,

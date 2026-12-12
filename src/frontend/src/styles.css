@@ -42,9 +42,17 @@ body { margin: 0; font-family: system-ui, sans-serif; color: #1d1d1f; }
 .msg-assistant { align-self: flex-start; background: #f2f2f2; }
 .hint { color: #666; }
 input { width: 100%; padding: 8px; border: 1px solid #ccc; border-radius: 6px; font: inherit; }
-.results { list-style: none; padding: 0; }
-.results li { padding: 8px; border-bottom: 1px solid #eee; cursor: pointer; display: flex; flex-direction: column; }
-.results li:hover { background: #f7f7fb; }
+.browser { min-height: 100%; display: flex; flex-direction: column; }
+/* Landing (#149): the empty workspace points at the chat on the right. */
+.landing { flex: 1; display: flex; align-items: center; justify-content: flex-end; gap: 32px; padding: 24px 8px 24px 24px; }
+.landing-text { max-width: 440px; display: flex; flex-direction: column; align-items: flex-start; gap: 12px; }
+.landing-text h2 { margin: 0; font-size: 1.6rem; }
+.landing-text p { margin: 0; color: #444; line-height: 1.45; }
+.landing-examples { list-style: none; padding: 0; margin: 0; display: flex; flex-direction: column; gap: 6px; }
+.landing-examples li { padding: 6px 10px; border-radius: 8px; background: #f2f4fb; color: #444; font-size: .92em; }
+.landing-arrow { font-size: 4rem; line-height: 1; color: #3b4bd8; animation: landing-nudge 1.6s ease-in-out infinite; }
+@keyframes landing-nudge { 0%, 100% { transform: translateX(0); } 50% { transform: translateX(12px); } }
+@media (prefers-reduced-motion: reduce) { .landing-arrow { animation: none; } }
 .found { overflow-y: auto; }
 .found h3 { margin: 12px 0 8px; font-size: 1rem; color: #444; }
 .found-cards { list-style: none; padding: 0; margin: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 12px; }
