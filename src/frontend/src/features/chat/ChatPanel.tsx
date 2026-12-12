@@ -13,8 +13,6 @@ import {
   useWorkspace,
   type FillSection,
 } from "../../state/workspace";
-import { DemoCards } from "../demo/DemoCards";
-import { demoAnswer, demoQuestion, type DemoMessage } from "../demo/demoAnswer";
 
 export function ChatPanel() {
   const state = useWorkspace();
@@ -166,21 +164,11 @@ export function ChatPanel() {
     }
   }
 
-  // TEMPORARY (#50): canned answer with real web/PDF/DOCX forms. Remove with features/demo/.
-  function demo() {
-    const tag = { procedure_id: state.procedureId, step_id: state.stepId };
-    state.addMessage({ role: "user", content: demoQuestion, ...tag });
-    state.addMessage({ ...tag, ...demoAnswer() } as DemoMessage);
-  }
-
   return (
     <div className="chat-panel">
       <div className="chat-header">
         <h2>{t.chatTitle}</h2>
         {!askedField && <small className="chat-scope">{t.threadLabel[scope]}</small>}
-        <button className="demo-trigger" onClick={demo} title="Resposta de prova (temporal)">
-          🧪 Demo
-        </button>
       </div>
       {askedField && (
         <div className="ask-block-head">
@@ -202,7 +190,6 @@ export function ChatPanel() {
         {messages.map((m, i) => (
           <div key={m.id ?? i} className={`msg msg-${m.role}${m.pending ? " pending" : ""}${m.streaming ? " streaming" : ""}`}>
             {m.pending ? <span className="typing-dots">{m.content.replace(/…$/, "")}</span> : <Linkified text={m.content} />}
-            {(m as DemoMessage).demo && <DemoCards procedures={(m as DemoMessage).demo!} />}
             {m.gotoGroups && m.gotoGroups.length > 0 && <SectionCards sections={m.gotoGroups} />}
             {m.goto && m.goto.length > 0 && (
               <div>
