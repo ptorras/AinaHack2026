@@ -11,7 +11,8 @@ type FrameReply<T> = { data: T; fresh: boolean; url?: string };
 interface Desktop {
   frameCall<T>(method: string, args?: unknown[]): Promise<FrameReply<T>>;
 }
-type FrameEvent = { event: "input" | "focus"; fieldId: string };
+// "page": the site swapped its step in place (same document): the fields are stale (#194).
+type FrameEvent = { event: "input" | "focus" | "page"; fieldId: string };
 
 export const desktop = (window as { ainaDesktop?: Desktop }).ainaDesktop ?? null;
 
@@ -19,7 +20,7 @@ const POLL_MS = 600;
 
 export interface WebFrameForm extends PdfForm {
   url: string;
-  /** Called when the site moved to another page: the fields are stale, collect again. */
+  /** Called when the site moved to another page or step: the fields are stale, collect again. */
   onPageChange(callback: () => void): () => void;
   /** The real undo result (undo() itself can only answer after the round trip). */
   undoAsync(): Promise<{ restored: number }>;
@@ -50,6 +51,10 @@ export async function openWebFrameForm(): Promise<{ form: WebFrameForm; fields: 
     if (stopped) return;
     try {
       const events = (await call<FrameEvent[]>("drain")) ?? [];
+      if (events.some((e) => e.event === "page")) {
+        changes.forEach((cb) => cb());
+        return; // the caller collects again and replaces this handle
+      }
       const edited = [...new Set(events.filter((e) => e.event === "input").map((e) => e.fieldId))];
       if (edited.length) {
         const now = (await call<Record<string, string>>("readValues", [edited])) ?? {};
@@ -118,4 +123,24 @@ export async function openWebFrameForm(): Promise<{ form: WebFrameForm; fields: 
     },
   };
   return { form, fields };
+}
+
+/**
+ * The fill session's ref for a step. Sites that swap steps in place keep one address, so each step
+ * gets its own ref (#194): the known step sharing the most field ids (the same step with a
+ * conditional field more or less, or one the user went back to), else a new "#pas-N" one. The
+ * first step keeps the bare address. Records the step's fields in `steps`.
+ */
+export function stepRef(steps: Map<string, Set<string>>, base: string, fields: PdfFormField[]): string {
+  const ids = new Set(fields.map((f) => f.field_id));
+  const mine = [...steps.keys()].filter((r) => r === base || r.startsWith(`${base}#pas-`));
+  let best: string | null = null;
+  let bestShared = 0;
+  for (const r of mine) {
+    const shared = [...ids].filter((id) => steps.get(r)!.has(id)).length;
+    if (shared > bestShared) [best, bestShared] = [r, shared];
+  }
+  const ref = best ?? (mine.length ? `${base}#pas-${mine.length + 1}` : base);
+  steps.set(ref, ids);
+  return ref;
 }

@@ -25,6 +25,8 @@
   let applying = false;
   let marked = new Map(); // field_id → [{ target, before }]: the persistent marks (markFields)
   let autoId = 0;
+  let collected = null; // signature of the fields of the last collectFields (the current step)
+  let pending = null; // a different signature seen once: reported if the next drain sees it too
 
   const clean = (s) => (s || "").replace(/\s+/g, " ").trim();
   const visible = (el) => !!(el.offsetWidth || el.offsetHeight || el.getClientRects().length);
@@ -128,16 +130,30 @@
     return "text";
   }
 
+  function eligible(el) {
+    if (!/^(INPUT|SELECT|TEXTAREA)$/.test(el.tagName)) return false;
+    return !SKIP_TYPES.has((el.type || "").toLowerCase()) && !el.disabled && visible(el);
+  }
+
+  // Which controls the page shows right now. Multi-step sites often swap steps in place (same
+  // document, same address), so this is how the app notices "Següent" (#194).
+  function signature() {
+    const ids = [];
+    for (const el of deep(document)) if (eligible(el)) ids.push(el.type === "radio" ? `r:${el.name}` : baseId(el));
+    return [...new Set(ids)].join("|");
+  }
+
   function collectFields() {
+    collected = signature();
+    pending = null;
     controls = new Map();
     byElement = new WeakMap();
     const fields = [];
     const used = new Set();
     const radios = new Map();
     for (const el of deep(document)) {
-      if (!/^(INPUT|SELECT|TEXTAREA)$/.test(el.tagName)) continue;
+      if (!eligible(el)) continue;
       const type = (el.type || "").toLowerCase();
-      if (SKIP_TYPES.has(type) || el.disabled || !visible(el)) continue;
       if (type === "radio") {
         const key = `${baseId(hostOf(el) || document.body)}|${el.name || `__radio_${radios.size}`}`;
         if (!radios.has(key)) {
@@ -339,9 +355,21 @@
   document.addEventListener("change", track("input"), true);
   document.addEventListener("focusin", track("focus"), true);
 
+  // The user's events, plus { event: "page" } once the fields shown changed and stayed changed for
+  // two drains in a row (a spinner between steps doesn't count). The app then collects again.
   function drain() {
     const out = events;
     events = [];
+    if (collected !== null) {
+      const now = signature();
+      if (now === collected) pending = null;
+      else if (now !== pending) pending = now;
+      else {
+        collected = now;
+        pending = null;
+        out.push({ event: "page", fieldId: "" });
+      }
+    }
     return out;
   }
 
