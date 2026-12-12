@@ -2,6 +2,8 @@
 
 Companion to [overview.md](overview.md). This file records the design decisions that fill the gaps in the overview and the interface contracts that let components be built in parallel. > **Note:** `design/backend/*` is a parallel draft of the backend design. Where they differ, issue #1 decides; until then the scaffold follows this file.
 
+Functional design at a glance (slide, Catalan): [figures/disseny-funcional.svg](figures/disseny-funcional.svg), built by `figures/build_disseny_funcional.py` (#183).
+
 If you change a contract, update this file in the same PR and post a `📐 DECISION:` comment on the issue.
 
 ## Decisions
