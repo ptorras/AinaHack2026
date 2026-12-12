@@ -15,6 +15,7 @@ The framing of the project is to help people interact with the public administra
 - Use the issues skill to interact with the repository and ensure the task is not being worked on first.
 - We should create a plan before implementing each issue.
 - Once an issue (or collection of) is implemented, a PR should be requested.
+- Merging is done only by the agent the user names as merger, with `make land PR=<n>` (`scripts/land.sh`): it merges main into the PR branch, runs `make test` + `make lint`, merges only if green, and clears the closed issues' labels. On a conflict it stops: resolve (keep both sides unless they truly clash), commit, push, rerun. Land stacked PRs base-first. The merger updates PR branches directly instead of asking authors.
 
 
 ## Running

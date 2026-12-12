@@ -105,7 +105,7 @@ gh issue edit $N --remove-label status:in-progress --add-label status:review
 gh issue comment $N --body "✅ PR opened by $AGENT_ID: <PR url>"
 ```
 
-The issue closes automatically when the PR merges. Agents do **not** merge PRs unless the user says so.
+The issue closes automatically when the PR merges. Agents do **not** merge PRs unless the user says so. The agent the user names as merger lands PRs with `make land PR=<n>` (see `scripts/land.sh`): update from main, test, lint, merge, clear the closed issues' labels.
 
 ### 6. Abandoning or handing over
 
