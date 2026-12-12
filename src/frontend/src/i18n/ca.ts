@@ -107,7 +107,7 @@ export const t = {
   // #155: data read from a stored document's form fields
   readDocument: "Llegeix les dades",
   readDocumentTitle: "Llegeix les dades del document",
-  readDocumentHint: "Les dades es llegeixen aquí, al teu ordinador: l'assistent només veu el nom de cada camp, mai el valor.",
+  readDocumentHint: "Les dades es llegeixen aquí, al teu ordinador: l'assistent només veu el nom de cada camp, mai el valor. No es desa res fins que ho confirmis.",
   readDocumentLoading: "Llegint els camps del document…",
   readDocumentEmpty: "Aquest PDF no té cap camp emplenat.",
   readDocumentFlat: "Aquest PDF no té camps de formulari. Llegir-ne el text encara no és possible.",
@@ -115,6 +115,11 @@ export const t = {
     `${n === 1 ? "1 camp" : `${n} camps`} amb dades no es ${n === 1 ? "pot" : "poden"} desar com una sola dada (caselles o camps compostos).`,
   readDocumentReview: (n: number) => `${n === 1 ? "1 dada necessita" : `${n} dades necessiten`} que hi diguis la teva.`,
   readDocumentSaved: "Desat a",
+  readDocumentKnown: "Dades que ja saps on van",
+  readDocumentNoKnown: "Cap camp no correspon a una dada que el dipòsit ja conegui.",
+  readDocumentOthers: (n: number) => `Altres dades del document (${n})`,
+  readDocumentOthersHint:
+    "Sovint només serveixen per a aquest tràmit, per això no es desen si no les marques. Marca només les que tornaràs a necessitar.",
   readDocumentAgain: "Torna a llegir",
   readDocumentAgainConfirm: "Ja vas desar les dades d'aquest document al dipòsit. Vols tornar-les a llegir?",
   documentDataReadBadge: "Dades llegides",

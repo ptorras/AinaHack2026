@@ -310,7 +310,10 @@ button.demo-button { cursor: pointer; font: inherit; }
 /* #155: data read from a vault document */
 .modal-read-document { width: min(680px, 94vw); }
 .modal-read-document h2, .modal-read-document > p { margin: 0; }
-.read-document-rows { display: flex; flex-direction: column; gap: 8px; overflow: auto; }
+.read-document-rows { display: flex; flex-direction: column; gap: 8px; }
+.read-document-rows h3 { margin: 0; font-size: 1em; }
+.read-document-others > summary { cursor: pointer; font-weight: 600; }
+.read-document-others[open] { display: flex; flex-direction: column; gap: 8px; }
 .read-document-row { display: flex; flex-direction: column; gap: 4px; padding: 8px 10px; border: 1px solid #e3e3e3; border-radius: 8px; }
 .read-document-field { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 8px; }
 .read-document-value { margin-left: auto; display: inline-flex; gap: 6px; align-items: baseline; }

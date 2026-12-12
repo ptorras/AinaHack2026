@@ -47,13 +47,14 @@ export function ReadDocumentDialog({ doc, title, onClose, onLocked }: {
         if (cancelled) return;
         rows.current = data.candidates;
         setLoad({ state: "ready", data });
-        // Tick what can go straight in: mapped fields whose key holds no value yet, and unmapped
-        // ones (the naming agent proposes their key). A key that already has a value is offered
-        // unticked: replacing it is the user's call.
+        // Conservative: only reusable data starts ticked, i.e. fields the mapping agent matched to
+        // a catalogue key that holds no value yet. A key with a value is offered unticked
+        // (replacing it is the user's call), and so is every unmapped field: most of a form's data
+        // only matters for its own procedure, so keeping it is opt-in.
         if (!(await store.getState().load())) return;
         const { entries } = store.getState();
         for (const c of data.candidates)
-          if (!c.key || !entries.has(c.key)) store.getState().setChecked(c.field.field_id, true);
+          if (c.key && !entries.has(c.key)) store.getState().setChecked(c.field.field_id, true);
       },
       (e) => {
         if (cancelled) return;
@@ -67,6 +68,14 @@ export function ReadDocumentDialog({ doc, title, onClose, onLocked }: {
   }, [doc.id]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const candidates = load.state === "ready" ? load.data.candidates : [];
+  // Data the vault already has a key for (reusable), and the rest (often only for this procedure).
+  const known = candidates.filter((c) => c.key);
+  const others = candidates.filter((c) => !c.key);
+  const row = (c: SaveCandidate) => (
+    <ReadRow key={c.field.field_id} candidate={c} savedTo={saved[c.field.field_id]}>
+      <SaveChoice candidate={c} store={store} />
+    </ReadRow>
+  );
   const ticked = candidates.filter((c) => !saved[c.field.field_id] && st.checked.includes(c.field.field_id));
 
   async function save() {
@@ -95,13 +104,23 @@ export function ReadDocumentDialog({ doc, title, onClose, onLocked }: {
             {candidates.length === 0 ? (
               <p className="hint">{load.data.kind === "flat" ? t.readDocumentFlat : t.readDocumentEmpty}</p>
             ) : (
-              <div className="read-document-rows">
-                {candidates.map((c) => (
-                  <ReadRow key={c.field.field_id} candidate={c} savedTo={saved[c.field.field_id]}>
-                    <SaveChoice candidate={c} store={store} />
-                  </ReadRow>
-                ))}
-              </div>
+              <>
+                {known.length > 0 ? (
+                  <section className="read-document-rows">
+                    <h3>{t.readDocumentKnown}</h3>
+                    {known.map(row)}
+                  </section>
+                ) : (
+                  <p className="hint">{t.readDocumentNoKnown}</p>
+                )}
+                {others.length > 0 && (
+                  <details className="read-document-rows read-document-others">
+                    <summary>{t.readDocumentOthers(others.length)}</summary>
+                    <p className="hint small">{t.readDocumentOthersHint}</p>
+                    {others.map(row)}
+                  </details>
+                )}
+              </>
             )}
             {load.data.skipped > 0 && <p className="hint small">{t.readDocumentSkipped(load.data.skipped)}</p>}
           </>
