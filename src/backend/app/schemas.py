@@ -46,6 +46,7 @@ class FoundProcedure(BaseModel):
     title: str
     url: str | None = Field(None, description="Official page, from the catalogue")
     reason: str = Field("", description="Why it fits the request, one sentence by the model")
+    organism: str = Field("", description="Responsible body, from the catalogue")
 
 
 class FinderSearch(BaseModel):

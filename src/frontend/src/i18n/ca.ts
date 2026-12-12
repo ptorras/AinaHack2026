@@ -29,6 +29,10 @@ export const t = {
   } as Record<string, string>,
   chatNoPersonalData: "No escriguis dades personals al xat: l'agent te les demanarà de forma segura.",
   searchPlaceholder: "Què vols fer? (p. ex. demanar una beca)",
+  foundTitle: "Tràmits que t'he trobat",
+  foundOpen: "Obre el tràmit",
+  foundOpenNamed: (title: string) => `Obre el tràmit: ${title}`,
+  foundOfficial: "Pàgina oficial",
   selectProcedure: "Selecciona un tràmit per veure'n els passos.",
   vaultLocked: "El dipòsit està bloquejat.",
   unlock: "Desbloqueja",
@@ -216,8 +220,6 @@ export const t = {
       ? "Aquest camp del formulari no és al teu dipòsit. L'he marcat al panell d'emplenat perquè l'omplis."
       : `Aquests ${n} camps del formulari no són al teu dipòsit. Els he marcat al panell d'emplenat perquè els omplis.`,
   chatGoTo: "Ves als camps",
-  chatOpenNumber: (n: number) => `Obre el ${n}`,
-  chatOpenNamed: (n: number, title: string) => `Obre el ${n}: ${title}`,
   askButton: "Pregunta sobre aquest camp",
   askAbout: (label: string) => `Pregunta sobre «${label}»`,
   askThinking: "Un moment, preparo una ajuda sobre aquest camp…",
@@ -248,5 +250,6 @@ export const t = {
   procBefore: "Tràmits que poden caldre abans",
   procAfter: "Tràmits que venen després",
   procSource: "font",
-  procNothingElse: "Aquest tràmit no té formularis descarregables ni enllaç de tramitació en línia al catàleg. Consulteu la pàgina oficial.",
+  procNothingElse: "Aquest tràmit no té formularis descarregables ni enllaç de tramitació en línia al catàleg. Consulteu",
+  procNothingElseLink: "la pàgina oficial",
 } as const;

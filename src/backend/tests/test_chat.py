@@ -134,7 +134,10 @@ def test_beca_find_lists_the_finder_answer_as_is(fake_llm, monkeypatch):
     def find(request, reasoning=False, message=None):
         searched.append((request, message))
         return FinderResult(procedures=[
-            FoundProcedure(id="111", title="Beques universitàries", url=url, reason="Per estudiar."),
+            FoundProcedure(
+                id="111", title="Beques universitàries", url=url, reason="Per estudiar.",
+                organism="Departament de Recerca i Universitats",
+            ),
             FoundProcedure(id="222", title="Beques de música"),
         ])
 
@@ -145,10 +148,12 @@ def test_beca_find_lists_the_finder_answer_as_is(fake_llm, monkeypatch):
     assert searched == [("beca", "Vull demanar una beca")]
     # The first call must be a tool call; the reply is the finder's answer, not the model's prose.
     assert fake.requests[0]["tool_choice"] == "required" and len(fake.requests) == 1
-    assert res.message.content == (
-        f"{chat.MSG_FOUND}\n1. Beques universitàries\n   Per estudiar.\n   {url}\n"
-        f"2. Beques de música\n\n{chat.MSG_PICK}"
-    )
+    # The chat says where the procedures are; the main window shows them as cards (#131).
+    assert res.message.content == chat.msg_found(2)
+    first = res.message.procedures[0]
+    assert (first.id, first.url, first.reason, first.organism) == (
+        "111", url, "Per estudiar.", "Departament de Recerca i Universitats")
+    assert [p.id for p in res.message.procedures] == ["111", "222"]
     assert res.ui_actions == [] and res.scope == ChatScope.DISCOVERY
     assert fake.tool_names() <= set(chat.TOOLS_BY_SCOPE[ChatScope.DISCOVERY])
 
@@ -174,7 +179,7 @@ def test_a_pick_from_the_list_opens_the_procedure(fake_llm):
     history = [
         ChatMessage(role="user", content="Vull demanar una beca"),
         ChatMessage(role="assistant", content=(
-            f"{chat.MSG_FOUND}\n1. Títol de família nombrosa\n"
+            "He trobat aquests tràmits:\n1. Títol de família nombrosa\n"
             "   https://web.gencat.cat/ca/seu-electronica/tramitacio/8624-titol-de-familia-nombrosa")),
     ]
     fake = fake_llm(
@@ -355,7 +360,7 @@ def test_found_procedures_go_out_with_the_reply_in_order(fake_llm, monkeypatch):
         _msg(calls=[_call("find_procedure", {"request": "escalfar la casa"})]),
     )
     res = chat.respond(ChatRequest(message="Em costa escalfar la casa", context=DISCOVERY))
-    assert res.message.content.startswith(chat.MSG_FOUND)
+    assert res.message.content == chat.msg_found(2)
     assert [(p.id, p.url) for p in res.message.procedures] == [
         ("22257", PREE["url"]),
         ("20246", LLOGUER["url"]),
@@ -364,8 +369,7 @@ def test_found_procedures_go_out_with_the_reply_in_order(fake_llm, monkeypatch):
 
 
 def test_the_procedures_sent_with_the_reply_are_the_ones_its_text_lists(fake_llm, monkeypatch):
-    # Two searches in one round: the text shows the last result, and the panel's "Obre el N"
-    # buttons must follow the same numbering (#121).
+    # Two searches in one round: the reply carries the last result, numbered as the cards (#121).
     from app.agents import procedure_finder
 
     results = [{"procedures": [LLOGUER]}, {"procedures": [PREE]}]
@@ -377,7 +381,7 @@ def test_the_procedures_sent_with_the_reply_are_the_ones_its_text_lists(fake_llm
         ]),
     )
     res = chat.respond(ChatRequest(message="Em costa escalfar la casa", context=DISCOVERY))
-    assert res.message.content.startswith(f"{chat.MSG_FOUND}\n1. Ajuts PREE")
+    assert res.message.content == chat.msg_found(1)
     assert [p.id for p in res.message.procedures] == ["22257"]
 
 

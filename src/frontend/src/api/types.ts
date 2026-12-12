@@ -25,6 +25,7 @@ export interface FoundProcedure {
   title: string;
   url: string | null;
   reason: string;
+  organism: string;
 }
 
 export interface FinderSearch {
