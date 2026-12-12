@@ -149,6 +149,8 @@ export const t = {
   pdfSaveAsHint: "Tria la carpeta i el nom; la propera vegada s'obrirà la mateixa carpeta",
   pdfSaved: (name: string) => `Desat: ${name}`,
   pdfDownloaded: (name: string) => `Descarregat: ${name}`,
+  pdfSaveBlocked: (name: string) => `El navegador no deixa desar a la carpeta triada: s'ha descarregat (${name})`,
+  pdfSaveError: "No s'ha pogut desar el PDF",
   pdfSaveToVault: "Desa al dipòsit",
   pdfSaveToVaultHint: "Guarda una còpia xifrada del PDF emplenat a «Documents» del dipòsit",
   pdfSavedToVault: "Desat al dipòsit, a «Documents»",

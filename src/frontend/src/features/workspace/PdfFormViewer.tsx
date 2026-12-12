@@ -46,6 +46,7 @@ export function PdfFormViewer() {
   const [note, setNote] = useState<string | null>(null);
   const procedureId = useWorkspace((s) => s.procedureId);
   const [savingToVault, setSavingToVault] = useState(false);
+  const [canPick, setCanPick] = useState(canPickFolder);
   // A save to the vault waiting for the user to unlock it (the retry), and the unlock form's mode.
   const [unlockFor, setUnlockFor] = useState<(() => void) | null>(null);
   const [unlockInitialised, setUnlockInitialised] = useState(true);
@@ -108,7 +109,10 @@ export function PdfFormViewer() {
   async function saveAs() {
     if (!pdfForm || !pdf) return;
     const result = await savePdfAs(`${pdf.title.replace(/\.pdf$/i, "")}_emplenat.pdf`, () => pdfForm.save());
-    if (result.how !== "cancelled") setNote(result.how === "saved" ? t.pdfSaved(result.name) : t.pdfDownloaded(result.name));
+    if (result.how === "cancelled") return;
+    setNote(result.how === "saved" ? t.pdfSaved(result.name)
+      : result.blocked ? t.pdfSaveBlocked(result.name) : t.pdfDownloaded(result.name));
+    setCanPick(canPickFolder());
   }
 
   /** #138: an encrypted copy in the vault, as a filled form of this procedure. The title is the
@@ -136,7 +140,7 @@ export function PdfFormViewer() {
         const status = await api.vault.status();
         setUnlockFor(() => () => void saveToVault());
         setUnlockInitialised(status.initialised);
-      } else setError(e instanceof Error ? e.message : String(e));
+      } else setNote(`${t.pdfSaveError}: ${e instanceof Error ? e.message : e}`);
     } finally {
       setSavingToVault(false);
     }
@@ -168,9 +172,9 @@ export function PdfFormViewer() {
         <span className="spacer" />
         {plan && plan.items.length > 0 && <button onClick={preview}>{t.mapPreview}</button>}
         <button disabled={!pdfForm || pdfForm.kind === "flat"} onClick={undo}>{t.pdfUndo}</button>
-        <button disabled={!pdfForm} onClick={() => saveAs().catch((e) => setError(String(e)))}
-          title={canPickFolder() ? t.pdfSaveAsHint : undefined}>
-          {canPickFolder() ? t.pdfSaveAs : t.pdfDownload}
+        <button disabled={!pdfForm} onClick={() => saveAs().catch((e) => setNote(`${t.pdfSaveError}: ${e instanceof Error ? e.message : e}`))}
+          title={canPick ? t.pdfSaveAsHint : undefined}>
+          {canPick ? t.pdfSaveAs : t.pdfDownload}
         </button>
         <button disabled={!pdfForm || savingToVault} onClick={() => void saveToVault()} title={t.pdfSaveToVaultHint}>
           {savingToVault ? t.loading : t.pdfSaveToVault}
