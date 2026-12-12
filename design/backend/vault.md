@@ -47,7 +47,7 @@ Not implemented yet: consent tokens and `resolve_values` for fills (`vault/conse
 
 The agent uses internal function-calling tools (D4), not MCP. Those that touch the vault return metadata only, never values:
 
-- `list_vault_keys()`: keys present, with type, description and expiry.
+- `list_vault_keys(status?, namespace?)`: every active catalogue key with label, description, type, expiry and `status` (`present`, `missing` or `expired`), #103. Never a value.
 - `propose_fill_plan(form_ref)`: runs the mapping agent (`agents/mapping.py`). It returns `field_id → key` plus the fields with no usable value.
 - `request_missing_values(field_ids, reason)`: a UI action that opens the secure input dialog (D7). Values typed there go straight to the vault.
 

@@ -28,6 +28,7 @@ from app.schemas import (
     UIActionType,
     WorkspaceContext,
 )
+from app.vault.keys import NAMESPACES
 
 _CONTEXT: ContextVar[WorkspaceContext | None] = ContextVar("workspace_context", default=None)
 
@@ -259,14 +260,20 @@ def find_procedure(request: str, message: str | None = None):
 
 @tool(
     "list_vault_keys",
-    "Which personal data keys the user has stored (e.g. identitat.nif), with expiry. "
-    "Never returns the values themselves.",
-    _obj({}),
+    "The personal data the vault knows about (e.g. identitat.nif, «DNI/NIF o NIE») and whether "
+    "the user has it: status present, missing (no value yet) or expired (expiry date passed). "
+    "Never returns the values themselves. Filter by status or namespace to keep the list short.",
+    _obj({
+        "status": {"type": "string", "enum": ["present", "missing", "expired"],
+                   "description": "Only keys with this status"},
+        "namespace": {"type": "string", "enum": list(NAMESPACES),
+                      "description": "Only keys in this namespace (the part before the dot)"},
+    }),
 )
-def list_vault_keys():
+def list_vault_keys(status: str | None = None, namespace: str | None = None):
     from app.vault import service
 
-    return service.list_keys()
+    return service.key_statuses(status, namespace)
 
 
 @tool(

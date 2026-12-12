@@ -55,6 +55,7 @@ export const api = {
     suggestKey: (r: T.KeySuggestRequest) => request<T.KeySuggestion>("POST", "/vault/catalog/suggest", r),
     defineKey: (k: T.VaultKeyCreate) => request<T.VaultKeyDef>("POST", "/vault/catalog", k),
     editKey: (key: string, p: T.VaultKeyPatch) => request<T.VaultKeyDef>("PATCH", `/vault/catalog/${key}`, p),
+    addAlias: (key: string, text: string) => request<T.VaultKeyDef>("POST", `/vault/catalog/${key}/aliases`, { text }),
     mergeKey: (key: string, m: T.VaultKeyMerge) => request<T.VaultKeyDef>("POST", `/vault/catalog/${key}/merge`, m),
     keys: () => request<T.VaultKeyMeta[]>("GET", "/vault/keys"),
     create: (e: T.VaultEntryWrite) => request<T.VaultKeyMeta>("POST", "/vault/entries", e),

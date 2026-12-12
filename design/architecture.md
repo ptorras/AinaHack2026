@@ -67,6 +67,7 @@ Each package is owned by one area label (`area:vault`, `area:workspace`…). Pac
 | GET | `/vault/catalog/search?q&k&value_type` | Keys a Catalan or Spanish label or description refers to → `KeyCandidate[]` (BM25 + embeddings, #85) |
 | POST | `/vault/catalog/suggest` | Key-naming agent (#86): `KeySuggestRequest {description, value_type?}` → `KeySuggestion` (`reuse` / `new` / `ask`, proposed `VaultKeyCreate`). Saves nothing; 422 when the description contains a value |
 | GET / PATCH | `/vault/catalog/{key}` | One definition (merges followed) / edit label, description, type (type only without an entry) |
+| POST | `/vault/catalog/{key}/aliases` | `{text}`: learn another name for a key (origin `learned`, #102); 409 if it names another key, 422 if it contains a value |
 | POST | `/vault/catalog/{key}/merge` | `VaultKeyMerge {into, keep?}`: move the value and aliases to `into` (423 if locked) |
 | GET | `/vault/taxonomy` | Deprecated: the catalogue in the pre-#84 shape |
 | GET / POST | `/cases`, `/cases/{id}` | List, create and update cases and step status |
@@ -95,7 +96,7 @@ Each package is owned by one area label (`area:vault`, `area:workspace`…). Pac
 
 ### Agent tools (function calling, D4)
 
-`search_procedures(query, filters)`, `find_procedure(request)` (#93: an LLM loop of literal searches for requests in the user's own words), `get_procedure(id)`, `get_flow(id, modality)`, `list_vault_keys()`, `propose_fill_plan(form_ref)`, `request_missing_values(field_ids, reason?)`, plus one `ui_*` tool per `UIAction`. No tool returns a vault value. The chat loop passes the request's `WorkspaceContext` to `tools.call(..., context=)`. Tools read it with `current_context()`, and it is never a tool parameter.
+`search_procedures(query, filters)`, `find_procedure(request)` (#93: an LLM loop of literal searches for requests in the user's own words), `get_procedure(id)`, `get_flow(id, modality)`, `list_vault_keys(status?, namespace?)` (the key catalogue with `present` / `missing` / `expired`, #103), `propose_fill_plan(form_ref)`, `request_missing_values(field_ids, reason?)`, plus one `ui_*` tool per `UIAction`. No tool returns a vault value. The chat loop passes the request's `WorkspaceContext` to `tools.call(..., context=)`. Tools read it with `current_context()`, and it is never a tool parameter.
 
 ### Extension ↔ backend
 

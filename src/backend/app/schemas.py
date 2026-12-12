@@ -164,6 +164,21 @@ class VaultKeyMeta(BaseModel):
     has_value: bool = True
 
 
+KeyStatus = Literal["present", "missing", "expired"]
+
+
+class VaultKeyStatus(BaseModel):
+    """A catalogue key and whether the user has a usable value for it (#103). What the chat agent
+    sees through `list_vault_keys`. Never includes the value."""
+
+    key: str = Field(..., examples=["identitat.nif"])
+    label: str
+    description: str = ""
+    value_type: ValueType = ValueType.STRING
+    status: KeyStatus
+    expires_at: date | None = None
+
+
 EntrySource = Literal["manual", "snapshot", "form"]  # app.vault.keys.ENTRY_SOURCES
 
 
@@ -203,6 +218,10 @@ class VaultKeyPatch(BaseModel):
     label: str | None = Field(None, min_length=1)
     description: str | None = None
     value_type: ValueType | None = Field(None, description="Only while the key has no entry")
+
+
+class VaultKeyAliasAdd(BaseModel):
+    text: str = Field(..., min_length=1, max_length=200, examples=["Adreça a efectes de notificació"])
 
 
 class VaultKeyMerge(BaseModel):
