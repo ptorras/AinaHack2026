@@ -17,6 +17,8 @@ import type {
   WorkspaceContext,
 } from "../api/types";
 import type { PdfForm } from "../../../shared/pdf-fill/pdf-fill";
+import { onVaultChange } from "../api/client";
+import { templateParts } from "../features/fill/template";
 import { t } from "../i18n/ca";
 
 /** A PDF shown in the Workspace viewer: a URL the browser can fetch, or a local file. */
@@ -58,6 +60,8 @@ export interface FillSession {
   sections: FillSection[]; // the overview's blocks (#69), the fields view's section tabs (#126)
   guided: boolean; // the chat already posted the overview for this form (#69)
   completed: boolean; // the chat already said the required fields are done (#69)
+  saved: string[]; // answered fields whose current value is saved to the vault (#72)
+  savedKeys: Record<string, string>; // field → key it was saved to: an edit is saved there again
 }
 
 /**
@@ -83,6 +87,38 @@ export function baseStatuses(fields: FormField[], plan: FillPlan): Record<string
       !keyed.has(f.field_id) ? "unmapped" : missing.has(f.field_id) ? "missing_value" : "autofill",
     ]),
   );
+}
+
+/**
+ * The plan's `missing` and `missing_keys` again, for the keys that hold a value now (mirrors
+ * propose_fill_plan in agents/mapping.py). Null when nothing changed.
+ */
+export function replan(s: FillSession, present: Set<string>): FillPlan | null {
+  const missing: string[] = [];
+  const missingKeys: Record<string, string[]> = {};
+  const items = new Map(s.plan.items.map((i) => [i.field_id, i]));
+  for (const f of s.fields) {
+    const item = items.get(f.field_id);
+    if (!item) {
+      missing.push(f.field_id);
+      continue;
+    }
+    const slots = templateParts(item.template ?? `{${item.vault_key}}`).flatMap((p) =>
+      "key" in p && p.key !== "today" ? [p] : [],
+    );
+    const absent = [...new Set(slots.map((p) => p.key).filter((k) => !present.has(k)))];
+    if (absent.length) missingKeys[f.field_id] = absent;
+    if (slots.some((p) => !p.optional && !present.has(p.key))) missing.push(f.field_id);
+  }
+  const same =
+    JSON.stringify([...missing].sort()) === JSON.stringify([...s.plan.missing].sort()) &&
+    JSON.stringify(missingKeys) === JSON.stringify(s.plan.missing_keys ?? {});
+  return same ? null : { ...s.plan, missing, missing_keys: missingKeys };
+}
+
+/** Saved fields whose value is unchanged by an edit: a changed one shows its save button again. */
+function stillSaved(s: FillSession, answers: Record<string, string>, typed: Record<string, string>): string[] {
+  return s.saved.filter((id) => (answers[id] ?? typed[id]) === (s.answers[id] ?? s.typed[id]));
 }
 
 export function fieldStatus(s: FillSession, fieldId: string): FillFieldStatus {
@@ -190,6 +226,13 @@ interface WorkspaceState {
   setWithheld: (fieldId: string, withheld: boolean) => void;
   /** Vault fields written into the form after consent (#26); `replace` after an undo. */
   setFilled: (fieldIds: string[], replace?: boolean) => void;
+  /** Answered fields now stored in the vault (#72). */
+  setSaved: (fieldIds: string[], keys: Record<string, string>) => void;
+  /** Bumped on every vault write (api/client onVaultChange): views of the vault refresh on it. */
+  vaultVersion: number;
+  /** The vault changed: recompute which plan fields the vault can fill, from the keys that hold a
+   * value now. Statuses, the consent bar and the agent's context follow. */
+  syncFillWithVault: (present: string[]) => void;
   setExplanations: (e: Record<string, string>) => void;
   setSideView: (view: SideView) => void;
   setFieldsTab: (tab: FieldsTab) => void;
@@ -268,6 +311,8 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
         sections: s.fill?.form.ref === form.ref ? s.fill.sections : [],
         guided: s.fill?.form.ref === form.ref ? s.fill.guided : false,
         completed: s.fill?.form.ref === form.ref ? s.fill.completed : false,
+        saved: s.fill?.form.ref === form.ref ? s.fill.saved : [],
+        savedKeys: s.fill?.form.ref === form.ref ? s.fill.savedKeys : {},
       },
     })),
   guideFill: (ref, ov) => {
@@ -290,13 +335,23 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
       if (!s.fill) return {};
       const answered = Object.keys(values).filter((id) => values[id]);
       const answers = { ...s.fill.answers };
+      const typed = { ...s.fill.typed };
       for (const id of answered) answers[id] = values[id];
+      // Skipped in the card: the field is left empty, whatever it held (#72).
+      const left = skipped.filter((id) => !answered.includes(id));
+      for (const id of left) {
+        delete answers[id];
+        delete typed[id];
+      }
       const done = new Set([...answered, ...skipped]);
       return {
         fill: {
           ...s.fill,
           answers,
+          typed,
+          filled: s.fill.filled.filter((id) => !left.includes(id)),
           skipped: [...s.fill.skipped.filter((id) => !done.has(id)), ...skipped.filter((id) => !answered.includes(id))],
+          saved: stillSaved(s.fill, answers, typed),
         },
       };
     }),
@@ -310,7 +365,7 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
         else delete typed[id];
         delete answers[id]; // the user's own edit wins over an earlier card answer
       }
-      return { fill: { ...s.fill, typed, answers } };
+      return { fill: { ...s.fill, typed, answers, saved: stillSaved(s.fill, answers, typed) } };
     }),
   clearFill: () => set({ ...NO_FILL }),
   setAnswer: (id, value) =>
@@ -321,18 +376,25 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
       delete typed[id]; // the panel value replaces whatever was typed into the form
       if (value) answers[id] = value;
       else delete answers[id];
-      return { fill: { ...s.fill, answers, typed, skipped: s.fill.skipped.filter((x) => x !== id) } };
+      const saved = stillSaved(s.fill, answers, typed);
+      return { fill: { ...s.fill, answers, typed, saved, skipped: s.fill.skipped.filter((x) => x !== id) } };
     }),
+  // "Omet" means "leave this field empty": the panel answer, a value typed into the form and a
+  // vault fill all go (useFillSync clears the form field too). Unticking makes it answerable again.
   setSkipped: (id, on) =>
     set((s) => {
       if (!s.fill) return {};
       const skipped = s.fill.skipped.filter((x) => x !== id);
       const answers = { ...s.fill.answers };
+      const typed = { ...s.fill.typed };
+      let filled = s.fill.filled;
       if (on) {
         skipped.push(id);
         delete answers[id];
+        delete typed[id];
+        filled = filled.filter((x) => x !== id);
       }
-      return { fill: { ...s.fill, skipped, answers } };
+      return { fill: { ...s.fill, skipped, answers, typed, filled, saved: stillSaved(s.fill, answers, typed) } };
     }),
   setWithheld: (id, on) =>
     set((s) => {
@@ -345,6 +407,35 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
     set((s) =>
       s.fill ? { fill: { ...s.fill, filled: [...new Set([...(replace ? [] : s.fill.filled), ...ids])] } } : {},
     ),
+  setSaved: (ids, keys) =>
+    set((s) => {
+      if (!s.fill) return {};
+      // `keys`: the key each field was saved to. The field is now mapped to it (an unmapped one,
+      // or a replaced vault value saved as different data), so its row shows that key.
+      const plain = (key: string) => `{${key}}`;
+      const changed = Object.entries(keys).filter(
+        ([id, key]) => s.fill!.plan.items.find((i) => i.field_id === id)?.template !== plain(key),
+      );
+      const plan = changed.length
+        ? {
+            ...s.fill.plan,
+            items: [
+              ...s.fill.plan.items.filter((i) => !changed.some(([id]) => id === i.field_id)),
+              ...changed.map(([field_id, key]) => ({ field_id, vault_key: key, template: plain(key), keys: [key], confidence: 1 })),
+            ],
+          }
+        : s.fill.plan;
+      const savedKeys = { ...s.fill.savedKeys, ...keys };
+      return { fill: { ...s.fill, plan, savedKeys, saved: [...new Set([...s.fill.saved, ...ids])] } };
+    }),
+  vaultVersion: 0,
+  syncFillWithVault: (present) =>
+    set((s) => {
+      if (!s.fill) return {};
+      const plan = replan(s.fill, new Set(present));
+      if (!plan) return {};
+      return { fill: { ...s.fill, plan, base: baseStatuses(s.fill.fields, plan) } };
+    }),
   setExplanations: (e) => set((s) => (s.fill ? { fill: { ...s.fill, explanations: { ...s.fill.explanations, ...e } } } : {})),
   setSideView: (sideView) => set({ sideView }),
   setFieldsTab: (fieldsTab) => set({ fieldsTab, highlighted: [] }),
@@ -474,3 +565,6 @@ useWorkspace.subscribe((s, prev) => {
   useWorkspace.setState({ fill: { ...f, completed: true } });
   s.addMessage({ role: "assistant", content: t.fillComplete, procedure_id: s.procedureId, step_id: s.stepId });
 });
+
+// Every vault write, from any view, bumps vaultVersion (#72).
+onVaultChange(() => useWorkspace.setState((s) => ({ vaultVersion: s.vaultVersion + 1 })));

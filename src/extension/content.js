@@ -192,7 +192,14 @@
         result.missing.push(id);
         continue;
       }
-      if (c.type === "radio" || c.type === "select") {
+      if ((c.type === "radio" || c.type === "select") && value === "") {
+        // An empty value clears the choice (#72): no radio checked, no option selected.
+        for (const el of c.els) {
+          remember(entries, el, el);
+          if (c.type === "radio") setChecked(el, false);
+          else setValue(el, "");
+        }
+      } else if (c.type === "radio" || c.type === "select") {
         const opt = matchOption(c.options, value);
         if (!opt) {
           result.invalid.push({ id, reason: `not one of: ${c.options.map((o) => o.label || o.value).join(", ")}` });

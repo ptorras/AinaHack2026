@@ -343,3 +343,29 @@ def test_composite_prompt_and_context_never_hold_values(fake_llm):
     for text in (prompt, ctx, plan.model_dump_json()):
         assert SECRET not in text and "2100" not in text and "0418" not in text
     assert '"template":"{identitat.primer_cognom} {identitat.segon_cognom?}"' in ctx
+
+
+# --- saving form answers (#72) --------------------------------------------------------------
+
+
+def test_saved_form_answer_autofills_the_next_fill(no_llm):
+    """The fill panel's save flow: define the proposed key, write the answer (source form), add
+    the field label as an alias. The same form then maps the field to that key, with a value."""
+    field = F("carnet", "Núm. carnet biblioteca", context="Dades de la persona sol·licitant")
+    first = mapping.propose_fill_plan(FORM, [field])
+    assert first.items == [] and first.missing == ["carnet"]
+
+    with TestClient(app) as c:
+        assert c.post("/api/vault/unlock", json={"password": "pw"}).status_code == 200
+        r = c.post("/api/vault/catalog", json={
+            "namespace": "altres", "name": "carnet biblioteca", "label": "Carnet de biblioteca",
+            "description": "Número del carnet de biblioteca de la persona.",
+        })
+        assert r.status_code == 201, r.text
+        key = r.json()["key"]
+        r = c.post("/api/vault/entries", json={"key": key, "value": "B-0042", "source": "form"})
+        assert r.status_code == 201 and r.json()["source"] == "form"
+        assert c.post(f"/api/vault/catalog/{key}/aliases", json={"text": field.label}).status_code == 200
+
+    second = mapping.propose_fill_plan(FORM, [field])
+    assert plan_map(second) == {"carnet": key} and second.missing == []
