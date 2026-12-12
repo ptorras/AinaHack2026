@@ -190,3 +190,12 @@ button.demo-button { cursor: pointer; font: inherit; }
 .modal fieldset.keep { border: 1px solid #e3e3e3; border-radius: 8px; display: flex; flex-direction: column; gap: 6px; }
 .missing-keys { margin-top: 16px; }
 .missing-keys summary { cursor: pointer; font-weight: 600; padding: 4px 0; }
+
+/* Fill consent (#26) */
+.fill-consent { margin: 8px 0; padding: 10px 12px; border: 1px solid #c9d8f0; background: #f3f7fd; border-radius: 8px; display: flex; flex-direction: column; gap: 6px; }
+.fill-consent p { margin: 0; }
+.fill-consent .unlock { margin: 0; max-width: none; box-shadow: none; }
+.fill-consent .fill-done { color: #1f6f3a; }
+.vault-entry-note { display: flex; flex-direction: column; gap: 2px; }
+.vault-entry-note .expiry.soon { color: #8a5a00; }
+.vault-entry-note .expiry.expired { color: #b42318; }
