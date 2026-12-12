@@ -46,6 +46,30 @@ export function documentCandidates(fields: FormField[], values: Record<string, s
   return { candidates, skipped };
 }
 
+/** Open a stored PDF off screen and read its filled fields' values (#158 copies them). */
+export async function readStoredValues(documentId: number): Promise<Record<string, string>> {
+  const { blob } = await api.vault.documents.download(documentId, "copy-version");
+  return withPdf(new Uint8Array(await blob.arrayBuffer()), (form) => (form.kind === "flat" ? {} : form.readValues()));
+}
+
+/** Open PDF bytes off screen with pdf.js, run `use`, and close it. */
+async function withPdf<T>(data: Uint8Array, use: (form: PdfForm) => T): Promise<T> {
+  const libs = await loadPdfjs();
+  // pdf.js needs a viewer container even when nothing is shown.
+  const container = document.createElement("div");
+  container.className = "pdf-container pdf-offscreen";
+  container.innerHTML = '<div class="pdfViewer"></div>';
+  document.body.append(container);
+  let form: PdfForm | null = null;
+  try {
+    form = await openPdfForm({ ...libs, container, source: { data }, assetsBase: PDFJS_ASSETS });
+    return use(form);
+  } finally {
+    await form?.destroy();
+    container.remove();
+  }
+}
+
 /** Open the stored PDF off screen, read its fields and values, map the fields. */
 export async function readDocumentData(documentId: number): Promise<DocumentData> {
   const { blob } = await api.vault.documents.download(documentId, "read-data");
