@@ -78,3 +78,21 @@ def test_types_and_honorifics(fake_llm, monkeypatch):  # noqa: F811
     got = document_reader.read_text("Dades de la Sra. Montserrat Vilaplana, amb DNI 47823156K, interessada.")
     assert got.values["[NOM_1]"] == "Montserrat Vilaplana"
     assert [f.field_type for f in got.fields] == ["text", "text"]  # a DNI is not a number
+
+
+def test_repeated_labels_and_codes(fake_llm):  # noqa: F811
+    fake_llm(reply(("[NOM_1]", "Nom i cognoms", "text", ""), ("[DNI_1]", "Nom i cognoms", "text", ""),
+                   ("[TELEFON_1]", "Telèfon", "number", "")))
+    got = document_reader.read_text(TEXT)
+    assert [f.field_id for f in got.fields] == ["[NOM_1]", "[TELEFON_1]"]  # the repeated label is dropped
+    assert document_reader._NUMBER.fullmatch("08003") is None and document_reader._NUMBER.fullmatch("28415.62")
+
+
+def test_values_read_in_clear_must_be_in_the_text(fake_llm):  # noqa: F811
+    fake_llm(json.dumps({"items": [
+        {"text": "inscrita a Sabadell", "label": "Inscrita a"},  # the printed label is stripped
+        {"text": "Terrassa", "label": "Lloc de naixement"},  # not in the text: invented
+        {"text": "[DNI_1]", "label": "DNI"},  # a marker is not a value
+    ]}))
+    got = document_reader.read_text(TEXT)
+    assert got.values == {"[TEXT_1]": "Sabadell"}

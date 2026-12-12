@@ -42,18 +42,28 @@ interessada, titular o sol·licitant), digues què és, com ho diria l'etiqueta 
 Omet els marcadors de dades d'altres persones o entitats (qui signa, funcionaris, l'òrgan
 que l'emet, empreses) i els que no sàpigues identificar.
 
+També pots incloure dades de la persona que hagin quedat escrites en clar (sense marcador),
+com la nacionalitat o el nivell d'estudis: llavors, en lloc de "marker", posa a "text" el valor
+copiat exactament del document.
+
 Respon només amb JSON:
 {"items": [{"marker": "[DATA_NAIXEMENT_1]", "label": "Data de naixement",
-            "field_type": "date", "context": "Certificat d'empadronament, persona inscrita"}]}
+            "field_type": "date", "context": "Certificat d'empadronament, persona inscrita"},
+           {"text": "Espanyola", "label": "Nacionalitat", "field_type": "text", "context": "..."}]}
 
 - label: curt, en català, sense cap valor ni marcador (p. ex. "Nom i cognoms", "Adreça del
   domicili", "Lloc de naixement", "Número de la Seguretat Social", "Base imposable").
+  Llegeix l'etiqueta impresa al costat del marcador: un mateix lloc pot ser el de naixement o
+  el de residència. Dos marcadors diferents no poden tenir la mateixa etiqueta: si una etiqueta
+  impresa cobreix diversos marcadors, dona a cada un la seva part (p. ex. "Codi postal" i
+  "Municipi").
 - field_type: "date", "number" o "text".
 - context: el tipus de document i el paper de la persona, sense valors ni marcadors."""
 
 
 class _Item(BaseModel):
-    marker: str
+    marker: str = ""
+    text: str = Field("", max_length=200)  # a value the model read in clear (not anonymised)
     label: str = Field(..., min_length=1, max_length=80)
     field_type: str = "text"
     context: str = Field("", max_length=160)
@@ -113,7 +123,7 @@ def _ask(redacted: str) -> _Out | None:
 
 
 _MARKER = re.compile(r"\[[A-Z_]+_\d+\]")
-_NUMBER = re.compile(r"-?\d+(?:[.,]\d+)?")
+_NUMBER = re.compile(r"-?(?:0|[1-9]\d*)(?:[.,]\d+)?")  # "08003" is a code, not a number
 _HONORIFIC = re.compile(r"^(?:(?:D|Dª|Dña|Sr|Sra|Srta|Don|Doña|En|Na)\.?\s+)+", re.IGNORECASE)
 
 
@@ -140,20 +150,35 @@ def read_text(text: str) -> DocumentReading:
         raise RuntimeError("El model no ha pogut llegir el document")
     fields: list[FormField] = []
     values: dict[str, str] = {}
+    labels: set[str] = set()
+    readable = 0
     for item in out.items:
-        value = redacted.values.get(item.marker)
-        if value is None or item.marker in values:
-            continue  # an invented or repeated marker
-        # A label or context must describe the data, never carry it.
-        if _mentions_a_value(item.label, redacted.values):
+        if item.marker:
+            field_id, value = item.marker, redacted.values.get(item.marker)
+        else:
+            # Only text the model was shown, copied verbatim: no value it did not already see.
+            literal = " ".join(item.text.split())
+            # Models often copy the printed label too: "Nacionalitat Espanyola".
+            label = " ".join(item.label.split())
+            if literal.casefold().startswith(label.casefold() + " "):
+                literal = literal[len(label):].lstrip(" :")
+            ok = len(literal) > 1 and not _MARKER.search(literal) and literal in " ".join(redacted.text.split())
+            readable += ok
+            field_id, value = f"[TEXT_{readable}]", literal if ok else None
+        if value is None or field_id in values:
+            continue  # an invented or repeated marker, or text that is not in the document
+        # A label or context must describe the data, never carry it; and one label, one value
+        # (a repeated label is a guess: the first one stays).
+        if _mentions_a_value(item.label, redacted.values) or item.label.strip().casefold() in labels:
             continue
+        labels.add(item.label.strip().casefold())
         context = "" if _mentions_a_value(item.context, redacted.values) else item.context
         # Models call any string of digits a number (a DNI, a phone): only a real one is.
         kind = item.field_type if item.field_type == "date" else "number" if _NUMBER.fullmatch(value) else "text"
-        if item.marker.startswith("[NOM_"):
+        if field_id.startswith("[NOM_"):
             value = _HONORIFIC.sub("", value)
-        fields.append(FormField(field_id=item.marker, label=item.label.strip(), field_type=kind, context=context))
-        values[item.marker] = value
+        fields.append(FormField(field_id=field_id, label=item.label.strip(), field_type=kind, context=context))
+        values[field_id] = value
     log.info("document_reader: %d of %d markers identified", len(fields), len(redacted.values))
     return DocumentReading(fields=fields, values=values)
 
