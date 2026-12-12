@@ -243,6 +243,20 @@ def get_flow(procedure_id: str, modality_id: str | None = None):
 
 
 @tool(
+    "find_procedure",
+    "Find the procedure for a request in the user's own words (e.g. 'Ha mort el meu pare'). Runs "
+    "several literal searches with official wording and returns up to 3 procedures with their "
+    "official URL and why each fits, or a clarifying question when the request is ambiguous. "
+    "Prefer it to search_procedures for requests that do not name the procedure.",
+    _obj({"request": {"type": "string", "description": "The user's request, as written"}}, ["request"]),
+)
+def find_procedure(request: str):
+    from app.agents.procedure_finder import find_procedure as run
+
+    return run(request)
+
+
+@tool(
     "list_vault_keys",
     "Which personal data keys the user has stored (e.g. identitat.nif), with expiry. "
     "Never returns the values themselves.",

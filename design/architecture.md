@@ -15,11 +15,11 @@ If you change a contract, update this file in the same PR and post a `📐 DECIS
 | D5 | Threat model | The LLM provider and the agent are untrusted with personal data. The local backend, the local UI and the user are trusted. Personal values never enter a prompt, a tool result, a log line or the chat history. |
 | D6 | Privacy-preserving fill | The agent sees only form field descriptors and vault key metadata. It returns a **mapping** `field_id → vault key`. Deterministic code resolves values, the user approves the full list in the UI, and code writes the values. |
 | D7 | Missing values | The agent **asks** for fields the vault could not fill (status `missing_value` or `unmapped` in `WorkspaceContext.fill`) in the chat, by calling `request_missing_values`. The user **answers** in the **fill panel** beside the form (one row per field, with an inline secure input), or by typing straight into the form; the chat only points to the panel ("Ves al camp"), it never has inputs (#76, #79). The value goes from the UI to the fill store, and to `/forms/fill` as `answers`. It never enters a prompt, a tool result or the chat history: the agent only sees the field's status change to `answered` or `skipped`. Saving answers to the vault is a separate step that the user confirms (#72). The agent is told to redirect users who type personal data in the chat, and the backend redacts obvious identifiers (DNI/NIE, IBAN, phone, email) from chat input before it reaches the model. Issues: #68, #69, #71, #72, #76–#80. |
-| D8 | Vault schema | Entries have a canonical dotted key from a shared taxonomy (`identity.nif`, `address.postal_code`…), a value type, provenance, and validity dates. The vault holds one individual's data, so each key appears at most once (no dependants or companies for now). Descriptions describe the key, never the value. |
+| D8 | Vault schema | Keys are an open catalogue (#84, [vault-keys.md](backend/vault-keys.md)): `vault_keys` holds definitions (Catalan id `namespace.nom` with a closed namespace list plus `altres`, label, description, value type, origin `seed`/`user`/`snapshot`, merges) and `vault_key_aliases` their Catalan/Spanish aliases. Seed keys load at startup. Entries need a defined key and carry the encrypted value, provenance (`manual`/`snapshot`/`form`) and validity dates. The vault holds one individual's data, so each key appears at most once (no dependants or companies for now). Labels, descriptions and aliases describe the key, never the value, and are linted for values before they are saved. |
 | D9 | Vault crypto | Master password → Argon2id → key that encrypts each value with AES-GCM. The vault is unlocked per session and locks automatically after inactivity. Every value release is written to an audit log (key, purpose, time; never the value). |
 | D10 | Chat ↔ Workspace sync | Every chat request carries the current `WorkspaceContext`. The agent changes the UI only through `ui_actions` returned alongside its reply. Messages are tagged with `procedure_id` and `step_id`, and the chat panel filters on them. |
 | D11 | Cases | A **case** is a user's instance of a procedure (selected modality, per-step status, filled documents). Cases are persisted so a procedure can be redone next year from the previous case. |
-| D12 | Search | Hybrid search: BM25 plus a local multilingual embedding model, merged with reciprocal rank fusion. Filters: category path, profile, online-available, organism, procedure type (`tipus`). Catalan rows (`idioma = 'ca'`) only. The BM25 part is implemented (#5): computed in Python (`app/catalogue/bm25.py`, readable and tunable k1, b and field weights) over prefix-6 stems of title, description and audience; SQLite stores the catalogue and applies the filters; yearly editions are collapsed to the latest. Embeddings are #6. |
+| D12 | Search | Hybrid search in a shared `app/search/` module (#6), used by procedures and, next, by the vault key catalogue (#85): BM25 computed in Python (`search/bm25.py`, readable and tunable k1, b and per-field weights) over prefix-6 stems (`search/text.py`), plus embeddings from the API (`qwen3-embedding`, no local model; queries carry an instruction prefix), merged with reciprocal rank fusion (k = 60), then the API `rerank` model reorders the top 20 procedures. Procedure vectors (title + description) are computed by `make embed-catalogue` and stored as a float16 matrix under `DATA_DIR/vectors`. Query embeddings and reranks time out (`EMBEDDING_TIMEOUT`) and fall back to BM25, with a 60 s cooldown after a failure, so search works offline. Procedure filters: category path, profile, online-available, organism, procedure type (`tipus`), applied in SQLite; yearly editions are collapsed to the latest. Catalan rows (`idioma = 'ca'`) only. Quality (`make eval-search ARGS=--compare`): BM25 MRR 0.79 on the seed queries and 0.09 on everyday wording; hybrid + rerank 0.83 and 0.68. Details: [search.md](backend/search.md) (#60/#6). |
 | D13 | Models | `prelude-9b` for everything: chat with tool calling, form-field mapping (D6) and flow extraction (D1). `alia-40b` is a config-only fallback for extraction (`LLM_EXTRACTION_MODEL`). Both are reasoning models: pass `reasoning_effort="none"` for JSON tasks; keep reasoning on for the chat loop. Prelude: put the JSON schema in the prompt and validate (strict `json_schema` yields malformed JSON); never use bare `json_object`. Spike results: issue #8. |
 | D14 | Fairness ("unbiased, democratic") | Answers about procedures cite the official source URL. A plain-language mode uses the dataset's `modalitat_comunicacio_clara` text when present. No user profiling beyond what the user puts in the vault. |
 
@@ -30,8 +30,9 @@ src/
 ├── backend/            FastAPI app (Python, uv)
 │   └── app/
 │       ├── api/        HTTP routers only: validation and wiring, no logic
-│       ├── catalogue/  GenCat ingest, procedure repository, search, flow extraction
-│       ├── vault/      crypto, storage, key taxonomy, consent and audit
+│       ├── catalogue/  GenCat ingest, procedure repository, procedure search, flow extraction
+│       ├── search/     hybrid search shared by catalogue and vault: BM25, API embeddings, RRF, rerank (D12)
+│       ├── vault/      crypto, storage, key catalogue, consent and audit
 │       ├── cases/      user procedure instances and step progress
 │       ├── forms/      field extraction and filling per format (pdf, docx, xlsx)
 │       ├── agents/     LLM client, tool registry, chat agent, mapping agent, redaction
@@ -56,12 +57,18 @@ Each package is owned by one area label (`area:vault`, `area:workspace`…). Pac
 | GET | `/procedures/categories` | Category tree → `CategoryNode[]` |
 | GET | `/procedures/{id}` | Full procedure with modalities and steps → `ProcedureDetail` |
 | GET | `/procedures/{id}/flow?modality=` | Structured flow (D1) → `ProcedureFlow` |
+| POST | `/procedures/find` | Procedure finder (#93): `FindRequest` (a request in the user's own words) → `FinderResult` (up to 3 procedures with official URL and reason, or a clarifying question) |
 | POST | `/vault/unlock` | `{password}` → session token (also `/vault/lock`, `/vault/status`) |
 | GET | `/vault/keys` | Key metadata only → `VaultKeyMeta[]` |
 | POST | `/vault/entries` | Create entry `VaultEntryWrite` |
 | PATCH / DELETE | `/vault/entries/{id}` | Update / delete |
 | POST | `/vault/entries/{id}/reveal` | Show the value **to the UI** (user action, audited) |
-| GET | `/vault/taxonomy` | Canonical key list with descriptions |
+| GET / POST | `/vault/catalog` | Key definitions with `has_entry` → `VaultKeyDef[]` / define a key `VaultKeyCreate` (409 `{candidates}` on an existing id, 422 when metadata contains a value) |
+| GET | `/vault/catalog/search?q&k&value_type` | Keys a Catalan or Spanish label or description refers to → `KeyCandidate[]` (BM25 + embeddings, #85) |
+| POST | `/vault/catalog/suggest` | Key-naming agent (#86): `KeySuggestRequest {description, value_type?}` → `KeySuggestion` (`reuse` / `new` / `ask`, proposed `VaultKeyCreate`). Saves nothing; 422 when the description contains a value |
+| GET / PATCH | `/vault/catalog/{key}` | One definition (merges followed) / edit label, description, type (type only without an entry) |
+| POST | `/vault/catalog/{key}/merge` | `VaultKeyMerge {into, keep?}`: move the value and aliases to `into` (423 if locked) |
+| GET | `/vault/taxonomy` | Deprecated: the catalogue in the pre-#84 shape |
 | GET / POST | `/cases`, `/cases/{id}` | List, create and update cases and step status |
 | POST | `/forms/upload` | Multipart file → `FormRef`. PDFs carry `pdf_kind`: `acroform` (fill via `/forms/fill`), `xfa` (browser viewer + `/forms/fill-values`), `flat` (by hand). 400 if not a readable PDF/DOCX/XLSX |
 | POST | `/forms/fetch?url=` | Catalogue link → `FormRef` (as upload). Only `*.gencat.cat` over http(s), each redirect re-checked; 400 if the link is not a PDF, 502 if the server fails |
@@ -88,7 +95,7 @@ Each package is owned by one area label (`area:vault`, `area:workspace`…). Pac
 
 ### Agent tools (function calling, D4)
 
-`search_procedures(query, filters)`, `get_procedure(id)`, `get_flow(id, modality)`, `list_vault_keys()`, `propose_fill_plan(form_ref)`, `request_missing_values(field_ids, reason?)`, plus one `ui_*` tool per `UIAction`. No tool returns a vault value. The chat loop passes the request's `WorkspaceContext` to `tools.call(..., context=)`. Tools read it with `current_context()`, and it is never a tool parameter.
+`search_procedures(query, filters)`, `find_procedure(request)` (#93: an LLM loop of literal searches for requests in the user's own words), `get_procedure(id)`, `get_flow(id, modality)`, `list_vault_keys()`, `propose_fill_plan(form_ref)`, `request_missing_values(field_ids, reason?)`, plus one `ui_*` tool per `UIAction`. No tool returns a vault value. The chat loop passes the request's `WorkspaceContext` to `tools.call(..., context=)`. Tools read it with `current_context()`, and it is never a tool parameter.
 
 ### Extension ↔ backend
 

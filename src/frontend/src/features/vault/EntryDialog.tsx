@@ -1,13 +1,14 @@
-// Create or edit a vault entry. Creating picks a key from the taxonomy; editing can change the
-// value (blank = unchanged), the description and the expiry, matching VaultEntryUpdate.
+// Create or edit a vault entry. Creating picks a key without a value from the key catalogue;
+// editing can change the value (blank = unchanged) and the expiry, matching VaultEntryUpdate.
+// Label and description belong to the key (#84). Describing new data is #87.
 import { useMemo, useState, type FormEvent } from "react";
 import { ApiError, api } from "../../api/client";
-import type { TaxonomyKey, ValueType, VaultEntryUpdate, VaultKeyMeta } from "../../api/types";
+import type { ValueType, VaultEntryUpdate, VaultKeyDef, VaultKeyMeta } from "../../api/types";
 import { t } from "../../i18n/ca";
 
-export function EntryDialog({ entry, taxonomy, onClose, onSaved, onLocked }: {
+export function EntryDialog({ entry, catalog, onClose, onSaved, onLocked }: {
   entry: VaultKeyMeta | null; // null: new entry
-  taxonomy: TaxonomyKey[];
+  catalog: VaultKeyDef[];
   onClose: () => void;
   onSaved: () => void;
   onLocked: () => void;
@@ -15,21 +16,20 @@ export function EntryDialog({ entry, taxonomy, onClose, onSaved, onLocked }: {
   const isNew = entry === null;
   const [key, setKey] = useState(entry?.key ?? "");
   const [value, setValue] = useState("");
-  const [description, setDescription] = useState(entry?.description ?? "");
   const [expires, setExpires] = useState(entry?.expires_at ?? "");
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
-  const tax = taxonomy.find((k) => k.key === key);
-  const valueType: ValueType = entry?.value_type ?? tax?.value_type ?? "string";
+  const def = catalog.find((k) => k.key === key);
+  const valueType: ValueType = entry?.value_type ?? def?.value_type ?? "string";
   const groups = useMemo(() => {
-    const byPrefix = new Map<string, TaxonomyKey[]>();
-    for (const k of taxonomy) {
+    const byPrefix = new Map<string, VaultKeyDef[]>();
+    for (const k of catalog.filter((k) => !k.has_entry)) {
       const prefix = k.key.split(".")[0];
       byPrefix.set(prefix, [...(byPrefix.get(prefix) ?? []), k]);
     }
     return [...byPrefix.entries()];
-  }, [taxonomy]);
+  }, [catalog]);
 
   async function submit(e: FormEvent) {
     e.preventDefault();
@@ -39,15 +39,12 @@ export function EntryDialog({ entry, taxonomy, onClose, onSaved, onLocked }: {
       if (isNew) {
         await api.vault.create({
           key,
-          value_type: valueType,
           value,
-          description: description.trim() || null, // backend defaults to the taxonomy text
           expires_at: expires || null,
         });
       } else {
         const patch: VaultEntryUpdate = {};
         if (value !== "") patch.value = value;
-        if (description !== entry.description) patch.description = description;
         if (expires !== (entry.expires_at ?? "")) patch.expires_at = expires || null;
         if (Object.keys(patch).length) await api.vault.update(entry.id, patch);
       }
@@ -72,12 +69,12 @@ export function EntryDialog({ entry, taxonomy, onClose, onSaved, onLocked }: {
               <option value="" disabled>—</option>
               {groups.map(([prefix, keys]) => (
                 <optgroup key={prefix} label={t.keyGroups[prefix] ?? prefix}>
-                  {keys.map((k) => <option key={k.key} value={k.key}>{k.description} ({k.key})</option>)}
+                  {keys.map((k) => <option key={k.key} value={k.key}>{k.label} ({k.key})</option>)}
                 </optgroup>
               ))}
             </select>
           ) : (
-            <input value={tax ? `${tax.description} (${entry.key})` : entry.key} disabled />
+            <input value={`${def?.label ?? entry.label ?? ""} (${entry.key})`} disabled />
           )}
         </label>
 
@@ -87,12 +84,9 @@ export function EntryDialog({ entry, taxonomy, onClose, onSaved, onLocked }: {
             placeholder={isNew ? "" : t.valueUnchanged} autoFocus={!isNew} />
         </label>
 
-        <label>
-          {t.fieldDescription}
-          <textarea rows={2} value={description} placeholder={tax?.description}
-            onChange={(e) => setDescription(e.target.value)} />
-          <span className="hint">{t.descriptionHint}</span>
-        </label>
+        {(def?.description || entry?.description) && (
+          <p className="hint">{def?.description || entry?.description}</p>
+        )}
 
         <label>
           {t.fieldExpires}
