@@ -32,6 +32,13 @@ input { width: 100%; padding: 8px; border: 1px solid #ccc; border-radius: 6px; f
 .results { list-style: none; padding: 0; }
 .results li { padding: 8px; border-bottom: 1px solid #eee; cursor: pointer; display: flex; flex-direction: column; }
 .results li:hover { background: #f7f7fb; }
+.found { overflow-y: auto; }
+.found h3 { margin: 12px 0 8px; font-size: 1rem; color: #444; }
+.found-cards { list-style: none; padding: 0; margin: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 12px; }
+.found-card { border: 1px solid #ddd; border-radius: 8px; padding: 12px; display: flex; flex-direction: column; gap: 6px; background: #fff; }
+.found-card small { color: #666; }
+.found-card p { margin: 0; font-size: 0.92em; }
+.found-actions { margin-top: auto; padding-top: 6px; display: flex; gap: 12px; align-items: center; flex-wrap: wrap; }
 .procedure { display: flex; flex-direction: column; gap: 12px; align-items: flex-start; overflow-y: auto; }
 .proc-head h2 { margin: 4px 0; font-size: 1.2rem; }
 .proc-head p { margin: 4px 0; }
@@ -189,8 +196,6 @@ button.demo-button { cursor: pointer; font: inherit; }
 @keyframes caret-blink { to { visibility: hidden; } }
 @media (prefers-reduced-motion: reduce) { .typing-dots::after { animation: none; content: "…"; } .msg.streaming::after { animation: none; } }
 .msg a { overflow-wrap: anywhere; }
-.msg-procedures { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; white-space: normal; }
-.msg-procedures button.open { padding: 2px 8px; font-size: 0.85em; }
 
 /* Vault: Nova dada (#87) */
 .segmented { display: flex; gap: 0; }

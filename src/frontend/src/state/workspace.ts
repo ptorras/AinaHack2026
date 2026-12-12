@@ -10,6 +10,7 @@ import type {
   FillPlan,
   FormField,
   FormRef,
+  FoundProcedure,
   MissingValueRequest,
   StepStatus,
   UIAction,
@@ -142,6 +143,7 @@ interface WorkspaceState {
   caseId: number | null;
   filters: Record<string, unknown>;
   messages: ChatEntry[];
+  found: FoundProcedure[] | null; // the last finder reply's procedures, shown as cards (#131)
   pendingFill: Record<string, unknown> | null; // payload of open_fill / request_missing_value
   pdf: PdfSource | null; // PDF open in the Workspace viewer (#47)
   web: WebSource | null; // external page in the Workspace web view (#116)
@@ -161,6 +163,7 @@ interface WorkspaceState {
   selectStep: (id: string | null) => void;
   setFilters: (f: Record<string, unknown>) => void;
   setCase: (id: number | null) => void;
+  setFound: (found: FoundProcedure[] | null) => void;
   addMessage: (m: ChatEntry) => void;
   updateMessage: (id: string, patch: Partial<ChatEntry>) => void;
   setPendingFill: (p: Record<string, unknown> | null) => void;
@@ -220,6 +223,7 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
   caseId: null,
   filters: {},
   messages: [],
+  found: null,
   pendingFill: null,
   pdf: null,
   web: null,
@@ -233,6 +237,7 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
   selectStep: (stepId) => set({ stepId }),
   setFilters: (filters) => set({ filters }),
   setCase: (caseId) => set({ caseId }),
+  setFound: (found) => set({ found }),
   // Untagged messages belong to the thread open right now (#20).
   addMessage: (m) => set((s) => ({ messages: [...s.messages, { ...m, thread: m.thread ?? threadKey(s) }] })),
   updateMessage: (id, patch) =>
