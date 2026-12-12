@@ -43,10 +43,15 @@ for _ in $(seq 12); do
   m=$(gh pr view "$N" --json mergeable --jq .mergeable 2>/dev/null); [ "$m" != UNKNOWN ] && break; sleep 5
 done
 [ "$m" = MERGEABLE ] || { echo "PR#$N not mergeable on GitHub ($m)"; exit 6; }
-gh pr merge "$N" --merge >/dev/null 2>&1
-state=$(gh pr view "$N" --json state --jq .state 2>/dev/null)
+# Right after a push GitHub may still refuse the merge: retry, and show its error if it never takes.
+for _ in $(seq 6); do
+  err=$(gh pr merge "$N" --merge 2>&1 >/dev/null | grep -vE "^hint|^ |event" | head -3)
+  state=$(gh pr view "$N" --json state --jq .state 2>/dev/null)
+  [ "$state" = MERGED ] && break
+  sleep 5
+done
 echo "PR#$N $state"
-[ "$state" = MERGED ] || exit 7
+[ "$state" = MERGED ] || { [ -n "$err" ] && echo "$err"; exit 7; }
 for i in $(gh pr view "$N" --json closingIssuesReferences --jq '.closingIssuesReferences[].number' 2>/dev/null); do
   gh issue edit "$i" --remove-label status:review --remove-label status:in-progress \
     --remove-label owner:agent --remove-label owner:human >/dev/null 2>&1 && echo "#$i labels cleared"
