@@ -58,3 +58,14 @@ def get_flow(procedure_id: str, modality_id: str | None = None) -> ProcedureFlow
     from app.catalogue import flows
 
     return flows.get_flow(procedure_id, modality_id)
+
+
+def get_flows(procedure_id: str) -> list[ProcedureFlow]:
+    """Every modality's flow, in the procedure's order (#133: the graph shows them as branches).
+
+    Raises LookupError for an unknown procedure.
+    """
+    procedure = get_procedure(procedure_id)
+    if procedure is None:
+        raise LookupError(f"unknown procedure {procedure_id!r}")
+    return [get_flow(procedure_id, m.id) for m in procedure.modalities]
