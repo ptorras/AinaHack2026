@@ -1,29 +1,27 @@
-// Procedure view (#23): what the user can act on. The official page and the online processing links,
-// the steps as a flow graph when there are several (#133: modalities as branches, each step opens
-// its form or link), the procedure's forms (a PDF opens in the workspace viewer with the fill
-// panel), and reliable related procedures to do before or after this one.
-import { useEffect, useState, type ReactNode } from "react";
+// Procedure view (#23): what the user can act on. Its general information and links (#188),
+// the steps as a flow graph overview when there are several (#133: modalities as branches), then
+// every step as a card with its buttons (#188), the procedure's forms as cards too (a PDF opens in
+// the workspace viewer with the fill panel), and reliable related procedures to do before or after.
+import { useEffect, useState } from "react";
 import { api } from "../../api/client";
-import type { ProcedureDetail, ProcedureFlow, ProcedureForm, RelatedProcedure } from "../../api/types";
+import type { ProcedureDetail, ProcedureFlow, RelatedProcedure } from "../../api/types";
 import { t } from "../../i18n/ca";
 import { useWorkspace } from "../../state/workspace";
 import { useSessions } from "../../state/sessions";
 import { FlowGraph, graphable } from "./FlowGraph";
-import { TermBadge } from "./TermBadge";
+import { ProcedureHeader, ProcedureSources } from "./ProcedureHeader";
+import { FormCards, StepCards } from "./StepCards";
 
 export function ProcedureView({ procedureId }: { procedureId: string }) {
   const selectProcedure = useWorkspace((s) => s.selectProcedure);
-  const openPdf = useWorkspace((s) => s.openPdf);
   const [detail, setDetail] = useState<ProcedureDetail | null>(null);
   const [flows, setFlows] = useState<ProcedureFlow[] | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [opening, setOpening] = useState<string | null>(null); // url of the form being fetched
-  const [failed, setFailed] = useState<string | null>(null); // url of a form that could not be opened
+  const [hovered, setHovered] = useState<string | null>(null); // step card under the pointer: lit in the graph
 
   useEffect(() => {
     setDetail(null);
     setError(null);
-    setFailed(null);
     setFlows(null);
     api.procedures.get(procedureId).then((d) => {
       setDetail(d);
@@ -33,102 +31,31 @@ export function ProcedureView({ procedureId }: { procedureId: string }) {
     api.procedures.flows(procedureId).then(setFlows, () => setFlows([]));
   }, [procedureId]);
 
-  /** The backend downloads the PDF (gencat.cat only) and serves its copy to the viewer. Some
-   * catalogue links are dead or lead to a page instead of the PDF: then the user gets the original
-   * link and the official page. */
-  async function openForm(form: ProcedureForm) {
-    setOpening(form.url);
-    setFailed(null);
-    try {
-      const ref = await api.forms.fetch(form.url);
-      openPdf({ url: `/api/forms/files/${ref.ref}`, title: form.title });
-    } catch {
-      setFailed(form.url);
-    } finally {
-      setOpening(null);
-    }
-  }
-
   // Only the modalities with steps, and only when one of them has several: else no graph, no box.
   const graphFlows = flows ? graphable(flows) : null;
   const before = detail?.related.filter((r) => r.kind === "before") ?? [];
   const after = detail?.related.filter((r) => r.kind === "after") ?? [];
   // Out of term (#139): the information stays, the ways to apply (online links, forms) go.
   const locked = detail ? !detail.in_term : false;
-  const [online, ...moreOnline] = locked ? [] : (detail?.online_urls ?? []);
+  const online = !locked && (detail?.online_urls.length ?? 0) > 0;
 
   return (
     <div className="procedure">
-      <button onClick={() => selectProcedure(null)}>← {t.procBack}</button>
+      {!detail && <button className="proc-back" onClick={() => selectProcedure(null)}>← {t.procBack}</button>}
       {error && <p className="error">{error}</p>}
       {detail && (
         <>
-          <header className={`proc-head${locked ? " out-of-term" : ""}`}>
-            <h2>{detail.title}</h2>
-            <TermBadge term={detail} />
-            {locked && <p className="term-notice">{t.termNotice}</p>}
-            {detail.organism && <p className="muted">{detail.organism}</p>}
-            {detail.summary && <p>{detail.summary}</p>}
-            <div className="proc-actions">
-              {detail.url && (
-                <a className="button primary" href={detail.url} target="_blank" rel="noopener noreferrer">
-                  {t.procOfficialPage}
-                </a>
-              )}
-              {online && (
-                <a className="button" href={online} target="_blank" rel="noopener noreferrer">
-                  {t.procOnline}
-                </a>
-              )}
-            </div>
-            {moreOnline.length > 0 && (
-              <p className="muted small">
-                {t.procMoreOnline} {joinLinks(moreOnline)}
-              </p>
-            )}
-          </header>
+          <ProcedureHeader detail={detail} flows={flows} />
 
           {flows === null && <p className="muted small">{t.flowLoading}</p>}
-          {graphFlows && <FlowGraph key={procedureId} detail={detail} flows={graphFlows} />}
+          {graphFlows && <FlowGraph key={procedureId} detail={detail} flows={graphFlows} hovered={hovered} />}
 
-          {detail.forms.length > 0 && (
-            <section className="proc-section">
-              <h3>{t.procForms}</h3>
-              <ul className="proc-list">
-                {detail.forms.map((f) => (
-                  <li key={f.url}>
-                    <span>
-                      {f.title} <small className="muted">({f.format.toUpperCase()})</small>
-                      {failed === f.url && (
-                        <small className="error block">
-                          {t.procFormUnavailable}{" "}
-                          <a href={f.url} target="_blank" rel="noopener noreferrer">{t.procOriginalLink}</a>
-                          {detail.url && (
-                            <>
-                              {" · "}
-                              <a href={detail.url} target="_blank" rel="noopener noreferrer">{t.procOfficialPage}</a>
-                            </>
-                          )}
-                        </small>
-                      )}
-                    </span>
-                    {locked ? (
-                      <button disabled title={t.termNotice}>{f.format === "pdf" ? t.procOpenForm : t.procDownload}</button>
-                    ) : f.format === "pdf" ? (
-                      <button disabled={opening !== null} onClick={() => openForm(f)}>
-                        {opening === f.url ? t.procOpening : t.procOpenForm}
-                      </button>
-                    ) : (
-                      <a href={f.url} target="_blank" rel="noopener noreferrer">{t.procDownload}</a>
-                    )}
-                  </li>
-                ))}
-              </ul>
-            </section>
-          )}
+          {flows && <StepCards key={`cards-${procedureId}`} detail={detail} flows={flows} onHover={setHovered} />}
+          <FormCards detail={detail} />
 
           <Related title={t.procBefore} items={before} onOpen={selectProcedure} />
           <Related title={t.procAfter} items={after} onOpen={selectProcedure} />
+          <ProcedureSources detail={detail} flows={flows} />
 
           {!locked && detail.forms.length === 0 && !online && detail.related.length === 0 && (
             <p className="muted">
@@ -145,14 +72,6 @@ export function ProcedureView({ procedureId }: { procedureId: string }) {
       )}
     </div>
   );
-}
-
-/** "enllaç 2, enllaç 3": the online links after the first, numbered as on the official page. */
-function joinLinks(urls: string[]): ReactNode[] {
-  return urls.flatMap((u, i) => [
-    i ? ", " : "",
-    <a key={u} href={u} target="_blank" rel="noopener noreferrer">{t.procLink(i + 2)}</a>,
-  ]);
 }
 
 /** Related procedures with the text that states the relation. Catalogue ones open here; the

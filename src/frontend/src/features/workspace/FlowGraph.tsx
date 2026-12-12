@@ -1,76 +1,42 @@
 // Flow graph of a procedure (#133), top to bottom: each modality (way of doing the tràmit) is a
 // column of numbered steps, with related tràmits above ("abans") and below ("després", #23).
 // Every modality is always visible (accessibility first: nothing hidden behind a picker), four per
-// row; more wrap onto new rows, so the graph stays at a readable size. Clicking a step opens what it
-// needs: an online form inside the app (web view, #116), a PDF in the viewer with the
-// fill panel, or the link. Steps with several options list them below the graph.
-// Styled like the rest of the app: plain boxes, thin grey borders, the one blue accent.
-import { useEffect, useMemo, useRef, useState } from "react";
-import { Handle, MarkerType, Position, ReactFlow, type Edge, type Node, type NodeProps, type ReactFlowInstance } from "@xyflow/react";
+// row; more wrap onto new rows, so the graph stays at a readable size. It is the map of the step
+// cards below (#188): drawn like them (number circle, the same border), each step with a coloured
+// dot per thing it opens (the cards' button colours); a click opens its card, and the card under
+// the pointer lights up its node. Shown only when there are branches: a single modality is a
+// straight line, and the numbered cards already show it.
+import { useEffect, useMemo, useRef } from "react";
+import { Handle, MarkerType, Position, ReactFlow, useNodesState, type Edge, type Node, type NodeProps, type ReactFlowInstance } from "@xyflow/react";
 import "@xyflow/react/dist/style.css";
-import { api } from "../../api/client";
-import type { FlowNode, ProcedureDetail, ProcedureFlow, RelatedProcedure, Requirement } from "../../api/types";
+import type { ProcedureDetail, ProcedureFlow, RelatedProcedure } from "../../api/types";
 import { t } from "../../i18n/ca";
 import { useWorkspace } from "../../state/workspace";
+import { cardId, requirementKind, stepTitle, type ActionKind } from "./StepCards";
 
-const COL_W = 240; // column pitch
+const COL_W = 300; // column pitch
 const ROW_H = 84; // step pitch
-const PER_ROW = 4; // modalities per row; more wrap onto the next row
 const FIT = { padding: { top: 12, bottom: 12, left: 12, right: 12 }, maxZoom: 1 };
-
-type Action = { label: string; run: () => void };
-interface Openers {
-  web(url: string, title: string): void;
-  pdf(url: string, title: string): void;
-  tab(url: string): void;
-}
+const PER_ROW = 3; // modalities per row (3 fit the main pane at full size); more wrap onto the next row
 
 type HeadData = { title: string; selected: boolean };
-type StepData = { n: number; title: string; meta: string; selected: boolean; actionable: boolean };
+type StepData = { n: number; title: string; kinds: ActionKind[]; selected: boolean; hovered: boolean };
 type RelatedData = { title: string; label: string; inCatalogue: boolean };
 type GraphNode = Node<HeadData, "head"> | Node<StepData, "step"> | Node<RelatedData, "related">;
 
-/** What a requirement opens, or null when it is information only. */
-function actionOf(req: Requirement, open: Openers): Action | null {
-  const url = req.form_url || (req.submit_to?.startsWith("http") ? req.submit_to : null);
-  if (!url) return null;
-  if (req.kind === "form" && req.form_format === "web") return { label: t.flowOpenHere, run: () => open.web(url, req.title) };
-  if (req.kind === "form" && req.form_format === "pdf") return { label: t.flowOpenPdf, run: () => open.pdf(url, req.title) };
-  return { label: t.flowOpenTab, run: () => open.tab(url) };
-}
-
-/** Step titles are mostly generic; empty ones (about 1 in 20) borrow their first requirement's. */
-function stepTitle(node: FlowNode, index: number): string {
-  return node.title.trim() || node.requirements[0]?.title || t.flowStep(index + 1);
-}
-
-/** One muted line under the title: the form formats, or what kind of step it is. */
-function stepMeta(node: FlowNode): string {
-  const formats = [...new Set(node.requirements.filter((r) => r.kind === "form").map((r) => r.form_format))]
-    .filter((f): f is "pdf" | "web" | "docx" | "xlsx" => !!f && f !== "unknown")
-    .map((f) => (f === "web" ? "Web" : f.toUpperCase()));
-  if (formats.length) return formats.join(" · ");
-  if (/pagament|pagar|abonar|taxa/i.test(node.title)) return t.flowKind.payment;
-  if (node.kind === "in_person") return t.flowKind.in_person;
-  return "";
-}
-
 /** The flows worth a graph: modalities without steps are left out (25 tràmits have one), and a
- * tràmit gets a graph only when some modality has 2+ steps (else null: no graph, no box). */
+ * tràmit gets a graph only when it branches, with 2+ modalities (else null: the cards suffice). */
 export function graphable(flows: ProcedureFlow[]): ProcedureFlow[] | null {
   const withSteps = flows.filter((f) => f.nodes.length > 0);
-  return withSteps.some((f) => f.nodes.length > 1) ? withSteps : null;
+  return withSteps.length > 1 ? withSteps : null;
 }
 
-export function FlowGraph({ detail, flows }: { detail: ProcedureDetail; flows: ProcedureFlow[] }) {
+/** `hovered`: the cardId of the step card under the pointer or focus, lit up here. */
+export function FlowGraph({ detail, flows, hovered }: { detail: ProcedureDetail; flows: ProcedureFlow[]; hovered?: string | null }) {
   const selectProcedure = useWorkspace((s) => s.selectProcedure);
   const selectStep = useWorkspace((s) => s.selectStep);
   const stepId = useWorkspace((s) => s.stepId);
   const modalityId = useWorkspace((s) => s.modalityId);
-  const openWeb = useWorkspace((s) => s.openWeb);
-  const openPdf = useWorkspace((s) => s.openPdf);
-  const [busy, setBusy] = useState<string | null>(null);
-  const [error, setError] = useState<string | null>(null); // url of a PDF that could not be opened
   const canvas = useRef<HTMLDivElement>(null);
   const flow = useRef<ReactFlowInstance<GraphNode> | null>(null);
 
@@ -86,32 +52,11 @@ export function FlowGraph({ detail, flows }: { detail: ProcedureDetail; flows: P
     ro.observe(el);
     return () => ro.disconnect();
   }, []);
-
-  const open: Openers = useMemo(
-    () => ({
-      web: (url, title) => openWeb({ url, title }),
-      tab: (url) => void window.open(url, "_blank", "noopener,noreferrer"),
-      pdf: (url, title) => {
-        // The backend downloads the PDF (gencat.cat only) and serves its copy to the viewer.
-        setBusy(url);
-        setError(null);
-        api.forms
-          .fetch(url)
-          .then((ref) => openPdf({ url: `/api/forms/files/${ref.ref}`, title }))
-          .catch(() => setError(url))
-          .finally(() => setBusy(null));
-      },
-    }),
-    [openWeb, openPdf],
-  );
-  // Out of term (#139): the steps can be read, but nothing opens (forms, online links).
-  const act = (req: Requirement) => (detail.in_term ? actionOf(req, open) : null);
-
   const titles = useMemo(() => Object.fromEntries(detail.modalities.map((m) => [m.id, m.title])), [detail.modalities]);
   const current = flows.find((f) => f.modality_id === modalityId) ?? flows[0];
   const heads = flows.length > 1; // several ways of doing it: each column starts with its name
-  const before = detail.related.filter((r) => r.kind === "before");
-  const after = detail.related.filter((r) => r.kind === "after");
+  const before = useMemo(() => detail.related.filter((r) => r.kind === "before"), [detail.related]);
+  const after = useMemo(() => detail.related.filter((r) => r.kind === "after"), [detail.related]);
 
   const { nodes, edges, height } = useMemo(() => {
     const nodes: GraphNode[] = [];
@@ -151,7 +96,8 @@ export function FlowGraph({ detail, flows }: { detail: ProcedureDetail; flows: P
           at += ROW_H;
         }
         f.nodes.forEach((n, i) => {
-          const id = `step:${f.modality_id}:${n.step_id}`;
+          // The position is part of the id: a modality can list two steps with the same step_id.
+          const id = `step:${f.modality_id}:${i}:${n.step_id}`;
           nodes.push({
             id,
             type: "step",
@@ -159,9 +105,9 @@ export function FlowGraph({ detail, flows }: { detail: ProcedureDetail; flows: P
             data: {
               n: i + 1,
               title: stepTitle(n, i),
-              meta: stepMeta(n),
+              kinds: [...new Set(n.requirements.map(requirementKind).filter((k): k is ActionKind => k !== null))],
               selected: stepId === n.step_id && f.modality_id === current.modality_id,
-              actionable: n.requirements.some((req) => act(req) !== null),
+              hovered: hovered === cardId(f.modality_id, i),
             },
           });
           if (prev) edges.push(edge(prev, id));
@@ -181,30 +127,31 @@ export function FlowGraph({ detail, flows }: { detail: ProcedureDetail; flows: P
       y += ROW_H;
     }
     return { nodes, edges, height: y + 24 };
-  }, [flows, heads, before, after, titles, stepId, current, open]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [flows, heads, before, after, titles, stepId, current, hovered]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  const selected = (() => {
-    const i = current.nodes.findIndex((n) => n.step_id === stepId);
-    return i >= 0 ? { node: current.nodes[i], index: i } : null;
-  })();
+  // React Flow measures each node once and shows it only when measured. New node objects (a
+  // selection, a hovered card) would drop the measures and leave the graph blank, so the measures
+  // live here and carry over to the rebuilt nodes.
+  const [shown, setShown, onNodesChange] = useNodesState<GraphNode>(nodes);
+  useEffect(() => {
+    setShown((prev) => {
+      const measured = new Map(prev.map((n) => [n.id, n.measured]));
+      return nodes.map((n) => ({ ...n, measured: measured.get(n.id) }) as GraphNode);
+    });
+  }, [nodes]);
 
   function onNodeClick(_: unknown, node: GraphNode) {
     if (node.type === "head") {
       selectProcedure(detail.id, node.id.slice(5));
     } else if (node.type === "step") {
-      const [, mid, ...rest] = node.id.split(":");
+      const [, mid, , ...rest] = node.id.split(":");
       const sid = rest.join(":");
       if (mid !== current.modality_id) selectProcedure(detail.id, mid);
-      selectStep(sid);
-      // One thing to open: open it. Several: the list below the graph shows them.
-      const actions = (flows.find((f) => f.modality_id === mid)?.nodes.find((n) => n.step_id === sid)?.requirements ?? [])
-        .map(act)
-        .filter((a): a is Action => a !== null);
-      if (actions.length === 1) actions[0].run();
+      selectStep(sid); // its card below opens and comes into view
     } else if (node.type === "related") {
       const r = detail.related.find((x) => `rel:${x.id}` === node.id);
       if (r?.in_catalogue) selectProcedure(r.id);
-      else if (r?.url) open.tab(r.url);
+      else if (r?.url) window.open(r.url, "_blank", "noopener,noreferrer");
     }
   }
 
@@ -214,12 +161,15 @@ export function FlowGraph({ detail, flows }: { detail: ProcedureDetail; flows: P
       {/* As tall as the graph and at full size: the page scrolls as usual, no zoom or panning needed. */}
       <div className="flow-canvas" ref={canvas} style={{ height }}>
         <ReactFlow<GraphNode>
-          nodes={nodes}
+          nodes={shown}
+          onNodesChange={onNodesChange}
           edges={edges}
           nodeTypes={NODE_TYPES}
           onNodeClick={onNodeClick}
           // The app has one light palette; without this the canvas follows the OS theme (#153).
           forceColorMode="light"
+          // The library's MIT licence allows hiding its credit; the app's footer-free look needs it.
+          proOptions={{ hideAttribution: true }}
           nodesDraggable={false}
           nodesConnectable={false}
           onInit={(instance) => (flow.current = instance)}
@@ -233,57 +183,13 @@ export function FlowGraph({ detail, flows }: { detail: ProcedureDetail; flows: P
           zoomOnDoubleClick={false}
         />
       </div>
-      <p className="hint small">{t.flowHint}</p>
-      {selected && <StepDetail node={selected.node} index={selected.index} act={act} busy={busy} error={error} />}
+      <p className="hint small">{t.flowHintCards}</p>
     </section>
   );
 }
 
 function related(r: RelatedProcedure, x: number, y: number, label: string): GraphNode {
   return { id: `rel:${r.id}`, type: "related", position: { x, y }, data: { title: r.title, label, inCatalogue: r.in_catalogue } };
-}
-
-function StepDetail(props: {
-  node: FlowNode;
-  index: number;
-  act: (req: Requirement) => Action | null;
-  busy: string | null;
-  error: string | null;
-}) {
-  const { node, index, act, busy, error } = props;
-  return (
-    <div className="flow-detail">
-      <h4>
-        {index + 1}. {stepTitle(node, index)}
-      </h4>
-      {node.requirements.length === 0 && <p className="hint small">{t.flowStepEmpty}</p>}
-      <ul className="proc-list">
-        {node.requirements.map((r) => {
-          const action = act(r);
-          return (
-            <li key={r.id}>
-              <span>
-                {r.title}
-                {r.form_format && r.form_format !== "unknown" && <small className="muted"> ({r.form_format.toUpperCase()})</small>}
-                {r.description && <small className="muted block">{r.description}</small>}
-                {error && error === r.form_url && (
-                  <small className="error block">
-                    {t.procFormUnavailable}{" "}
-                    <a href={error} target="_blank" rel="noopener noreferrer">{t.procOriginalLink}</a>
-                  </small>
-                )}
-              </span>
-              {action && (
-                <button disabled={busy !== null} onClick={action.run}>
-                  {busy && busy === r.form_url ? t.procOpening : action.label}
-                </button>
-              )}
-            </li>
-          );
-        })}
-      </ul>
-    </div>
-  );
 }
 
 // ------------------------------------------------------------------------------------- nodes
@@ -303,12 +209,15 @@ function HeadNode({ data }: NodeProps<Node<HeadData, "head">>) {
 
 function StepNode({ data }: NodeProps<Node<StepData, "step">>) {
   return (
-    <div className={`flow-node${data.selected ? " selected" : ""}${data.actionable ? " actionable" : ""}`} title={data.title}>
+    <div className={`flow-node flow-step actionable${data.selected ? " selected" : ""}${data.hovered ? " hovered" : ""}`} title={data.title}>
       {top}
-      <span className="flow-text">
-        <span className="flow-n">{data.n}.</span> {data.title}
-      </span>
-      {data.meta && <small>{data.meta}</small>}
+      <span className="flow-n">{data.n}</span>
+      <span className="flow-text">{data.title}</span>
+      {data.kinds.length > 0 && (
+        <span className="flow-dots" aria-hidden="true">
+          {data.kinds.map((k) => <span key={k} className={`flow-dot icon-${k}`} />)}
+        </span>
+      )}
       {bottom}
     </div>
   );
