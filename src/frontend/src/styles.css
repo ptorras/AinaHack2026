@@ -254,3 +254,11 @@ button.demo-button { cursor: pointer; font: inherit; }
 .vault-section > summary { list-style: none; }
 .vault-docs-below { margin-left: auto; font-weight: normal; font-size: .9em; }
 .vault-autolock { font-size: .8em; white-space: nowrap; }
+
+/* Document viewer overlay (#67): PDFs and images over a blurred page. */
+.viewer-backdrop { position: fixed; inset: 0; z-index: 20; background: rgba(20,20,30,.35); backdrop-filter: blur(6px); -webkit-backdrop-filter: blur(6px); display: flex; align-items: center; justify-content: center; padding: 3vh 3vw; }
+.viewer { width: min(1000px, 100%); height: 100%; display: flex; flex-direction: column; padding: 0; overflow: hidden; }
+.viewer-head { display: flex; align-items: center; gap: 8px; padding: 8px 12px; border-bottom: 1px solid #e3e3ea; }
+.viewer-body { flex: 1; width: 100%; border: 0; min-height: 0; background: #525659; }
+.viewer-image { background: #f3f3f6; display: flex; align-items: center; justify-content: center; overflow: auto; }
+.viewer-image img { max-width: 100%; max-height: 100%; object-fit: contain; }

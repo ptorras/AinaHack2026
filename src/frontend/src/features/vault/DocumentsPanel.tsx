@@ -2,7 +2,7 @@
 // are encrypted on the server; the list itself is non-secret metadata. The uploaded file's name
 // is never sent: the optional title describes the document ("Escaneig del DNI"), and the server
 // rejects one that seems to contain a value.
-import { useState, type FormEvent } from "react";
+import { useEffect, useState, type FormEvent } from "react";
 import { ApiError, api } from "../../api/client";
 import type { VaultDocumentMeta } from "../../api/types";
 import { t } from "../../i18n/ca";
@@ -29,12 +29,42 @@ function viewUrl(d: VaultDocumentMeta): string {
   return `${location.origin}/api/vault/documents/${d.id}/view/${encodeURIComponent(d.download_name)}`;
 }
 
-/** Opens the document: PDFs and images in a new tab, office files in their desktop app. */
-export function openDocument(d: VaultDocumentMeta) {
+/** Opens the document: office files in their desktop app. PDFs and images return false: the
+ * caller shows them in a DocumentViewer overlay. */
+export function openDocument(d: VaultDocumentMeta): boolean {
   const opener = openerOf(d);
-  if (!opener) return;
-  if (opener.scheme) location.href = `${opener.scheme}:ofv|u|${viewUrl(d)}`;
-  else window.open(viewUrl(d), "_blank", "noopener");
+  if (!opener?.scheme) return false;
+  location.href = `${opener.scheme}:ofv|u|${viewUrl(d)}`;
+  return true;
+}
+
+/** A PDF or image over the page, which is blurred behind it. Closes with ×, Esc or a click
+ * outside. The browser's own PDF viewer renders inside the frame. */
+export function DocumentViewer({ doc, onClose, onLocked }: {
+  doc: VaultDocumentMeta;
+  onClose: () => void;
+  onLocked: () => void;
+}) {
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => e.key === "Escape" && onClose();
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [onClose]);
+  const url = viewUrl(doc);
+  return (
+    <div className="viewer-backdrop" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
+      <div className="viewer card" role="dialog" aria-label={documentTitle(doc)}>
+        <div className="viewer-head">
+          <strong className="grow">{documentTitle(doc)}</strong>
+          <button onClick={() => void downloadDocument(doc.id, onLocked)}>{t.documentDownload}</button>
+          <button className="icon" onClick={onClose} aria-label={t.close} title={t.close}>✕</button>
+        </div>
+        {doc.mime_type.startsWith("image/")
+          ? <div className="viewer-body viewer-image"><img src={url} alt={documentTitle(doc)} /></div>
+          : <iframe className="viewer-body" src={url} title={documentTitle(doc)} />}
+      </div>
+    </div>
+  );
 }
 
 export function openLabel(d: VaultDocumentMeta): string | null {
@@ -88,6 +118,8 @@ export function DocumentList({ docs, filtered, onLocked }: {
   filtered: boolean;
   onLocked: () => void;
 }) {
+  const [viewing, setViewing] = useState<VaultDocumentMeta | null>(null);
+
   async function remove(d: VaultDocumentMeta) {
     if (!confirm(`${t.confirmRemoveDocument}\n\n${documentTitle(d)}`)) return;
     try {
@@ -108,13 +140,14 @@ export function DocumentList({ docs, filtered, onLocked }: {
           meta={<>{t.documentKinds[d.kind]} · {formatType(d)} · {formatSize(d.size)} · {new Date(d.created_at).toLocaleDateString("ca")}</>}
           actions={
             <>
-              {openLabel(d) && <button onClick={() => openDocument(d)}>{openLabel(d)}</button>}
+              {openLabel(d) && <button onClick={() => openDocument(d) || setViewing(d)}>{openLabel(d)}</button>}
               <button onClick={() => void downloadDocument(d.id, onLocked)}>{t.documentDownload}</button>
               <button className="danger" onClick={() => void remove(d)}>{t.remove}</button>
             </>
           }
         />
       ))}
+      {viewing && <DocumentViewer doc={viewing} onClose={() => setViewing(null)} onLocked={onLocked} />}
     </div>
   );
 }

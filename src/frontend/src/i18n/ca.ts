@@ -90,6 +90,7 @@ export const t = {
   documentUpload: "Puja un document",
   documentDownload: "Descarrega",
   documentOpen: "Obre",
+  close: "Tanca",
   documentOpenIn: (app: string) => `Obre amb ${app}`,
   documentImage: "Imatge",
   documentKinds: { upload: "Document pujat", filled_form: "Formulari emplenat" } as Record<string, string>,
