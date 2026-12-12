@@ -9,7 +9,8 @@ export interface DemoForm {
   title: string;
   note: string;
   // viewer: open in the Workspace PDF viewer. analyse: upload, inspect and show the field → key plan (#64).
-  open: { label: string; href: string; viewer?: boolean; analyse?: boolean }[];
+  // embed: try to show the page inside the app, in the Workspace web view (#116).
+  open: { label: string; href: string; viewer?: boolean; analyse?: boolean; embed?: boolean }[];
   source?: string;
 }
 
@@ -24,12 +25,14 @@ export type DemoMessage = ChatMessage & { demo?: DemoProcedure[] };
 
 export const demoQuestion = "Vull presentar una sol·licitud a la Generalitat. Quins formularis he d'emplenar?";
 
+const PETICIO_GENERICA = "https://web.gencat.cat/ca/seu-electronica/tramitacio/10124-peticio-generica-";
+
 export const demoProcedures: DemoProcedure[] = [
   {
     title: "Petició genèrica",
     description:
       "Per presentar una sol·licitud quan no hi ha cap formulari específic per al tràmit. Es fa en línia.",
-    page: "https://web.gencat.cat/ca/seu-electronica/tramitacio/10124-peticio-generica-",
+    page: PETICIO_GENERICA,
     form: {
       kind: "web",
       title: "Formulari web",
@@ -38,6 +41,12 @@ export const demoProcedures: DemoProcedure[] = [
         {
           label: "Obre el formulari en línia",
           href: "https://ovt.gencat.cat/gsitgf/AppJava/traint/renderitzar.do?reqCode=inicial&set-locale=ca_ES&idioma=ca_ES&idServei=ING001HTML",
+        },
+        { label: "Fitxa del tràmit dins l'app", href: PETICIO_GENERICA, embed: true },
+        {
+          label: "Formulari en línia dins l'app",
+          href: "https://ovt.gencat.cat/gsitgf/AppJava/traint/renderitzar.do?reqCode=inicial&set-locale=ca_ES&idioma=ca_ES&idServei=ING001HTML",
+          embed: true,
         },
         { label: "Formulari de prova local", href: "http://localhost:8080/" },
       ],

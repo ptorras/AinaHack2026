@@ -167,3 +167,10 @@ button.demo-button { cursor: pointer; font: inherit; }
 .modal fieldset.keep { border: 1px solid #e3e3e3; border-radius: 8px; display: flex; flex-direction: column; gap: 6px; }
 .missing-keys { margin-top: 16px; }
 .missing-keys summary { cursor: pointer; font-weight: 600; padding: 4px 0; }
+
+/* TEMPORARY web view test (#116) */
+.web-frame { display: flex; flex-direction: column; gap: 6px; height: 100%; min-height: 70vh; }
+.web-frame-bar { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.web-frame-bar code { color: #666; }
+.web-frame-note { color: #666; }
+.web-frame-view { flex: 1; min-height: 60vh; width: 100%; border: 1px solid #ddd; border-radius: 8px; background: #fff; }
