@@ -374,9 +374,33 @@ class FormRef(BaseModel):
 
 
 class FillPlanItem(BaseModel):
+    """One mapped field: a vault key, or a template over keys for composite fields (#74,
+    design/backend/forms.md §Templates). Either way, names only: never a value."""
+
     field_id: str
-    vault_key: str
+    vault_key: str | None = Field(None, description="The key; for a template item, its first key")
+    template: str | None = Field(
+        None, description="e.g. '{identitat.primer_cognom} {identitat.segon_cognom?}'; rendered after consent"
+    )
+    keys: list[str] = Field(default_factory=list, description="Derived: every key the value is built from")
     confidence: float = 1.0
+
+    @model_validator(mode="after")
+    def _derive_keys(self) -> FillPlanItem:
+        from app.forms.template import parse  # stdlib only: no import cycle
+
+        if self.template:
+            t = parse(self.template)  # TemplateError is a ValueError: a ValidationError here
+            if t.single_key:  # "{key}" is a plain mapping
+                self.vault_key, self.template = t.single_key, None
+            else:
+                self.vault_key = t.keys[0] if t.keys else None
+            self.keys = t.keys
+        elif self.vault_key:
+            self.keys = [self.vault_key]
+        else:
+            raise ValueError("A plan item needs a vault_key or a template")
+        return self
 
 
 class FillPlan(BaseModel):
@@ -384,8 +408,12 @@ class FillPlan(BaseModel):
     items: list[FillPlanItem] = Field(default_factory=list)
     missing: list[str] = Field(
         default_factory=list,
-        description="field_ids with no usable value: unmapped ones, plus mapped ones whose key "
-        "has no (unexpired) entry. The latter are also in `items`.",
+        description="field_ids with no usable value: unmapped ones, plus mapped ones with a "
+        "required key that has no (unexpired) entry. The latter are also in `items`.",
+    )
+    missing_keys: dict[str, list[str]] = Field(
+        default_factory=dict,
+        description="field_id → its keys with no usable entry, optional ones included (#74)",
     )
 
 
@@ -405,6 +433,7 @@ class FillFieldState(FormField):
 
     status: FillFieldStatus
     vault_key: str | None = None
+    template: str | None = None  # composite field (#74): key names only
 
 
 class FillContext(BaseModel):
@@ -419,18 +448,25 @@ class FillContext(BaseModel):
     @classmethod
     def from_plan(cls, fields: list[FormField], plan: FillPlan) -> FillContext:
         """Initial statuses from the mapping agent's plan (before the user answers anything)."""
-        keys = {i.field_id: i.vault_key for i in plan.items}
+        items = {i.field_id: i for i in plan.items}
         missing = set(plan.missing)
         states = []
         for f in fields:
-            key = keys.get(f.field_id)
-            if key is None:
+            item = items.get(f.field_id)
+            if item is None:
                 status = FillFieldStatus.UNMAPPED
             elif f.field_id in missing:
                 status = FillFieldStatus.MISSING_VALUE
             else:
                 status = FillFieldStatus.AUTOFILL
-            states.append(FillFieldState(**f.model_dump(), status=status, vault_key=key))
+            states.append(
+                FillFieldState(
+                    **f.model_dump(),
+                    status=status,
+                    vault_key=item.vault_key if item else None,
+                    template=item.template if item else None,
+                )
+            )
         return cls(form=plan.form, fields=states)
 
     def pending(self) -> list[FillFieldState]:
