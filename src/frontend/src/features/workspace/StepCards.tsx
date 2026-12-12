@@ -54,17 +54,38 @@ export function useOpeners() {
 }
 export type Openers = ReturnType<typeof useOpeners>;
 
+function requirementUrl(req: Requirement): string | null {
+  return req.form_url || (req.submit_to?.startsWith("http") ? req.submit_to : null);
+}
+
+/** What kind of thing a requirement opens, or null when it is information only. The flow graph
+ * shows these as coloured dots, in the colours of the card buttons. */
+export function requirementKind(req: Requirement): ActionKind | null {
+  if (!requirementUrl(req)) return null;
+  if (req.kind === "form" && req.form_format === "pdf") return "pdf";
+  if (req.kind === "form" && req.form_format === "web") return "web";
+  if (req.form_format === "docx") return "docx";
+  if (req.form_format === "xlsx") return "xlsx";
+  if (req.kind === "payment") return "payment";
+  return "link";
+}
+
+const ACTION_LABEL: Record<ActionKind, string> = {
+  pdf: t.cardOpenPdf,
+  web: t.cardOpenWeb,
+  link: t.cardOpenLink,
+  payment: t.cardOpenPayment,
+  docx: t.cardDownloadDocx,
+  xlsx: t.cardDownloadXlsx,
+};
+
 /** What a requirement opens, or null when it is information only. */
 export function requirementAction(req: Requirement, open: Openers): CardAction | null {
-  const url = req.form_url || (req.submit_to?.startsWith("http") ? req.submit_to : null);
-  if (!url) return null;
-  const base = { key: req.id || url, url };
-  if (req.kind === "form" && req.form_format === "pdf") return { ...base, kind: "pdf", label: t.cardOpenPdf, run: () => open.pdf(url, req.title) };
-  if (req.kind === "form" && req.form_format === "web") return { ...base, kind: "web", label: t.cardOpenWeb, run: () => open.web(url, req.title) };
-  if (req.form_format === "docx") return { ...base, kind: "docx", label: t.cardDownloadDocx, run: () => open.tab(url) };
-  if (req.form_format === "xlsx") return { ...base, kind: "xlsx", label: t.cardDownloadXlsx, run: () => open.tab(url) };
-  if (req.kind === "payment") return { ...base, kind: "payment", label: t.cardOpenPayment, run: () => open.tab(url) };
-  return { ...base, kind: "link", label: t.cardOpenLink, run: () => open.tab(url) };
+  const kind = requirementKind(req);
+  const url = requirementUrl(req);
+  if (!kind || !url) return null;
+  const run = kind === "pdf" ? () => open.pdf(url, req.title) : kind === "web" ? () => open.web(url, req.title) : () => open.tab(url);
+  return { key: req.id || url, url, kind, label: ACTION_LABEL[kind], run };
 }
 
 function formAction(form: ProcedureForm, open: Openers): CardAction {
@@ -212,6 +233,7 @@ interface CardProps {
   onToggle: () => void;
   selected?: boolean;
   error?: ReactNode;
+  onHover?: (on: boolean) => void;
 }
 
 function Card(props: CardProps) {
@@ -220,7 +242,14 @@ function Card(props: CardProps) {
   const shown = many ? actions.slice(0, MAX_ACTIONS - 1) : actions;
   const bodyId = `${id}-details`;
   return (
-    <li id={id} className={`step-card${expanded ? " open" : ""}${selected ? " selected" : ""}${locked ? " locked" : ""}`}>
+    <li
+      id={id}
+      className={`step-card${expanded ? " open" : ""}${selected ? " selected" : ""}${locked ? " locked" : ""}`}
+      onMouseEnter={props.onHover && (() => props.onHover!(true))}
+      onMouseLeave={props.onHover && (() => props.onHover!(false))}
+      onFocus={props.onHover && (() => props.onHover!(true))}
+      onBlur={props.onHover && ((e) => !e.currentTarget.contains(e.relatedTarget) && props.onHover!(false))}
+    >
       <div className="step-card-row">
         {n !== null ? <span className="step-card-n" aria-hidden="true">{n}</span> : <span className="step-card-n doc" aria-hidden="true">{ICONS[actions[0]?.kind ?? "link"]}</span>}
         <div className="step-card-text">
@@ -294,7 +323,9 @@ export function cardId(modalityId: string, index: number): string {
 }
 
 /** Every modality's steps as cards, under the modality's name when there are several. */
-export function StepCards({ detail, flows }: { detail: ProcedureDetail; flows: ProcedureFlow[] }) {
+/** `onHover`: the card under the pointer or keyboard focus (its cardId), so the graph can light up
+ * its node; null when none. */
+export function StepCards({ detail, flows, onHover }: { detail: ProcedureDetail; flows: ProcedureFlow[]; onHover?: (id: string | null) => void }) {
   const stepId = useWorkspace((s) => s.stepId);
   const modalityId = useWorkspace((s) => s.modalityId);
   const askChat = useWorkspace((s) => s.askChat);
@@ -363,6 +394,7 @@ export function StepCards({ detail, flows }: { detail: ProcedureDetail; flows: P
                   expanded={expanded.has(id)}
                   onToggle={() => toggle(id)}
                   selected={id === pickedId}
+                  onHover={onHover && ((on) => onHover(on ? id : null))}
                   error={failed && <Unavailable url={failed.url} officialUrl={detail.url} />}
                 />
               );

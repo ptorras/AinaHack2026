@@ -1,45 +1,37 @@
 // Flow graph of a procedure (#133), top to bottom: each modality (way of doing the tràmit) is a
 // column of numbered steps, with related tràmits above ("abans") and below ("després", #23).
 // Every modality is always visible (accessibility first: nothing hidden behind a picker), four per
-// row; more wrap onto new rows, so the graph stays at a readable size. It is the overview: clicking
-// a step opens its card below (#188), where its forms and links are.
-// Styled like the rest of the app: plain boxes, thin grey borders, the one blue accent.
+// row; more wrap onto new rows, so the graph stays at a readable size. It is the map of the step
+// cards below (#188): drawn like them (number circle, the same border), each step with a coloured
+// dot per thing it opens (the cards' button colours); a click opens its card, and the card under
+// the pointer lights up its node. Shown only when there are branches: a single modality is a
+// straight line, and the numbered cards already show it.
 import { useMemo } from "react";
 import { Handle, MarkerType, Position, ReactFlow, type Edge, type Node, type NodeProps } from "@xyflow/react";
 import "@xyflow/react/dist/style.css";
-import type { FlowNode, ProcedureDetail, ProcedureFlow, RelatedProcedure } from "../../api/types";
+import type { ProcedureDetail, ProcedureFlow, RelatedProcedure } from "../../api/types";
 import { t } from "../../i18n/ca";
 import { useWorkspace } from "../../state/workspace";
-import { stepTitle } from "./StepCards";
+import { cardId, requirementKind, stepTitle, type ActionKind } from "./StepCards";
 
-const COL_W = 240; // column pitch
-const ROW_H = 84; // step pitch
+const COL_W = 230; // column pitch
+const ROW_H = 66; // step pitch
 const PER_ROW = 4; // modalities per row; more wrap onto the next row
 
 type HeadData = { title: string; selected: boolean };
-type StepData = { n: number; title: string; meta: string; selected: boolean };
+type StepData = { n: number; title: string; kinds: ActionKind[]; selected: boolean; hovered: boolean };
 type RelatedData = { title: string; label: string; inCatalogue: boolean };
 type GraphNode = Node<HeadData, "head"> | Node<StepData, "step"> | Node<RelatedData, "related">;
 
-/** One muted line under the title: the form formats, or what kind of step it is. */
-function stepMeta(node: FlowNode): string {
-  const formats = [...new Set(node.requirements.filter((r) => r.kind === "form").map((r) => r.form_format))]
-    .filter((f): f is "pdf" | "web" | "docx" | "xlsx" => !!f && f !== "unknown")
-    .map((f) => (f === "web" ? "Web" : f.toUpperCase()));
-  if (formats.length) return formats.join(" · ");
-  if (/pagament|pagar|abonar|taxa/i.test(node.title)) return t.flowKind.payment;
-  if (node.kind === "in_person") return t.flowKind.in_person;
-  return "";
-}
-
 /** The flows worth a graph: modalities without steps are left out (25 tràmits have one), and a
- * tràmit gets a graph only when some modality has 2+ steps (else null: no graph, no box). */
+ * tràmit gets a graph only when it branches, with 2+ modalities (else null: the cards suffice). */
 export function graphable(flows: ProcedureFlow[]): ProcedureFlow[] | null {
   const withSteps = flows.filter((f) => f.nodes.length > 0);
-  return withSteps.some((f) => f.nodes.length > 1) ? withSteps : null;
+  return withSteps.length > 1 ? withSteps : null;
 }
 
-export function FlowGraph({ detail, flows }: { detail: ProcedureDetail; flows: ProcedureFlow[] }) {
+/** `hovered`: the cardId of the step card under the pointer or focus, lit up here. */
+export function FlowGraph({ detail, flows, hovered }: { detail: ProcedureDetail; flows: ProcedureFlow[]; hovered?: string | null }) {
   const selectProcedure = useWorkspace((s) => s.selectProcedure);
   const selectStep = useWorkspace((s) => s.selectStep);
   const stepId = useWorkspace((s) => s.stepId);
@@ -96,8 +88,9 @@ export function FlowGraph({ detail, flows }: { detail: ProcedureDetail; flows: P
             data: {
               n: i + 1,
               title: stepTitle(n, i),
-              meta: stepMeta(n),
+              kinds: [...new Set(n.requirements.map(requirementKind).filter((k): k is ActionKind => k !== null))],
               selected: stepId === n.step_id && f.modality_id === current.modality_id,
+              hovered: hovered === cardId(f.modality_id, i),
             },
           });
           if (prev) edges.push(edge(prev, id));
@@ -117,7 +110,7 @@ export function FlowGraph({ detail, flows }: { detail: ProcedureDetail; flows: P
       y += ROW_H;
     }
     return { nodes, edges, height: y + 24 };
-  }, [flows, heads, before, after, titles, stepId, current]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [flows, heads, before, after, titles, stepId, current, hovered]); // eslint-disable-line react-hooks/exhaustive-deps
 
   function onNodeClick(_: unknown, node: GraphNode) {
     if (node.type === "head") {
@@ -146,6 +139,8 @@ export function FlowGraph({ detail, flows }: { detail: ProcedureDetail; flows: P
           onNodeClick={onNodeClick}
           // The app has one light palette; without this the canvas follows the OS theme (#153).
           forceColorMode="light"
+          // The library's MIT licence allows hiding its credit; the app's footer-free look needs it.
+          proOptions={{ hideAttribution: true }}
           nodesDraggable={false}
           nodesConnectable={false}
           fitView
@@ -184,12 +179,15 @@ function HeadNode({ data }: NodeProps<Node<HeadData, "head">>) {
 
 function StepNode({ data }: NodeProps<Node<StepData, "step">>) {
   return (
-    <div className={`flow-node actionable${data.selected ? " selected" : ""}`} title={data.title}>
+    <div className={`flow-node flow-step actionable${data.selected ? " selected" : ""}${data.hovered ? " hovered" : ""}`} title={data.title}>
       {top}
-      <span className="flow-text">
-        <span className="flow-n">{data.n}.</span> {data.title}
-      </span>
-      {data.meta && <small>{data.meta}</small>}
+      <span className="flow-n">{data.n}</span>
+      <span className="flow-text">{data.title}</span>
+      {data.kinds.length > 0 && (
+        <span className="flow-dots" aria-hidden="true">
+          {data.kinds.map((k) => <span key={k} className={`flow-dot icon-${k}`} />)}
+        </span>
+      )}
       {bottom}
     </div>
   );

@@ -17,6 +17,7 @@ export function ProcedureView({ procedureId }: { procedureId: string }) {
   const [detail, setDetail] = useState<ProcedureDetail | null>(null);
   const [flows, setFlows] = useState<ProcedureFlow[] | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [hovered, setHovered] = useState<string | null>(null); // step card under the pointer: lit in the graph
 
   useEffect(() => {
     setDetail(null);
@@ -70,9 +71,9 @@ export function ProcedureView({ procedureId }: { procedureId: string }) {
           </header>
 
           {flows === null && <p className="muted small">{t.flowLoading}</p>}
-          {graphFlows && <FlowGraph key={procedureId} detail={detail} flows={graphFlows} />}
+          {graphFlows && <FlowGraph key={procedureId} detail={detail} flows={graphFlows} hovered={hovered} />}
 
-          {flows && <StepCards key={`cards-${procedureId}`} detail={detail} flows={flows} />}
+          {flows && <StepCards key={`cards-${procedureId}`} detail={detail} flows={flows} onHover={setHovered} />}
           <FormCards detail={detail} />
 
           <Related title={t.procBefore} items={before} onOpen={selectProcedure} />
