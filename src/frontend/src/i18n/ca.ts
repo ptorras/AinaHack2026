@@ -5,6 +5,12 @@ export const t = {
   tabVault: "Dipòsit de Dades",
   chatTitle: "Parla amb l'Agent",
   chatPlaceholder: "Escriu la teva pregunta…",
+  // Speech (#32)
+  micStart: "Fes la pregunta en veu alta",
+  micStop: "Atura i transcriu",
+  micTranscribing: "Transcrivint…",
+  speakReply: "Escolta la resposta",
+  speakStop: "Atura la lectura",
   // Progress of a chat turn (#112): shown until the answer starts arriving.
   chatThinking: "Pensant",
   fillPreparing: "Repasso el formulari per veure què falta",

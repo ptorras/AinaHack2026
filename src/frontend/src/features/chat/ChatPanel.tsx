@@ -15,6 +15,7 @@ import {
 } from "../../state/workspace";
 import { DemoCards } from "../demo/DemoCards";
 import { demoAnswer, demoQuestion, type DemoMessage } from "../demo/demoAnswer";
+import { speak, stopPlayback, usePlayback, useRecorder } from "./speech";
 
 export function ChatPanel() {
   const state = useWorkspace();
@@ -36,6 +37,24 @@ export function ChatPanel() {
   const list = useRef<HTMLDivElement>(null);
   const atBottom = useRef(true); // was the user at the bottom before the latest render?
 
+  // Speech (#32): which sides the backend has on. A question asked by voice is answered aloud;
+  // the transcript lands in the input first, so the user sees what was understood.
+  const [speechOn, setSpeechOn] = useState({ stt: false, tts: false });
+  useEffect(() => {
+    api.speech.status().then(setSpeechOn, () => undefined);
+  }, []);
+  const voiceDraft = useRef(false);
+  const [micError, setMicError] = useState<string | null>(null);
+  const recorder = useRecorder(
+    (text) => {
+      setMicError(null);
+      voiceDraft.current = true;
+      setDraft((d) => (d.trim() ? `${d.trim()} ${text}` : text));
+      document.getElementById("chat-input")?.focus();
+    },
+    setMicError,
+  );
+
   // Follow new messages, unless the user scrolled up to read older ones.
   useEffect(() => {
     if (atBottom.current) list.current?.scrollTo({ top: list.current.scrollHeight });
@@ -49,11 +68,13 @@ export function ChatPanel() {
   async function send() {
     const content = draft.trim();
     if (!content) return;
-    if (askField && askedField && state.fill) return sendFieldQuestion(content);
+    const spoken = voiceDraft.current && speechOn.tts;
+    voiceDraft.current = false;
+    if (askField && askedField && state.fill) return sendFieldQuestion(content, spoken);
     setDraft("");
     setBusy(true);
     try {
-      await ask(content, true);
+      await ask(content, true, spoken);
     } finally {
       setBusy(false);
     }
@@ -63,7 +84,7 @@ export function ChatPanel() {
    * One /chat turn in the thread open now. If the agent moves the user to another thread
    * (leave_scope, #20), the same question is asked again there, once, so they need not retype it.
    */
-  async function ask(content: string, mayReroute: boolean) {
+  async function ask(content: string, mayReroute: boolean, spoken = false) {
     const s = useWorkspace.getState(); // fresh: a previous turn's actions may have moved the user
     const tag = { procedure_id: s.procedureId, step_id: s.stepId, thread: threadKey(s) };
     // The procedures listed under earlier replies go back too, so "obre el primer" resolves (#110).
@@ -96,7 +117,9 @@ export function ChatPanel() {
         s.setFound(res.message.procedures);
         s.setTab("workspace");
       }
-      if (mayReroute && res.ui_actions.some((a) => a.type === "leave_scope")) await ask(content, false);
+      const rerouted = mayReroute && res.ui_actions.some((a) => a.type === "leave_scope");
+      if (spoken && !rerouted && res.message.content.trim()) void speak(id, res.message.content);
+      if (rerouted) await ask(content, false, spoken);
     } catch (e) {
       s.updateMessage(id, { content: `⚠️ ${String(e)}`, pending: false, streaming: false });
     }
@@ -140,7 +163,7 @@ export function ChatPanel() {
   }, [askField]); // eslint-disable-line react-hooks/exhaustive-deps
 
   /** "?" block (#80): single-turn /forms/ask about one field, until the chat loop (#20) does it. */
-  async function sendFieldQuestion(question: string) {
+  async function sendFieldQuestion(question: string, spoken = false) {
     const fill = state.fill!;
     const field = askedField!;
     const tag = { procedure_id: state.procedureId, step_id: state.stepId, field_id: field.field_id, thread: fieldThreadKey(state, field.field_id) };
@@ -158,7 +181,9 @@ export function ChatPanel() {
         history,
       });
       const text = res.error ? t.askUnavailable : res.answer;
-      state.addMessage({ role: "assistant", content: res.redacted ? `${t.askRedacted}\n\n${text}` : text, ...tag });
+      const id = `ask-${Date.now()}`;
+      state.addMessage({ role: "assistant", content: res.redacted ? `${t.askRedacted}\n\n${text}` : text, ...tag, id });
+      if (spoken) void speak(id, text);
     } catch (e) {
       state.addMessage({ role: "assistant", content: `⚠️ ${String(e)}`, ...tag });
     } finally {
@@ -202,6 +227,9 @@ export function ChatPanel() {
         {messages.map((m, i) => (
           <div key={m.id ?? i} className={`msg msg-${m.role}${m.pending ? " pending" : ""}${m.streaming ? " streaming" : ""}`}>
             {m.pending ? <span className="typing-dots">{m.content.replace(/…$/, "")}</span> : <Linkified text={m.content} />}
+            {speechOn.tts && m.role === "assistant" && !m.pending && !m.streaming && m.content.trim() && (
+              <SpeakButton id={m.id ?? `${thread}-${i}`} text={m.content} />
+            )}
             {(m as DemoMessage).demo && <DemoCards procedures={(m as DemoMessage).demo!} />}
             {m.gotoGroups && m.gotoGroups.length > 0 && <SectionCards sections={m.gotoGroups} />}
             {m.goto && m.goto.length > 0 && (
@@ -217,11 +245,50 @@ export function ChatPanel() {
           </div>
         )}
       </div>
-      <small className="hint">{t.chatNoPersonalData}</small>
-      <form onSubmit={(e) => { e.preventDefault(); send(); }}>
-        <input id="chat-input" value={draft} disabled={busy || messages.some((m) => m.pending)} onChange={(e) => setDraft(e.target.value)} placeholder={askedField ? t.askPlaceholder : t.chatPlaceholder} />
+      {micError ? <small className="hint mic-error">⚠️ {micError}</small> : <small className="hint">{t.chatNoPersonalData}</small>}
+      <form className="chat-form" onSubmit={(e) => { e.preventDefault(); send(); }}>
+        <input
+          id="chat-input"
+          value={draft}
+          disabled={busy || messages.some((m) => m.pending) || recorder.state !== "idle"}
+          onChange={(e) => {
+            setDraft(e.target.value);
+            if (!e.target.value.trim()) voiceDraft.current = false;
+          }}
+          placeholder={recorder.state === "transcribing" ? t.micTranscribing : askedField ? t.askPlaceholder : t.chatPlaceholder}
+        />
+        {speechOn.stt && recorder.supported && (
+          <button
+            type="button"
+            className={`mic ${recorder.state}`}
+            onClick={() => { setMicError(null); recorder.toggle(); }}
+            disabled={busy || recorder.state === "transcribing"}
+            title={recorder.state === "recording" ? t.micStop : t.micStart}
+            aria-label={recorder.state === "recording" ? t.micStop : t.micStart}
+            aria-pressed={recorder.state === "recording"}
+          >
+            {recorder.state === "recording" ? "⏹" : recorder.state === "transcribing" ? "…" : "🎤"}
+          </button>
+        )}
       </form>
     </div>
+  );
+}
+
+/** 🔊 on a reply (#32): read it aloud, or stop it. */
+function SpeakButton({ id, text }: { id: string; text: string }) {
+  const playback = usePlayback(id);
+  const label = playback === "idle" ? t.speakReply : t.speakStop;
+  return (
+    <button
+      type="button"
+      className={`speak ${playback}`}
+      onClick={() => (playback === "idle" ? void speak(id, text) : stopPlayback())}
+      title={label}
+      aria-label={label}
+    >
+      {playback === "idle" ? "🔊" : playback === "loading" ? "…" : "⏹"}
+    </button>
   );
 }
 

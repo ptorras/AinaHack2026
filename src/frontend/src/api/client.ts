@@ -144,6 +144,26 @@ export const api = {
       return res.blob();
     },
   },
+  // Speech in the chat (#32). Audio in and out goes through the backend, which calls the models.
+  speech: {
+    status: () => request<{ stt: boolean; tts: boolean }>("GET", "/speech"),
+    transcribe: async (wav: Blob): Promise<{ text: string }> => {
+      const body = new FormData();
+      body.append("file", wav, "pregunta.wav");
+      const res = await fetch("/api/speech/transcribe", { method: "POST", body });
+      if (!res.ok) throw new ApiError(res.status, (await res.json().catch(() => null))?.detail ?? res.statusText);
+      return res.json();
+    },
+    synthesize: async (text: string): Promise<Blob> => {
+      const res = await fetch("/api/speech/synthesize", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ text }),
+      });
+      if (!res.ok) throw new ApiError(res.status, (await res.json().catch(() => null))?.detail ?? res.statusText);
+      return res.blob();
+    },
+  },
   chat: (r: T.ChatRequest) => request<T.ChatResponse>("POST", "/chat", r),
   /** The same turn as `chat`, streamed (#112): `onEvent` sees each progress event; resolves on done. */
   chatStream: async (r: T.ChatRequest, onEvent: (e: T.ChatStreamEvent) => void): Promise<T.ChatResponse> => {

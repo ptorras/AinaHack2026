@@ -320,3 +320,14 @@ button.demo-button { cursor: pointer; font: inherit; }
 .pdf-preview .annotationLayer :is(input, textarea, select, button),
 .pdf-preview .xfaLayer :is(input, textarea, select, button) { pointer-events: none; }
 .pdf-preview-status { position: absolute; top: 12px; left: 0; right: 0; text-align: center; z-index: 1; }
+
+/* Speech (#32): mic next to the chat input, 🔊 on replies. */
+.chat-form { display: flex; gap: 6px; }
+.chat-form input { flex: 1; min-width: 0; }
+.chat-form button.mic { flex-shrink: 0; padding: 0 10px; }
+.chat-form button.mic.recording { background: #d93025; color: #fff; border-color: #d93025; animation: mic-pulse 1.2s ease-in-out infinite; }
+@keyframes mic-pulse { 50% { box-shadow: 0 0 0 4px rgba(217, 48, 37, 0.25); } }
+@media (prefers-reduced-motion: reduce) { .chat-form button.mic.recording { animation: none; } }
+.msg button.speak { display: inline-block; margin-left: 6px; padding: 0 4px; border: none; background: transparent; cursor: pointer; opacity: 0.55; font-size: 0.9em; vertical-align: baseline; }
+.msg button.speak:hover, .msg button.speak.playing, .msg button.speak.loading { opacity: 1; }
+.mic-error { color: #b3261e; }
