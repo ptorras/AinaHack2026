@@ -8,8 +8,8 @@ from fastapi.testclient import TestClient
 from app.agents.tools import call
 from app.catalogue import service
 from app.catalogue.ingest import BUNDLE_DIR, load_bundle
-from app.catalogue.text import fold
 from app.main import app
+from app.search.text import fold
 
 LATEST = json.loads((BUNDLE_DIR / "series_ca.json").read_text(encoding="utf-8"))["latest_edition"]
 
