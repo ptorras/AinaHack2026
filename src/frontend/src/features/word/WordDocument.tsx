@@ -1,13 +1,15 @@
 // The open Word document, in the add-in's task pane (#106): what the PDF viewer's toolbar is in the
 // app. It connects to Word, opens the tràmit the document was downloaded for, collects the fields
 // and keeps them in step with the fill session exactly as the PDF viewer does (useFillSync,
-// useFillSession): the side panel, the chat and the vault fill then work unchanged.
+// useFillSession): as soon as the fields are read, the mapping to the vault starts, the chat
+// posts its guide and the vault prompt (#166) offers the fill, as over a PDF or a web form.
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { FormRef } from "../../api/types";
 import { t } from "../../i18n/ca";
 import { useWorkspace } from "../../state/workspace";
 import type { PdfFormField } from "../../../../shared/pdf-fill/pdf-fill";
 import { useFillSession } from "../fill/useFillSession";
+import { VaultPrompt } from "../fill/VaultPrompt";
 import { useFillSync } from "../workspace/useFillSync";
 import { autoShowWithDocument, loadWord, type OfficeApi } from "./office";
 import { useSaveToVault } from "./useSaveToVault";
@@ -141,6 +143,7 @@ export function WordDocument() {
           </button>
         </div>
       )}
+      {form && fields.length > 0 && <VaultPrompt onUndo={() => void undo()} />}
       {form && !fields.length && !busy && <p className="hint">{t.wordNoFields} {t.wordPrepareHint}</p>}
       {note && <p className="hint">{note}</p>}
       {error && <p className="error">{error}</p>}
