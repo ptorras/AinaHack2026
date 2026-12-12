@@ -38,6 +38,8 @@ export interface FillSession {
   answers: Record<string, string>; // given in the chat answer card (#70)
   typed: Record<string, string>; // typed by hand into the form
   skipped: string[];
+  withheld: string[]; // vault fields the user excluded from the fill (#26): left empty, never re-asked
+  filled: string[]; // vault fields written into the form after consent (#26); the values stay in pdf.js
   explanations: Record<string, string>; // plain-language help per field (#78), value-free
 }
 
@@ -68,6 +70,7 @@ export function baseStatuses(fields: FormField[], plan: FillPlan): Record<string
 export function fieldStatus(s: FillSession, fieldId: string): FillFieldStatus {
   if (s.answers[fieldId] || s.typed[fieldId]) return "answered";
   if (s.skipped.includes(fieldId)) return "skipped";
+  if (s.withheld.includes(fieldId) && s.base[fieldId] === "autofill") return "withheld";
   return s.base[fieldId] ?? "unmapped";
 }
 
@@ -135,6 +138,10 @@ interface WorkspaceState {
   clearFill: () => void;
   setAnswer: (fieldId: string, value: string) => void; // "" removes the answer
   setSkipped: (fieldId: string, skipped: boolean) => void;
+  /** Exclude a vault field from the fill, or include it again (#26). */
+  setWithheld: (fieldId: string, withheld: boolean) => void;
+  /** Vault fields written into the form after consent (#26); `replace` after an undo. */
+  setFilled: (fieldIds: string[], replace?: boolean) => void;
   setExplanations: (e: Record<string, string>) => void;
   setPanelOpen: (open: boolean) => void;
   setActiveField: (fieldId: string | null) => void;
@@ -193,6 +200,8 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
         answers: s.fill?.form.ref === form.ref ? s.fill.answers : {},
         typed: s.fill?.form.ref === form.ref ? s.fill.typed : {},
         skipped: s.fill?.form.ref === form.ref ? s.fill.skipped : [],
+        withheld: s.fill?.form.ref === form.ref ? s.fill.withheld : [],
+        filled: s.fill?.form.ref === form.ref ? s.fill.filled : [],
         explanations: s.fill?.form.ref === form.ref ? s.fill.explanations : {},
       },
     })),
@@ -245,6 +254,17 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
       }
       return { fill: { ...s.fill, skipped, answers } };
     }),
+  setWithheld: (id, on) =>
+    set((s) => {
+      if (!s.fill) return {};
+      const withheld = s.fill.withheld.filter((x) => x !== id);
+      if (on) withheld.push(id);
+      return { fill: { ...s.fill, withheld } };
+    }),
+  setFilled: (ids, replace = false) =>
+    set((s) =>
+      s.fill ? { fill: { ...s.fill, filled: [...new Set([...(replace ? [] : s.fill.filled), ...ids])] } } : {},
+    ),
   setExplanations: (e) => set((s) => (s.fill ? { fill: { ...s.fill, explanations: { ...s.fill.explanations, ...e } } } : {})),
   setPanelOpen: (panelOpen) => set({ panelOpen }),
   setActiveField: (activeField) => set({ activeField }),

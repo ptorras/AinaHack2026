@@ -369,6 +369,7 @@ class FillFieldStatus(StrEnum):
     UNMAPPED = "unmapped"  # no vault key ("cap" in the mapping table)
     ANSWERED = "answered"  # the user gave a value: fill panel or typed into the form
     SKIPPED = "skipped"  # the user chose not to answer
+    WITHHELD = "withheld"  # had a vault value, but the user excluded it from the fill (#26)
 
 
 class FillFieldState(FormField):

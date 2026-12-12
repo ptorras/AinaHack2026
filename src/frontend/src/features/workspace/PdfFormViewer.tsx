@@ -107,6 +107,10 @@ export function PdfFormViewer() {
   function undo() {
     const { restored } = pdfForm!.undo();
     setNote(restored ? t.pdfUndone(restored) : t.pdfNothingToUndo);
+    // If that undid the vault fill (#26), its rows are no longer "omplert": keep only fields that
+    // still have a value (checked here, on the trusted side; nothing is stored).
+    const { fill, setFilled } = useWorkspace.getState();
+    if (restored && fill?.filled.length) setFilled(Object.keys(pdfForm!.readValues(fill.filled)), true);
   }
 
   if (!pdf) return null;
