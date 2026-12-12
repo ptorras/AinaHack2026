@@ -15,6 +15,7 @@ key's label, description and aliases. Values never.
 The `reuse` / `new` / `ask` decision on top of these candidates is the naming agent's (#86).
 """
 
+import logging
 import threading
 from dataclasses import dataclass
 
@@ -34,6 +35,8 @@ FIELDS = ("label", "description", "aliases")
 PARAMS = BM25Params(k1=1.2, b=0.5, weights=(2.0, 1.0, 1.5))  # in FIELDS order
 INSTRUCTION = ("Given a form field label or a description of personal data, retrieve the data "
                "field it refers to")
+log = logging.getLogger(__name__)
+
 EMBED_TIMEOUT_S = 60.0  # one batch of key texts; only when keys changed
 
 
@@ -69,6 +72,7 @@ def _load_vectors(defs: list[VaultKeyDef], embed_missing: bool) -> VectorStore |
         rows = {r.key: r for r in db.scalars(select(VaultKeyVector).where(VaultKeyVector.model == model))}
         missing = [k for k in texts if k not in rows or rows[k].text_hash != hashes[k]]
         if missing and embed_missing and embeddings.available():
+            log.info("key search: embedding %d key(s) without a current vector with %s", len(missing), model)
             try:
                 vectors = embeddings.embed_texts([texts[k] for k in missing], timeout=EMBED_TIMEOUT_S)
             except EmbeddingError as e:
@@ -101,6 +105,8 @@ def _index(embed_missing: bool = True) -> _Index:
                             "aliases": stems_ca_es(" ; ".join(d.aliases))} for d in defs}
             vectors = _load_vectors(defs, embed_missing)
             corpus = core.Corpus(BM25Index(docs, FIELDS), PARAMS, vectors, INSTRUCTION, stems_ca_es)
+            log.info("key search: index of %d keys built, %d with a vector%s", len(defs),
+                     len(vectors) if vectors else 0, "" if embeddings.model() else " (EMBEDDING_MODEL empty)")
             _cache = _Index(sig, {d.key: d for d in defs}, corpus)
         return _cache
 
@@ -125,6 +131,8 @@ def search_keys(
     found = core.search(idx.corpus, query, None, allowed, dense=dense)
     ranked = exact + [c for c in found if c.id not in exact]
     by_id = {c.id: c for c in found}
+    log.info("key search: %s; top %s", _dense_state(idx, found, dense),
+             ", ".join(f"{k}{'*' if k in exact else ''}" for k in [*exact, *(c.id for c in found if c.id not in exact)][:k]) or "none")
     top = max((c.score for c in found), default=0.0)
     out = []
     for item in ranked[:k]:
@@ -136,6 +144,17 @@ def search_keys(
             exact=key in exact, signals=c.signals if c else {},
         ))
     return out
+
+
+def _dense_state(idx: _Index, found: list[core.Candidate], dense: bool) -> str:
+    """Whether the embeddings took part in this search, for the log."""
+    if not dense:
+        return "BM25 only (dense off)"
+    if idx.corpus.vectors is None:
+        return "BM25 only (no key vectors)"
+    if any("cosine" in c.signals for c in found):
+        return f"BM25 + {embeddings.model()} ({len(idx.corpus.vectors)} key vectors)"
+    return "BM25 only (query embedding unavailable)"
 
 
 def reset() -> None:

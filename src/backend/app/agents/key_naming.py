@@ -247,6 +247,13 @@ def generate(description: str, value_type: ValueType | None) -> tuple[VaultKeyCr
 def suggest(req: KeySuggestRequest) -> KeySuggestion:
     """Raises catalog.MetadataLeak when the description looks like it holds a value: nothing is
     sent to any model then."""
+    s = _suggest(req)
+    log.info("key naming: %s %s (decided by %s%s)", s.decision, s.key or (s.new.key if s.new else "-"),
+             s.decided_by, f", proposal by {s.generated_by}" if s.generated_by else "")
+    return s
+
+
+def _suggest(req: KeySuggestRequest) -> KeySuggestion:
     description = " ".join(req.description.split())
     if (problem := lint.problem({"descripció": description})) is not None:
         raise catalog.MetadataLeak(problem)
