@@ -20,6 +20,7 @@ class Settings(BaseSettings):
     # Seconds for a query embedding (or a rerank) before falling back. The endpoint took ~10 s
     # per embedding on 2026-12-12; the cooldown in search/embeddings.py limits the cost of failures.
     embedding_timeout: float = 12.0
+    decision_model: str = "catdecide-1"  # reuse / new / ask for vault keys (#86); empty: chat model
     rerank_model: str = "rerank"  # reorders the top 20 procedures; MRR 0.29 → 0.68 on natural queries
 
     data_dir: Path = BACKEND_DIR / "../../data"

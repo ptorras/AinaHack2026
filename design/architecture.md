@@ -63,6 +63,8 @@ Each package is owned by one area label (`area:vault`, `area:workspace`…). Pac
 | PATCH / DELETE | `/vault/entries/{id}` | Update / delete |
 | POST | `/vault/entries/{id}/reveal` | Show the value **to the UI** (user action, audited) |
 | GET / POST | `/vault/catalog` | Key definitions with `has_entry` → `VaultKeyDef[]` / define a key `VaultKeyCreate` (409 `{candidates}` on an existing id, 422 when metadata contains a value) |
+| GET | `/vault/catalog/search?q&k&value_type` | Keys a Catalan or Spanish label or description refers to → `KeyCandidate[]` (BM25 + embeddings, #85) |
+| POST | `/vault/catalog/suggest` | Key-naming agent (#86): `KeySuggestRequest {description, value_type?}` → `KeySuggestion` (`reuse` / `new` / `ask`, proposed `VaultKeyCreate`). Saves nothing; 422 when the description contains a value |
 | GET / PATCH | `/vault/catalog/{key}` | One definition (merges followed) / edit label, description, type (type only without an entry) |
 | POST | `/vault/catalog/{key}/merge` | `VaultKeyMerge {into, keep?}`: move the value and aliases to `into` (423 if locked) |
 | GET | `/vault/taxonomy` | Deprecated: the catalogue in the pre-#84 shape |
