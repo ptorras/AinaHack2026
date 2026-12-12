@@ -94,6 +94,16 @@ def test_fetch_stores_pdf_and_follows_allowed_redirect(client, monkeypatch, pdf_
     assert client.post("/api/forms/inspect", json=ref).status_code == 200
 
 
+def test_fetch_unwraps_gencat_redirect_links(client, monkeypatch, pdf_bytes):
+    def handler(req: httpx.Request):
+        assert (req.url.host, req.url.path) == ("web.gencat.cat", "/shared/OVT/f.pdf")
+        return httpx.Response(200, content=pdf_bytes)
+
+    _mock(monkeypatch, handler)
+    r = client.post("/api/forms/fetch", params={"url": "https://web.gencat.cat/redirect?uri=/shared/OVT/f.pdf"})
+    assert r.status_code == 200, r.text
+
+
 @pytest.mark.parametrize("url", [
     "https://evil.example.com/f.pdf",
     "https://gencat.cat.evil.com/f.pdf",

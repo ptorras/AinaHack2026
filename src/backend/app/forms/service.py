@@ -113,7 +113,9 @@ def fetch_form(url: str) -> FormRef:
     """Download a PDF form linked from the catalogue (canal_presencial_formulari_2). Many of
     those links lead to HTML pages or dead ends: anything that is not a PDF is refused.
     Redirects are followed by hand so each hop is checked against FETCH_HOSTS."""
-    target = httpx.URL(url)
+    from app.catalogue.ingest import direct_form_url
+
+    target = httpx.URL(direct_form_url(url))
     try:
         with _client() as client:
             for _ in range(_MAX_REDIRECTS + 1):
