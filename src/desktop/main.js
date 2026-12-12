@@ -1,0 +1,44 @@
+// Electron shell for the Aina app (#116).
+// Loads the frontend (APP_URL, default the Vite dev server) and lets official administration sites
+// open inside its Workspace web view. A plain browser can't do that: GenCat and VÀLid forbid being
+// framed (X-Frame-Options / CSP frame-ancestors). Here we own the browser, so for those hosts only,
+// and only when they load as a frame inside our app, we drop the framing headers and relax their
+// cookies so the login session survives in the frame. Everything else keeps the site's own rules.
+const { app, BrowserWindow, session, shell } = require("electron");
+const { allowEmbedding } = require("./embed");
+
+const APP_URL = process.env.APP_URL || "http://localhost:5173";
+const APP_ORIGIN = new URL(APP_URL).origin;
+
+// idCAT and other personal certificates: Chromium reads them from the macOS Keychain (not from
+// Firefox's store). Prefer one issued by the AOC (idCAT); otherwise let Chromium use the first.
+app.on("select-client-certificate", (event, _webContents, url, list, callback) => {
+  console.log(`[cert] ${url} asks for a client certificate; ${list.length} available:`);
+  list.forEach((c) => console.log(`  - ${c.subjectName} (issuer: ${c.issuerName})`));
+  if (!list.length) return;
+  event.preventDefault();
+  const idcat = list.find((c) => /idcat|aoc|consorci administraci/i.test(`${c.issuerName} ${c.issuer?.commonName ?? ""}`));
+  callback(idcat || list[0]);
+});
+
+function createWindow() {
+  const win = new BrowserWindow({
+    width: 1440,
+    height: 900,
+    title: "Aina",
+    webPreferences: { contextIsolation: true, nodeIntegration: false, sandbox: true },
+  });
+  // Links that leave the app (target=_blank, "Obre en una pestanya nova") go to the default browser.
+  win.webContents.setWindowOpenHandler(({ url }) => {
+    if (!url.startsWith(APP_ORIGIN)) shell.openExternal(url);
+    return { action: "deny" };
+  });
+  win.loadURL(APP_URL);
+}
+
+app.whenReady().then(() => {
+  allowEmbedding(session.defaultSession);
+  createWindow();
+  app.on("activate", () => BrowserWindow.getAllWindows().length === 0 && createWindow());
+});
+app.on("window-all-closed", () => process.platform !== "darwin" && app.quit());

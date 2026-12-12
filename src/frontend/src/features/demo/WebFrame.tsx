@@ -1,6 +1,7 @@
 // TEMPORARY test (#116): can an official tràmit page open inside the app?
 // GenCat answers with CSP frame-ancestors (web.gencat.cat) and X-Frame-Options: SAMEORIGIN
 // (valid.aoc.cat, the idCAT/VÀLid login), so the browser is expected to refuse the frame.
+// In a plain browser the frame is refused; the Electron shell (src/desktop) lifts that for these hosts.
 // The frame's content is cross-origin, so the app can't tell "shown" from "refused": look at it.
 import { useWorkspace } from "../../state/workspace";
 import type { WebSource } from "../../state/workspace";
@@ -20,8 +21,8 @@ export function WebFrame({ url, title }: WebSource) {
         </button>
       </div>
       <small className="web-frame-note">
-        Prova (#116): si a sota surt un error o queda en blanc, el web oficial no deixa que l'app l'incrusti. L'idCAT
-        el presenta el navegador quan s'obre en una pestanya; l'app no el necessita.
+        Prova (#116): en un navegador normal, el web oficial no es deixa incrustar i surt un error. A l'app d'escriptori
+        (make desktop) sí que s'obre, inclòs l'inici de sessió amb idCAT.
       </small>
       <iframe className="web-frame-view" src={url} title={title} referrerPolicy="no-referrer" />
     </div>
