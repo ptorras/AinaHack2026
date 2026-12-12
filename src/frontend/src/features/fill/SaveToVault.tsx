@@ -138,7 +138,7 @@ export function SaveFieldPanel({ id }: { id: string }) {
           onLocked={() => void st.load(true)} onChoice={(x) => st.setChoice(id, x)} onLabel={(l) => st.setLabel(id, l)} />
       )}
       {r.needs === "value" && <p className="error">{t.saveBadValue}</p>}
-      {r.existing && (
+      {r.existing && !c.resave && (
         <label className="check">
           <input type="checkbox" checked={st.replace.includes(id)} onChange={(e) => st.setReplace(id, e.target.checked)} />
           {t.replaceValue}

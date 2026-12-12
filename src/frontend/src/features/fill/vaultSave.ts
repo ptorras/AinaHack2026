@@ -21,8 +21,9 @@ import { templateParts } from "./template";
 
 export const NEW = "__new__"; // "it's different data": the proposed key
 
-/** An answered field that could go to the vault. `key`: set for missing_value fields. */
-export interface SaveCandidate { field: FormField; value: string; key: string | null }
+/** An answered field that could go to the vault. `key`: set for missing_value fields and for
+ * fields saved before. `resave`: an edit of a saved field, which updates the value it wrote. */
+export interface SaveCandidate { field: FormField; value: string; key: string | null; resave?: boolean }
 
 export type Naming =
   | { state: "loading" }
@@ -51,6 +52,8 @@ export function saveCandidates(s: FillSession): SaveCandidate[] {
     if (["checkbox", "radio", "file"].includes(f.field_type)) return [];
     const value = (s.answers[id] ?? s.typed[id] ?? "").trim();
     if (!value) return [];
+    // Saved before and edited since: back to its key, replacing the value it wrote there.
+    if (s.savedKeys[id]) return [{ field: f, value, key: s.savedKeys[id], resave: true }];
     if (s.base[id] === "unmapped") return [{ field: f, value, key: null }];
     if (s.base[id] !== "missing_value") return [];
     const item = items.get(id);
@@ -240,7 +243,7 @@ export const useVaultSave = create<VaultSaveState>((set, get) => {
       if (!catalog) return { target, value, existing, ready: false, needs: "naming" };
       if (value === null) return { target, value, existing, ready: false, needs: "value" };
       if (target === NEW && !proposal?.label.trim()) return { target, value, existing, ready: false, needs: "choose" };
-      if (existing && !replace.includes(id)) return { target, value, existing, ready: false, needs: "replace" };
+      if (existing && !c.resave && !replace.includes(id)) return { target, value, existing, ready: false, needs: "replace" };
       return { target, value, existing, ready: true, needs: null };
     },
 
@@ -290,11 +293,11 @@ export const useVaultSave = create<VaultSaveState>((set, get) => {
           ? await api.vault.update(r.existing.id, { value: r.value! })
           : await api.vault.create({ key, value: r.value!, source: "form" });
         set((s) => ({ entries: new Map(s.entries).set(meta.key, meta), open: s.open.filter((x) => x !== id) }));
-        useWorkspace.getState().setSaved([id], c.key ? {} : { [id]: key });
+        useWorkspace.getState().setSaved([id], { [id]: key });
         // Learn the field's wording for this key, so the next mapping is an exact match. Best
         // effort: the value is already saved.
         const exact = n?.state === "ready" && n.suggestion.decided_by === "exact" && n.suggestion.key === key;
-        if (!c.key && !exact && c.field.label) await api.vault.addAlias(key, c.field.label).catch(() => undefined);
+        if (!c.key && !c.resave && !exact && c.field.label) await api.vault.addAlias(key, c.field.label).catch(() => undefined);
         if (key !== r.target) void get().load(true); // a new key: refresh the catalogue
         return true;
       } catch (e) {

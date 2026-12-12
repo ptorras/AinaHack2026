@@ -59,7 +59,8 @@ export interface FillSession {
   sections: FillSection[]; // the overview's blocks (#69), the fields view's section tabs (#126)
   guided: boolean; // the chat already posted the overview for this form (#69)
   completed: boolean; // the chat already said the required fields are done (#69)
-  saved: string[]; // answered fields the user saved to the vault (#72): not offered again
+  saved: string[]; // answered fields whose current value is saved to the vault (#72)
+  savedKeys: Record<string, string>; // field → key it was saved to: an edit is saved there again
 }
 
 /**
@@ -112,6 +113,11 @@ export function replan(s: FillSession, present: Set<string>): FillPlan | null {
     JSON.stringify([...missing].sort()) === JSON.stringify([...s.plan.missing].sort()) &&
     JSON.stringify(missingKeys) === JSON.stringify(s.plan.missing_keys ?? {});
   return same ? null : { ...s.plan, missing, missing_keys: missingKeys };
+}
+
+/** Saved fields whose value is unchanged by an edit: a changed one shows its save button again. */
+function stillSaved(s: FillSession, answers: Record<string, string>, typed: Record<string, string>): string[] {
+  return s.saved.filter((id) => (answers[id] ?? typed[id]) === (s.answers[id] ?? s.typed[id]));
 }
 
 export function fieldStatus(s: FillSession, fieldId: string): FillFieldStatus {
@@ -218,7 +224,7 @@ interface WorkspaceState {
   /** Vault fields written into the form after consent (#26); `replace` after an undo. */
   setFilled: (fieldIds: string[], replace?: boolean) => void;
   /** Answered fields now stored in the vault (#72). */
-  setSaved: (fieldIds: string[], keys?: Record<string, string>) => void;
+  setSaved: (fieldIds: string[], keys: Record<string, string>) => void;
   /** Bumped on every vault write (api/client onVaultChange): views of the vault refresh on it. */
   vaultVersion: number;
   /** The vault changed: recompute which plan fields the vault can fill, from the keys that hold a
@@ -301,6 +307,7 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
         guided: s.fill?.form.ref === form.ref ? s.fill.guided : false,
         completed: s.fill?.form.ref === form.ref ? s.fill.completed : false,
         saved: s.fill?.form.ref === form.ref ? s.fill.saved : [],
+        savedKeys: s.fill?.form.ref === form.ref ? s.fill.savedKeys : {},
       },
     })),
   guideFill: (ref, ov) => {
@@ -330,6 +337,7 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
           ...s.fill,
           answers,
           skipped: [...s.fill.skipped.filter((id) => !done.has(id)), ...skipped.filter((id) => !answered.includes(id))],
+          saved: stillSaved(s.fill, answers, s.fill.typed),
         },
       };
     }),
@@ -343,7 +351,7 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
         else delete typed[id];
         delete answers[id]; // the user's own edit wins over an earlier card answer
       }
-      return { fill: { ...s.fill, typed, answers } };
+      return { fill: { ...s.fill, typed, answers, saved: stillSaved(s.fill, answers, typed) } };
     }),
   clearFill: () => set({ ...NO_FILL }),
   setAnswer: (id, value) =>
@@ -354,7 +362,8 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
       delete typed[id]; // the panel value replaces whatever was typed into the form
       if (value) answers[id] = value;
       else delete answers[id];
-      return { fill: { ...s.fill, answers, typed, skipped: s.fill.skipped.filter((x) => x !== id) } };
+      const saved = stillSaved(s.fill, answers, typed);
+      return { fill: { ...s.fill, answers, typed, saved, skipped: s.fill.skipped.filter((x) => x !== id) } };
     }),
   setSkipped: (id, on) =>
     set((s) => {
@@ -365,7 +374,7 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
         skipped.push(id);
         delete answers[id];
       }
-      return { fill: { ...s.fill, skipped, answers } };
+      return { fill: { ...s.fill, skipped, answers, saved: stillSaved(s.fill, answers, s.fill.typed) } };
     }),
   setWithheld: (id, on) =>
     set((s) => {
@@ -378,16 +387,18 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
     set((s) =>
       s.fill ? { fill: { ...s.fill, filled: [...new Set([...(replace ? [] : s.fill.filled), ...ids])] } } : {},
     ),
-  setSaved: (ids, keys = {}) =>
+  setSaved: (ids, keys) =>
     set((s) => {
       if (!s.fill) return {};
-      // An unmapped field saved under a key is now mapped to it: its row shows the key.
+      // `keys`: the key each field was saved to. An unmapped one is now mapped to it: its row
+      // shows the key.
       const mapped = new Set(s.fill.plan.items.map((i) => i.field_id));
       const added = Object.entries(keys)
         .filter(([id]) => !mapped.has(id))
         .map(([field_id, key]) => ({ field_id, vault_key: key, template: `{${key}}`, keys: [key], confidence: 1 }));
       const plan = added.length ? { ...s.fill.plan, items: [...s.fill.plan.items, ...added] } : s.fill.plan;
-      return { fill: { ...s.fill, plan, saved: [...new Set([...s.fill.saved, ...ids])] } };
+      const savedKeys = { ...s.fill.savedKeys, ...keys };
+      return { fill: { ...s.fill, plan, savedKeys, saved: [...new Set([...s.fill.saved, ...ids])] } };
     }),
   vaultVersion: 0,
   syncFillWithVault: (present) =>
