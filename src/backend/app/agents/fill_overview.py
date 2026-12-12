@@ -20,7 +20,7 @@ log = logging.getLogger(__name__)
 
 MAX_GROUPS = 6
 MAX_TITLE = 40
-MAX_WHY = 140
+MAX_WHY = 70
 OTHER = "Altres camps"
 _OPEN = (FillFieldStatus.MISSING_VALUE, FillFieldStatus.UNMAPPED)
 
@@ -46,8 +46,8 @@ personals.
 Agrupa els camps en com a molt {MAX_GROUPS} blocs que tinguin sentit per a la persona (per \
 exemple tota l'adreça junta, totes les dades bancàries juntes). Per a cada bloc:
 - title: un nom curt en català (màxim 4 paraules), p. ex. "Adreça", "Dades bancàries".
-- why: UNA frase curta en català planer que digui per què el formulari ho demana. No inventis \
-requisits.
+- why: per què el formulari ho demana, en català planer i com a molt 8 paraules, sense repetir \
+el títol. No inventis requisits.
 - field_ids: els identificadors dels camps del bloc. Cada camp en un sol bloc.
 
 A "optional" posa els camps que semblen opcionals o que potser no s'apliquen a tothom (p. ex. \
@@ -145,28 +145,16 @@ def _fallback(fields: list[FillFieldState]) -> list[FillGroup]:
     return [FillGroup(title=t, field_ids=ids) for t, ids in groups.items()]
 
 
-def _message(groups: list[FillGroup], optional: list[str], labels: dict[str, str]) -> str:
+def _message(groups: list[FillGroup]) -> str:
+    """One line: the chat shows each group as a card with its why and button (#126), and the
+    optional fields under them, so the text only counts what is left."""
     n = sum(len(g.field_ids) for g in groups)
     if n == 0:
-        return (
-            "Tots els camps del formulari ja tenen valor. Revisa'l i, quan estigui bé, "
-            "descarrega'l o envia'l."
-        )
+        return "Tots els camps ja tenen valor. Revisa el formulari i descarrega'l o envia'l."
     camps = "1 camp" if n == 1 else f"{n} camps"
-    head = f"Falten {camps}" + (f" en {len(groups)} blocs" if len(groups) > 1 else "") + "."
-    lines = [head + " Els pots omplir al panell o directament al formulari."]
-    for g in groups:
-        k = len(g.field_ids)
-        why = f": {g.why}" if g.why else ""
-        lines.append(f"• {g.title} ({k} {'camp' if k == 1 else 'camps'}){why}")
-    if optional:
-        names = ", ".join(labels.get(i) or i for i in optional[:8])
-        more = f" i {len(optional) - 8} més" if len(optional) > 8 else ""
-        lines.append(
-            f"Potser no cal que omplis: {names}{more}. Si no t'afecten, marca'ls com a omesos."
-        )
-    lines.append("No escriguis les dades aquí al xat: posa-les al panell.")
-    return "\n".join(lines)
+    if len(groups) > 1:
+        return f"Falten {camps} en {len(groups)} blocs. Tria per on vols començar:"
+    return f"Falten {camps}:"
 
 
 def overview(fill: FillContext, procedure: str | None = None) -> FillOverview:
@@ -187,10 +175,7 @@ def overview(fill: FillContext, procedure: str | None = None) -> FillOverview:
         groups, optional = _validate(out, fields)
     else:
         groups, optional = _fallback(fields), []
-    labels = {f.field_id: f.label for f in fields}
-    result = FillOverview(
-        message=_message(groups, optional, labels), groups=groups, optional=optional
-    )
+    result = FillOverview(message=_message(groups), groups=groups, optional=optional)
     if out is not None or not fields:
         _CACHE[key] = result
     return result
