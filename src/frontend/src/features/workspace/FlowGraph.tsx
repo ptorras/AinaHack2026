@@ -218,6 +218,8 @@ export function FlowGraph({ detail, flows }: { detail: ProcedureDetail; flows: P
           edges={edges}
           nodeTypes={NODE_TYPES}
           onNodeClick={onNodeClick}
+          // The app has one light palette; without this the canvas follows the OS theme (#153).
+          forceColorMode="light"
           nodesDraggable={false}
           nodesConnectable={false}
           onInit={(instance) => (flow.current = instance)}
