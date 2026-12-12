@@ -9,7 +9,7 @@ import { t } from "../../i18n/ca";
 import { useWorkspace } from "../../state/workspace";
 import { useSessions } from "../../state/sessions";
 import { FlowGraph, graphable } from "./FlowGraph";
-import { ProcedureHeader } from "./ProcedureHeader";
+import { ProcedureHeader, ProcedureSources } from "./ProcedureHeader";
 import { FormCards, StepCards } from "./StepCards";
 
 export function ProcedureView({ procedureId }: { procedureId: string }) {
@@ -55,6 +55,7 @@ export function ProcedureView({ procedureId }: { procedureId: string }) {
 
           <Related title={t.procBefore} items={before} onOpen={selectProcedure} />
           <Related title={t.procAfter} items={after} onOpen={selectProcedure} />
+          <ProcedureSources detail={detail} flows={flows} />
 
           {!locked && detail.forms.length === 0 && !online && detail.related.length === 0 && (
             <p className="muted">

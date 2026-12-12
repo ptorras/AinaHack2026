@@ -70,7 +70,7 @@ export function requirementKind(req: Requirement): ActionKind | null {
   return "link";
 }
 
-const ACTION_LABEL: Record<ActionKind, string> = {
+export const ACTION_LABEL: Record<ActionKind, string> = {
   pdf: t.cardOpenPdf,
   web: t.cardOpenWeb,
   link: t.cardOpenLink,
