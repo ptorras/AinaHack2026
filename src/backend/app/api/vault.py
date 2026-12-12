@@ -5,6 +5,7 @@ from fastapi import APIRouter, File, Form, HTTPException, Query, Response, Uploa
 
 from app.schemas import (
     DocumentKind,
+    DocumentReading,
     KeyCandidate,
     KeySuggestion,
     KeySuggestRequest,
@@ -162,6 +163,19 @@ async def documents_upload(
 @router.get("/documents/{document_id}", response_model=VaultDocumentMeta)
 def documents_get(document_id: int):
     return documents.get(document_id)
+
+
+@router.post("/documents/{document_id}/read-text", response_model=DocumentReading)
+def documents_read_text(document_id: int):
+    """#157: the personal data in a document without form fields (PDF text, Word), for the
+    review dialog. The text is anonymised locally; the model sees placeholders only. 422 for a
+    scan or an unsupported type, 503 when no model could read it; 423 while locked."""
+    from app.agents import document_reader
+
+    try:
+        return document_reader.read_document(document_id)
+    except RuntimeError as e:
+        raise HTTPException(503, str(e)) from None
 
 
 @router.post("/documents/{document_id}/data-read", response_model=VaultDocumentMeta)
