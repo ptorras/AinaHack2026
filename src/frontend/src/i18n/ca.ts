@@ -184,7 +184,7 @@ export const t = {
   fillConsentNoPdf: "Aquest format s'omple en baixar el document.",
   fillUnlockToFill: "Per omplir amb les teves dades, desbloqueja el dipòsit.",
   saveIntro: "Les dades que desis al dipòsit s'ompliran soles la propera vegada.",
-  saveCheckedButton: (n: number) => `Desa al dipòsit ${n === 1 ? "1 dada" : `${n} dades`}`,
+  saveCheckedButton: (n: number) => `Desa ${n === 1 ? "la marcada" : "les marcades"} al dipòsit (${n})`,
   saveField: "Desa al dipòsit",
   saveFieldAgain: "Desa el canvi al dipòsit",
   saveLoading: "Carregant el dipòsit…",
