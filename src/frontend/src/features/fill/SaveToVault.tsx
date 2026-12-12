@@ -9,7 +9,9 @@ import { t } from "../../i18n/ca";
 import { useWorkspace } from "../../state/workspace";
 import { RevealCell } from "../vault/EntryTable";
 import { UnlockScreen } from "../vault/UnlockScreen";
-import { NEW, candidateFor, saveCandidates, useVaultSave, type Naming } from "./vaultSave";
+import {
+  NEW, candidateFor, saveCandidates, useVaultSave, type Naming, type SaveCandidate, type VaultSaveStore,
+} from "./vaultSave";
 
 export function SaveBar() {
   const session = useWorkspace((s) => s.fill)!;
@@ -70,15 +72,25 @@ export function SaveBar() {
 /** Under a new answer: "Desa al dipòsit" and, once ticked, where it goes and what to decide. */
 export function SaveFieldCheck({ id }: { id: string }) {
   const session = useWorkspace((s) => s.fill)!;
-  const st = useVaultSave();
   const c = candidateFor(session, id);
+  return c ? <SaveChoice candidate={c} store={useVaultSave} /> : null;
+}
+
+/** The tick box and the decisions of one candidate, for any save store (the fill's, a document's). */
+export function SaveChoice({ candidate: c, store, label }: {
+  candidate: SaveCandidate;
+  store: VaultSaveStore;
+  /** The tick box's text; by default it says what kind of save this is. */
+  label?: string;
+}) {
+  const st = store();
+  const id = c.field.field_id;
   const on = st.checked.includes(id);
   // Ticked with no suggestion yet (e.g. right after an unlock): ask for it.
-  const needsName = on && !!c && !c.key && !st.naming[id] && !!st.catalog && !st.locked;
+  const needsName = on && !c.key && !st.naming[id] && !!st.catalog && !st.locked;
   useEffect(() => {
-    if (needsName) void st.suggest([c!.field]);
+    if (needsName) void st.suggest([c.field]);
   }, [needsName]); // eslint-disable-line react-hooks/exhaustive-deps
-  if (!c) return null;
 
   const r = st.resolve(c);
   const n = st.naming[id];
@@ -90,7 +102,7 @@ export function SaveFieldCheck({ id }: { id: string }) {
     <div className="save-field" onClick={(e) => e.stopPropagation()}>
       <label className="check">
         <input type="checkbox" checked={on} disabled={st.busy.includes(id)} onChange={(e) => st.setChecked(id, e.target.checked)} />
-        {c.resave ? t.saveFieldAgain : c.replaces !== undefined ? t.saveReplaced : t.saveField}
+        {label ?? (c.resave ? t.saveFieldAgain : c.replaces !== undefined ? t.saveReplaced : t.saveField)}
       </label>
       {on && !st.locked && (
         <div className="save-field-detail">

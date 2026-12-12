@@ -148,6 +148,8 @@ label.check input { width: auto; }
 .spacer { flex: 1; }
 .pdf-host { position: relative; flex: 1; min-height: 400px; border: 1px solid #ddd; border-radius: 8px; background: #f4f4f6; }
 .pdf-container { position: absolute; inset: 0; overflow: auto; }
+/* #155: a PDF read for its data, never shown. pdf.js still needs a sized container. */
+.pdf-container.pdf-offscreen { position: fixed; inset: auto; left: -10000px; top: 0; width: 800px; height: 600px; visibility: hidden; pointer-events: none; }
 .pdf-host .aina-filled { background-color: #fff7c2 !important; outline: 2px solid #f0c000; }
 .pdf-host .aina-focus { outline: 3px solid #2f6fdd !important; outline-offset: 1px; box-shadow: 0 0 0 6px rgba(47,111,221,0.25); transition: box-shadow 0.3s; }
 button.demo-button { cursor: pointer; font: inherit; }
@@ -305,6 +307,13 @@ button.demo-button { cursor: pointer; font: inherit; }
 .flow-detail { width: 100%; margin-top: 4px; }
 .flow-detail h4 { margin: 8px 0 4px; font-size: 0.95rem; }
 .modal-unlock .unlock { margin: 0; max-width: none; border: none; box-shadow: none; padding: 0; }
+/* #155: data read from a vault document */
+.modal-read-document { width: min(680px, 94vw); }
+.modal-read-document h2, .modal-read-document > p { margin: 0; }
+.read-document-rows { display: flex; flex-direction: column; gap: 8px; overflow: auto; }
+.read-document-row { display: flex; flex-direction: column; gap: 4px; padding: 8px 10px; border: 1px solid #e3e3e3; border-radius: 8px; }
+.read-document-field { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 8px; }
+.read-document-value { margin-left: auto; display: inline-flex; gap: 6px; align-items: baseline; }
 
 /* Versions of a document (#145): earlier ones fold under the newest. */
 .document-group { margin-bottom: 6px; }

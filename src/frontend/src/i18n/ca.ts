@@ -104,6 +104,17 @@ export const t = {
   documentOlder: (n: number) => (n === 1 ? "1 versió anterior" : `${n} versions anteriors`),
   close: "Tanca",
   documentOpenIn: (app: string) => `Obre amb ${app}`,
+  // #155: data read from a stored document's form fields
+  readDocument: "Llegeix les dades",
+  readDocumentTitle: "Llegeix les dades del document",
+  readDocumentHint: "Les dades es llegeixen aquí, al teu ordinador: l'assistent només veu el nom de cada camp, mai el valor.",
+  readDocumentLoading: "Llegint els camps del document…",
+  readDocumentEmpty: "Aquest PDF no té cap camp emplenat.",
+  readDocumentFlat: "Aquest PDF no té camps de formulari. Llegir-ne el text encara no és possible.",
+  readDocumentSkipped: (n: number) =>
+    `${n === 1 ? "1 camp" : `${n} camps`} amb dades no es ${n === 1 ? "pot" : "poden"} desar com una sola dada (caselles o camps compostos).`,
+  readDocumentReview: (n: number) => `${n === 1 ? "1 dada necessita" : `${n} dades necessiten`} que hi diguis la teva.`,
+  readDocumentSaved: "Desat a",
   documentImage: "Imatge",
   documentKinds: { upload: "Document pujat", filled_form: "Formulari emplenat" } as Record<string, string>,
   noDocuments: "Encara no hi ha cap document.",

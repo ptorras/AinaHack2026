@@ -9,6 +9,7 @@ import { t } from "../../i18n/ca";
 import { DataRow } from "../fill/DataRow";
 import { saveBlob } from "../workspace/saveFile";
 import { PdfPreview } from "./PdfPreview";
+import { ReadDocumentDialog } from "./ReadDocumentDialog";
 
 const ACCEPT = "application/pdf,image/png,image/jpeg,image/webp,.docx,.doc,.odt,.xlsx,.xls,.ods,.pptx";
 
@@ -130,6 +131,7 @@ export function DocumentList({ groups, filtered, onLocked }: {
   onLocked: () => void;
 }) {
   const [viewing, setViewing] = useState<VaultDocumentMeta | null>(null);
+  const [reading, setReading] = useState<VaultDocumentMeta | null>(null);
   const [expanded, setExpanded] = useState<Set<number>>(new Set());
 
   async function remove(d: VaultDocumentMeta) {
@@ -159,6 +161,9 @@ export function DocumentList({ groups, filtered, onLocked }: {
       actions={
         <>
           {openLabel(d) && <button onClick={() => openDocument(d) || setViewing(d)}>{openLabel(d)}</button>}
+          {d.mime_type === "application/pdf" && (
+            <button onClick={() => setReading(d)} title={t.readDocumentHint}>{t.readDocument}</button>
+          )}
           <button onClick={() => void downloadDocument(d.id, onLocked)}>{t.documentDownload}</button>
           <button className="danger" onClick={() => void remove(d)}>{t.remove}</button>
         </>
@@ -181,6 +186,10 @@ export function DocumentList({ groups, filtered, onLocked }: {
         </div>
       ))}
       {viewing && <DocumentViewer doc={viewing} onClose={() => setViewing(null)} onLocked={onLocked} />}
+      {reading && (
+        <ReadDocumentDialog doc={reading} title={documentTitle(reading)} onClose={() => setReading(null)}
+          onLocked={() => { setReading(null); onLocked(); }} />
+      )}
     </div>
   );
 }
