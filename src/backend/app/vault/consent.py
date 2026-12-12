@@ -13,7 +13,8 @@ from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 
 from app.config import get_settings
-from app.schemas import ConsentToken, FillConsent, FormRef
+from app.forms import template
+from app.schemas import ConsentToken, FillConsent, FillPlanItem, FormRef
 from app.vault import session
 
 
@@ -25,6 +26,8 @@ class ConsentError(ValueError):
 class GrantItem:
     field_id: str
     keys: tuple[str, ...]  # vault keys the field's value is built from; one for a plain item
+    template: str | None = None  # composite field (#74), validated at issue; None: keys[0] as is
+    required: tuple[str, ...] = ()  # keys that must have a value (all of them for a plain item)
 
 
 @dataclass(frozen=True)
@@ -60,8 +63,8 @@ def issue(consent: FillConsent) -> ConsentToken:
     unknown = [f for f in approved if f not in by_field]
     if unknown:
         raise ConsentError(f"Camps aprovats que no són al pla: {', '.join(unknown)}")
-    items = tuple(GrantItem(f, (by_field[f].vault_key,)) for f in approved)
-    needed = {k for item in items for k in item.keys}
+    items = tuple(_grant_item(by_field[f]) for f in approved)
+    needed = {k for item in items for k in item.required}
     absent = sorted(needed - keys_with_values(needed))
     if absent:
         raise ConsentError(f"Dades inexistents o buides: {', '.join(absent)}")
@@ -79,6 +82,20 @@ def issue(consent: FillConsent) -> ConsentToken:
             del _grants[t]
         _grants[token] = grant
     return ConsentToken(token=token, expires_at=grant.expires_at)
+
+
+def _grant_item(item: FillPlanItem) -> GrantItem:
+    """Freeze one approved plan item. A template is re-validated against the key catalogue: the
+    plan comes from the client, and only known keys and filters may reach `resolve_values`."""
+    from app.vault import catalog
+
+    if not item.template:
+        return GrantItem(item.field_id, (item.vault_key,), None, (item.vault_key,))
+    try:
+        t = template.validate(item.template, {d.key for d in catalog.catalog()})
+    except template.TemplateError as e:
+        raise ConsentError(f"Plantilla no vàlida per a {item.field_id}: {e}") from None
+    return GrantItem(item.field_id, tuple(t.keys), t.source, tuple(t.required_keys))
 
 
 def redeem(token: str) -> ConsentGrant:

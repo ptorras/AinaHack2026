@@ -167,6 +167,10 @@ export const t = {
   fillExclude: "No omplis aquest camp amb el dipòsit",
   fillInclude: "Torna a incloure aquest camp",
   fillVaultHidden: "El valor no es mostra fins que l'aprovis.",
+  fillComposite: "Es compon de diverses dades del dipòsit.",
+  fillToday: "data d'avui",
+  fillOptionalKey: "opcional: si no hi és, es deixa fora",
+  fillAbsentKey: "no és al teu dipòsit",
   fillExpired: (d: string) => `Caducada el ${d}`,
   fillExpiresSoon: (d: string) => `Caduca el ${d}`,
   fillConsentIntro: (n: number) =>

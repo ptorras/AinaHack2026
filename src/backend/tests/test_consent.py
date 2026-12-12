@@ -133,3 +133,49 @@ def test_api_consent_then_fill_values():
         assert r.json() == {"values": {"nif": "12345678Z", "tel": "600000000"}}
         assert c.post("/api/forms/fill-values", json={"consent_token": token}).status_code == 403
         assert {a[2] for a in _audit()} == {f"form:{FORM.ref}"}
+
+
+# --- composite fields (#74) -----------------------------------------------------------------
+
+
+def _template_consent(template: str) -> FillConsent:
+    plan = FillPlan(form=FORM, items=[FillPlanItem(field_id="f", template=template)])
+    return FillConsent(plan=plan, approved_field_ids=["f"])
+
+
+def test_template_rendered_after_consent_and_each_key_audited(vault):
+    tok = consent.issue(_template_consent("{identitat.nom} ({identitat.nif|doc_type})"))
+    assert service.resolve_values(consent.redeem(tok.token), "fill_pdf", "form:x") == {"f": "Aina (DNI)"}
+    assert sorted(_audit()) == sorted([
+        (vault["identitat.nom"], "fill_pdf", "form:x"),
+        (vault["identitat.nif"], "fill_pdf", "form:x"),
+    ])
+
+
+def test_template_optional_key_may_be_absent(vault):
+    tok = consent.issue(_template_consent("{identitat.nom} {identitat.segon_cognom?}"))
+    assert service.resolve_values(consent.redeem(tok.token), "fill_pdf", "") == {"f": "Aina"}
+
+
+def test_template_required_key_must_have_a_value(vault):
+    with pytest.raises(consent.ConsentError, match="identitat.segon_cognom"):
+        consent.issue(_template_consent("{identitat.nom} {identitat.segon_cognom}"))
+
+
+@pytest.mark.parametrize("bad", ["{identitat.nom|eval}", "{identitat.inventada} {identitat.nom}"])
+def test_template_revalidated_at_consent(vault, bad):
+    with pytest.raises(consent.ConsentError, match="Plantilla"):
+        consent.issue(_template_consent(bad))
+
+
+def test_template_that_cannot_render_is_left_out(vault):
+    tok = consent.issue(_template_consent("{identitat.nom|map:Pere=P}"))
+    assert service.resolve_values(consent.redeem(tok.token), "fill_pdf", "") == {}
+
+
+def test_plain_template_is_a_plain_item():
+    item = FillPlanItem(field_id="f", template="{identitat.nif}")
+    assert (item.vault_key, item.template, item.keys) == ("identitat.nif", None, ["identitat.nif"])
+    item = FillPlanItem(field_id="f", template="{identitat.primer_cognom} {identitat.segon_cognom?}")
+    assert item.vault_key == "identitat.primer_cognom"
+    assert item.keys == ["identitat.primer_cognom", "identitat.segon_cognom"]

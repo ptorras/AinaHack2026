@@ -82,12 +82,12 @@ export function PdfFormViewer() {
   // The fill session starts as soon as the form's fields are known: the side panel shows them (#126).
   useFillSession(pdf?.title ?? "", formRef, fields);
 
-  /** Writes each mapped key's name (not its value) into the text fields, to check the plan by eye. */
+  /** Writes each mapped key's name or template (not a value) into the text fields, to check the plan by eye. */
   function preview() {
     if (!pdfForm || !plan) return;
     const text = new Set(fields.filter((f) => f.field_type === "text").map((f) => f.field_id));
     const values = Object.fromEntries(
-      plan.items.filter((i) => text.has(i.field_id)).map((i) => [i.field_id, i.vault_key]),
+      plan.items.filter((i) => text.has(i.field_id)).map((i) => [i.field_id, i.template ?? i.vault_key ?? ""]),
     );
     const n = pdfForm.applyValues(values).applied.length;
     // That apply replaced the previous one: put the user's answers back on top (#71).

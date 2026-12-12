@@ -212,17 +212,21 @@ def keys_with_values(keys: set[str]) -> set[str]:
         return {row.key for row in rows if row.value_ciphertext}
 
 
-def _render(item: consent.GrantItem, values: dict[str, str]) -> str:
-    """The field's value from its keys' plaintexts. Plain items use their single key; #74
-    replaces this with `forms.template.render` for composite fields."""
-    return values[item.keys[0]]
+def _render(item: consent.GrantItem, values: dict[str, str]) -> str | None:
+    """The field's value from its keys' plaintexts: the single key of a plain item, or its
+    template rendered with deterministic code (#74). None: a required key has no usable value."""
+    if item.template is None:
+        return values.get(item.keys[0])
+    from app.forms.template import render
+
+    return render(item.template, values)
 
 
 def resolve_values(grant: consent.ConsentGrant, action: str, purpose: str) -> dict[str, str]:
     """field_id → plaintext for the approved items of a redeemed grant (`consent.redeem`).
     Called by forms/ and the extension endpoint, never by agent tools. Each entry is decrypted
-    once and audited once. A field whose entry was deleted or emptied since consent is left
-    out: the caller treats it as unfilled."""
+    once and audited once. A field whose (required) entry was deleted or emptied since consent,
+    or whose template cannot render (#74), is left out: the caller treats it as unfilled."""
     key = session.current_key()
     needed = {k for item in grant.items for k in item.keys}
     with AppSession() as db:
@@ -232,8 +236,5 @@ def resolve_values(grant: consent.ConsentGrant, action: str, purpose: str) -> di
             if row.key in values:
                 _audit(db, row.id, action, purpose)
         db.commit()
-    return {
-        item.field_id: _render(item, values)
-        for item in grant.items
-        if all(k in values for k in item.keys)
-    }
+    rendered = {item.field_id: _render(item, values) for item in grant.items}
+    return {f: v for f, v in rendered.items() if v is not None}

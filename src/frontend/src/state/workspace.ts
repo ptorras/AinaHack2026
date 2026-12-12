@@ -117,7 +117,7 @@ export function sectionProgress(s: FillSession, ids: string[]): { done: number; 
 
 /** The value-free view sent to the agent. Never includes answers or typed values. */
 export function fillContext(s: FillSession, focus: string | null = null): FillContext {
-  const key = new Map(s.plan.items.map((i) => [i.field_id, i.vault_key]));
+  const item = new Map(s.plan.items.map((i) => [i.field_id, i]));
   return {
     form: s.form,
     fields: s.fields.map((f) => ({
@@ -127,7 +127,8 @@ export function fillContext(s: FillSession, focus: string | null = null): FillCo
       context: f.context,
       options: f.options ?? null,
       status: fieldStatus(s, f.field_id),
-      vault_key: key.get(f.field_id) ?? null,
+      vault_key: item.get(f.field_id)?.vault_key ?? null,
+      template: item.get(f.field_id)?.template ?? null,
     })),
     focus_field_id: focus,
   };
