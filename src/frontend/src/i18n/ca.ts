@@ -337,7 +337,7 @@ export const t = {
   procAudience: "Qui el pot fer",
   procFees: "Taxes",
   procDeadlines: "Terminis",
-  procForms: "Formularis",
+  procForms: (n: number) => `Resum de tots els formularis (${n})`,
   procOpening: "Obrint…",
   procFormUnavailable: "No s'ha pogut obrir el formulari aquí.",
   procOriginalLink: "Enllaç original",

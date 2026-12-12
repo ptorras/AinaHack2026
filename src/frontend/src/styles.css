@@ -112,15 +112,16 @@ input { width: 100%; padding: 8px; border: 1px solid #ccc; border-radius: 6px; f
 .proc-start-text small { font-size: .8rem; opacity: .8; }
 .proc-start-arrow { font-size: 1.4rem; margin-left: 8px; }
 @media (prefers-reduced-motion: reduce) { .proc-start-button { transition: none; } }
-/* Sources (#188): folded at the end. */
-.proc-sources > summary { list-style: none; cursor: pointer; display: flex; align-items: center; gap: 8px; }
-.proc-sources > summary::-webkit-details-marker { display: none; }
-.proc-sources > summary::before { content: "▸"; color: #666; width: 1em; font-size: 1.1rem; }
-.proc-sources[open] > summary::before { content: "▾"; }
-.proc-sources > summary h3 { margin: 0; }
-.proc-sources > summary:focus-visible { outline: 3px solid #9aa5f0; outline-offset: 2px; border-radius: 4px; }
-.proc-sources > .hint { margin: 6px 0 0; }
-.proc-sources .proc-links { margin-top: 12px; }
+/* Folded sections (#188): the forms summary and the sources, closed by default. */
+.proc-fold > summary { list-style: none; cursor: pointer; display: flex; align-items: center; gap: 8px; }
+.proc-fold > summary::-webkit-details-marker { display: none; }
+.proc-fold > summary::before { content: ""; width: 8px; height: 8px; margin: 0 4px 0 2px; border-right: 2px solid #555; border-bottom: 2px solid #555; transform: rotate(-45deg); transition: transform .15s; }
+.proc-fold[open] > summary::before { transform: rotate(45deg); }
+@media (prefers-reduced-motion: reduce) { .proc-fold > summary::before { transition: none; } }
+.proc-fold > summary h3 { margin: 0; }
+.proc-fold > summary:focus-visible { outline: 3px solid #9aa5f0; outline-offset: 2px; border-radius: 4px; }
+.proc-fold > .hint { margin: 6px 0 0; }
+.proc-fold .proc-links { margin-top: 12px; }
 a.button { display: inline-block; padding: 6px 12px; border: 1px solid #ccc; border-radius: 6px; background: #fff; color: inherit; text-decoration: none; }
 a.button.primary { background: #3b4bd8; border-color: #3b4bd8; color: #fff; }
 .proc-section { width: 100%; }
@@ -462,3 +463,4 @@ button.demo-button { cursor: pointer; font: inherit; }
 @media (max-width: 720px) { .step-card-opens { width: auto; } .step-card-details { padding-left: 16px; } }
 .step-card.open .step-card-row { align-items: start; }
 .step-card-reqs small { font-size: .82rem; line-height: 1.45; margin-top: 2px; }
+.proc-fold .step-cards { margin-top: 12px; }

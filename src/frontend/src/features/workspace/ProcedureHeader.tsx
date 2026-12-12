@@ -168,7 +168,7 @@ export function ProcedureSources({ detail, flows }: { detail: ProcedureDetail; f
   const locked = !detail.in_term;
   if (!detail.url && (locked || detail.online_urls.length === 0)) return null;
   return (
-    <details className="proc-section proc-sources">
+    <details className="proc-section proc-fold">
       <summary>
         <h3>{t.procMoreInfo}</h3>
       </summary>

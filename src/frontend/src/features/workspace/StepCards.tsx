@@ -455,7 +455,8 @@ function StepDetails({ node, step, open, locked }: { node: FlowNode; step: Step 
 
 // ------------------------------------------------------------------------------------- forms
 
-/** The procedure's forms (PDF, Word, spreadsheets) as cards with the same buttons. */
+/** The procedure's forms (PDF, Word, spreadsheets) as cards with the same buttons, folded: each
+ * step already offers its own forms, this is the summary of all of them. */
 export function FormCards({ detail }: { detail: ProcedureDetail }) {
   const askChat = useWorkspace((s) => s.askChat);
   const open = useOpeners();
@@ -463,8 +464,10 @@ export function FormCards({ detail }: { detail: ProcedureDetail }) {
   const modalities = Object.fromEntries(detail.modalities.map((m) => [m.id, m.title]));
   if (detail.forms.length === 0) return null;
   return (
-    <section className="proc-section">
-      <h3>{t.procForms}</h3>
+    <details className="proc-section proc-fold">
+      <summary>
+        <h3>{t.procForms(detail.forms.length)}</h3>
+      </summary>
       <ul className="step-cards">
         {detail.forms.map((f, i) => {
           const action = formAction(f, open);
@@ -489,6 +492,6 @@ export function FormCards({ detail }: { detail: ProcedureDetail }) {
           );
         })}
       </ul>
-    </section>
+    </details>
   );
 }
