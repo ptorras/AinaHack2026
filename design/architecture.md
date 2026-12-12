@@ -80,7 +80,8 @@ Each package is owned by one area label (`area:vault`, `area:workspace`…). Pac
 | POST | `/forms/consent` | `FillConsent` → `ConsentToken` (D6). 400 if an approved field is not in the plan or its entry has no value; 423 if locked |
 | POST | `/forms/fill` | `FormFillRequest {consent_token, answers}` → filled PDF (AcroForm only). Redeems the token (403); vault values for approved fields, then `answers` (typed by the user, win on overlap). 400 for XFA/flat or unknown fields, never echoing values. The file is deleted once sent (`Cache-Control: no-store`) |
 | POST | `/forms/fill-values` | `{consent_token}` → `{values: {field_id: value}}` for the approved fields, for the in-browser PDF viewer. Redeems the token (403 on reuse or expiry) |
-| POST | `/chat` | `ChatRequest` → `ChatResponse` (SSE streaming later) |
+| POST | `/chat` | `ChatRequest` → `ChatResponse` |
+| POST | `/chat/stream` | `ChatRequest` → SSE: `thinking`, `tool {name}`, `delta {text}`, `reset`, then `done {response: ChatResponse}` (#112) |
 | POST | `/extension/pair`, `/extension/fill-values` | Extension pairing, and resolving a consented `FillPlan` to values for the content script |
 
 ### Core types (see `src/backend/app/schemas.py`, mirrored in `src/frontend/src/api/types.ts`)

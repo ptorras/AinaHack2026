@@ -295,3 +295,10 @@ export interface ChatMessage {
 
 export interface ChatRequest { message: string; context: WorkspaceContext; history: ChatMessage[] }
 export interface ChatResponse { message: ChatMessage; ui_actions: UIAction[]; scope: ChatScope; redacted: boolean }
+/** POST /chat/stream events (#112), in order: thinking/tool/delta/reset as the agent works, done last. */
+export type ChatStreamEvent =
+  | { type: "thinking" }
+  | { type: "tool"; name: string }
+  | { type: "delta"; text: string }
+  | { type: "reset" }
+  | { type: "done"; response: ChatResponse };

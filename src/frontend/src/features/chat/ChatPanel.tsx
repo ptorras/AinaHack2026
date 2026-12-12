@@ -24,7 +24,7 @@ export function ChatPanel() {
   // Follow new messages, unless the user scrolled up to read older ones.
   useEffect(() => {
     if (atBottom.current) list.current?.scrollTo({ top: list.current.scrollHeight });
-  }, [messages.length]);
+  }, [messages.length, messages.at(-1)?.content]);
 
   function onScroll() {
     const el = list.current!;
@@ -53,14 +53,30 @@ export function ChatPanel() {
     const tag = { procedure_id: s.procedureId, step_id: s.stepId, thread: threadKey(s) };
     const history = threadMessages(s).map(({ role, content }) => ({ role, content }));
     s.addMessage({ role: "user", content, ...tag });
+    // The reply is one message updated in place (#112): what the agent is doing while it works,
+    // then the answer as it streams in. Tagged with the thread at send time: the reply belongs
+    // here even if its actions move the user.
+    const id = `turn-${Date.now()}-${Math.random().toString(36).slice(2)}`;
+    s.addMessage({ role: "assistant", content: t.chatThinking, ...tag, id, pending: true });
+    let text = "";
+    const working = (label: string) => {
+      text = "";
+      s.updateMessage(id, { content: label, pending: true, streaming: false });
+    };
     try {
-      const res = await api.chat({ message: content, context: s.context(), history });
-      // Tag with the thread at send time: the reply belongs here even if its actions move the user.
-      s.addMessage({ ...res.message, ...tag });
+      const res = await api.chatStream({ message: content, context: s.context(), history }, (e) => {
+        if (e.type === "thinking" || e.type === "reset") working(t.chatThinking);
+        else if (e.type === "tool") working(e.name.startsWith("ui_") ? t.chatToolUi : (t.chatTool[e.name] ?? t.chatThinking));
+        else if (e.type === "delta") {
+          text += e.text;
+          if (text.trim()) s.updateMessage(id, { content: text.trimStart(), pending: false, streaming: true });
+        }
+      });
+      s.updateMessage(id, { ...res.message, ...tag, pending: false, streaming: false });
       s.applyActions(res.ui_actions);
       if (mayReroute && res.ui_actions.some((a) => a.type === "leave_scope")) await ask(content, false);
     } catch (e) {
-      s.addMessage({ role: "assistant", content: `⚠️ ${String(e)}`, ...tag });
+      s.updateMessage(id, { content: `⚠️ ${String(e)}`, pending: false, streaming: false });
     }
   }
 
@@ -153,8 +169,8 @@ export function ChatPanel() {
       <div className={`messages${askedField ? " ask-block" : ""}`} ref={list} onScroll={onScroll}>
         {!askedField && messages.length === 0 && <div className="msg msg-assistant">{t.threadGreeting[scope]}</div>}
         {messages.map((m, i) => (
-          <div key={i} className={`msg msg-${m.role}${m.pending ? " pending" : ""}`}>
-            <Linkified text={m.content} />
+          <div key={m.id ?? i} className={`msg msg-${m.role}${m.pending ? " pending" : ""}${m.streaming ? " streaming" : ""}`}>
+            {m.pending ? <span className="typing-dots">{m.content.replace(/…$/, "")}</span> : <Linkified text={m.content} />}
             {(m as DemoMessage).demo && <DemoCards procedures={(m as DemoMessage).demo!} />}
             {m.goto && m.goto.length > 0 && (
               <div>

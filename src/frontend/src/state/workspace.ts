@@ -50,6 +50,7 @@ export interface ChatEntry extends ChatMessage {
   field_id?: string; // a turn of the "?" question block about this field (#80)
   id?: string; // set on messages that are updated in place (the automatic help while it loads)
   pending?: boolean; // still waiting for the answer
+  streaming?: boolean; // the answer is still arriving (#112)
 }
 
 /** Initial statuses from the mapping plan (mirrors FillContext.from_plan in schemas.py). */
