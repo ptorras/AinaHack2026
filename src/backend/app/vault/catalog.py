@@ -221,6 +221,27 @@ def edit(key: str, patch: VaultKeyPatch) -> VaultKeyDef:
         return _def(db, row)
 
 
+def add_alias(key: str, text_: str, origin: str = "learned") -> VaultKeyDef:
+    """Another way to name `key` (merges followed), e.g. the user's description when they confirm
+    it is the same data (search.md, "Aliases"). The text goes through the metadata lint; an alias
+    already on the key is ignored; one that names a different key is a conflict, so an exact match
+    never becomes ambiguous."""
+    _check_metadata(aliases=[text_])
+    norm = normalise(text_)
+    if not norm:
+        raise MetadataLeak("L'àlies és buit")
+    with AppSession() as db:
+        row = resolve_in(db, key)
+        others = {resolve_in(db, k).key for k in db.scalars(
+            select(VaultKeyAlias.key).where(VaultKeyAlias.norm == norm)).all()} - {row.key}
+        if others:
+            raise KeyConflict(f"«{text_.strip()}» ja és un nom de {', '.join(sorted(others))}")
+        _add_alias(db, row.key, text_, origin)
+        row.updated_at = _now()
+        db.commit()
+        return _def(db, row)
+
+
 def merge(key: str, body: VaultKeyMerge) -> VaultKeyDef:
     """Merge `key` into `body.into` (vault-keys.md §5.4). The entry moves when only `key` has
     one; when both do, `body.keep` picks the surviving value. `key` becomes an alias of the
