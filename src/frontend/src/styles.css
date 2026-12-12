@@ -146,3 +146,5 @@ button.demo-button { cursor: pointer; font: inherit; }
 .messages.ask-block { background: #fffdf6; border-radius: 8px; padding: 4px; }
 .data-row-actions button.ask { font-weight: 700; color: #8a5a00; }
 .data-row-actions button.ask.on { background: #fff1d6; border-color: #f0c000; }
+.msg.pending { color: #777; font-style: italic; }
+.msg a { overflow-wrap: anywhere; }

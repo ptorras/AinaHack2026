@@ -417,7 +417,7 @@ class FieldQuestion(BaseModel):
 
     form: FormRef
     field: FormField
-    question: str
+    question: str = Field("", description='Empty: the automatic first help when the "?" opens')
     explanation: str | None = None
     procedure_title: str | None = None
     history: list[FieldTurn] = Field(default_factory=list, description="Earlier turns about it")

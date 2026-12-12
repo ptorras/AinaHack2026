@@ -163,21 +163,28 @@ def _ask_llm(fields: list[FormField], keys: dict[str, _Key]) -> _LlmPlan | None:
     return None
 
 
+LLM_BATCH = 25  # leftover fields per call, run in parallel: one call for 100 fields took ~18 s
+
+
 def _match_llm(fields: list[FormField], keys: dict[str, _Key]) -> dict[str, tuple[str, float]]:
+    from app.agents import llm
     from app.config import get_settings
 
     if not fields or not get_settings().llm_api_key:
         return {}
-    try:
-        plan = _ask_llm(fields, keys)
-    except Exception:  # network or API errors: the deterministic plan still stands
-        log.exception("mapping: LLM call failed")
-        return {}
-    if plan is None:
-        return {}
+
+    def batch(chunk: list[FormField]) -> _LlmPlan | None:
+        try:
+            return _ask_llm(chunk, keys)
+        except Exception:  # network or API errors: the deterministic plan still stands
+            log.exception("mapping: LLM call failed")
+            return None
+
+    chunks = [fields[i : i + LLM_BATCH] for i in range(0, len(fields), LLM_BATCH)]
+    items = [it for plan in llm.parallel_map(batch, chunks) if plan for it in plan.items]
     by_id = {f.field_id: f for f in fields}
     out: dict[str, tuple[str, float]] = {}
-    for it in plan.items:
+    for it in items:
         f, k = by_id.get(it.field_id), keys.get(it.vault_key)
         conf = min(max(it.confidence, 0.0), 1.0)
         if f is None or k is None or it.field_id in out:  # null, unknown or duplicate
