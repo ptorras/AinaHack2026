@@ -9,7 +9,7 @@ Entries are identified by `id`; `key` is unique (the vault holds one person's da
 defined in the key catalogue (catalog.py, #84). Label and description belong to the key.
 """
 
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session
@@ -21,6 +21,7 @@ from app.schemas import (
     VaultEntryUpdate,
     VaultEntryWrite,
     VaultKeyMeta,
+    VaultKeyStatus,
 )
 from app.vault import catalog, consent, crypto, session
 from app.vault.models import AuditLog, VaultEntry, VaultKey
@@ -87,6 +88,27 @@ def list_keys() -> list[VaultKeyMeta]:
         rows = db.execute(select(VaultEntry, VaultKey).outerjoin(VaultKey, VaultKey.key == VaultEntry.key)
                           .order_by(VaultEntry.key)).all()
         return [_meta(entry, key) for entry, key in rows]
+
+
+def key_statuses(status: str | None = None, namespace: str | None = None,
+                 today: date | None = None) -> list[VaultKeyStatus]:
+    """Every active catalogue key with present / missing / expired (#103). Metadata only, works
+    while locked. An entry is expired when its expiry date is before `today`."""
+    today = today or date.today()
+    with AppSession() as db:
+        entries = {e.key: e for e in db.scalars(select(VaultEntry))}
+    out = []
+    for d in catalog.catalog():
+        if namespace and d.key.split(".", 1)[0] != namespace:
+            continue
+        entry = entries.get(d.key)
+        expires = entry.expires_at if entry else None
+        state = "missing" if entry is None else "expired" if expires and expires < today else "present"
+        if status and state != status:
+            continue
+        out.append(VaultKeyStatus(key=d.key, label=d.label, description=d.description,
+                                  value_type=d.value_type, status=state, expires_at=expires))
+    return out
 
 
 def _key_for(db: Session, entry: VaultEntryWrite) -> VaultKey:
