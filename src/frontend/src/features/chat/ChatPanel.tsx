@@ -106,6 +106,17 @@ export function ChatPanel() {
     }
   }
 
+  // A question the UI asks on the user's behalf (a step's "?", #188): sent once, as a normal turn,
+  // when the chat is free. If a turn is running, it waits for it to end.
+  const chatRequest = state.chatRequest;
+  const waiting = busy || messages.some((m) => m.pending);
+  useEffect(() => {
+    if (!chatRequest || waiting || askField) return;
+    state.takeChatRequest();
+    setBusy(true);
+    ask(chatRequest.text, true, false).finally(() => setBusy(false));
+  }, [chatRequest, waiting, askField]); // eslint-disable-line react-hooks/exhaustive-deps
+
   // "?" block (#80): when it opens on a field with no turns yet, ask the AI for a brief help
   // automatically, so the user starts from an explanation and only asks what is still unclear.
   const introsAsked = useRef(new Set<string>());

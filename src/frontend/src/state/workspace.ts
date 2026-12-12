@@ -232,6 +232,8 @@ interface WorkspaceState {
   activeField: string | null; // field selected in the panel or focused in the PDF
   highlighted: string[]; // fields the agent asked about ("Ves al camp")
   askField: string | null; // field of the open "?" question block in the chat (#80)
+  /** A question the UI asks the chat on the user's behalf (a step's "?", #188); the chat panel sends it. */
+  chatRequest: { id: number; text: string } | null;
 
   setTab: (tab: Tab) => void;
   selectProcedure: (id: string | null, modalityId?: string | null) => void;
@@ -283,6 +285,10 @@ interface WorkspaceState {
   showFields: (fieldIds: string[]) => void;
   /** Open the "?" question block about a field (#80) in the chat; null closes it. */
   askAbout: (fieldId: string | null) => void;
+  /** Ask the chat this question as if the user typed it (#188): the side panel shows the chat. */
+  askChat: (text: string) => void;
+  /** The chat panel took the request (it is sent once). */
+  takeChatRequest: () => void;
   context: () => WorkspaceContext;
   applyActions: (actions: UIAction[]) => void;
 }
@@ -312,6 +318,7 @@ export const INITIAL_SESSION = {
   web: null,
   pdfForm: null,
   mapping: null,
+  chatRequest: null as { id: number; text: string } | null,
   ...NO_FILL,
 } satisfies Partial<WorkspaceState>;
 
@@ -503,6 +510,9 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
     // The chat panel asks the AI for the first help when the block opens (#80).
     set({ askField: id, activeField: id, sideView: "chat" });
   },
+
+  askChat: (text) => set({ chatRequest: { id: Date.now(), text }, askField: null, sideView: "chat" }),
+  takeChatRequest: () => set({ chatRequest: null }),
 
   context: () => {
     const s = get();
