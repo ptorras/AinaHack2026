@@ -81,7 +81,10 @@ export async function openWebFrameForm(): Promise<{ form: WebFrameForm; fields: 
     applyValues(next, options) {
       const known = Object.keys(next).filter((id) => ids.has(id));
       if (!options?.merge) for (const id of Object.keys(values)) delete values[id];
-      for (const id of known) if (next[id]) values[id] = next[id];
+      for (const id of known) {
+        if (next[id]) values[id] = next[id];
+        else delete values[id]; // "" clears the field (#72)
+      }
       call("applyValues", [Object.fromEntries(known.map((id) => [id, next[id]])), options ?? {}]).catch(() => {});
       return { applied: known, missing: Object.keys(next).filter((id) => !ids.has(id)), invalid: [] } as ApplyResult;
     },

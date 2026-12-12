@@ -10,6 +10,21 @@ export class ApiError extends Error {
   get locked() { return this.status === 423; }
 }
 
+// Vault changes (#72): every successful write to the vault, wherever it came from (Vault tab,
+// fill panel, dev snapshots), notifies the listeners, so every view of the vault can refresh.
+// Lock and unlock count too: they change what can be read. Suggestions, searches and reveals
+// read only.
+const vaultListeners = new Set<() => void>();
+export function onVaultChange(fn: () => void): () => void {
+  vaultListeners.add(fn);
+  return () => vaultListeners.delete(fn);
+}
+function writesVault(method: string, path: string): boolean {
+  if (method === "GET") return false;
+  if (path.startsWith("/dev/vault/snapshots/")) return true;
+  return path.startsWith("/vault/") && !/^\/vault\/(catalog\/suggest|entries\/\d+\/reveal)\b/.test(path);
+}
+
 async function request<R>(method: string, path: string, body?: unknown): Promise<R> {
   const res = await fetch(`/api${path}`, {
     method,
@@ -21,7 +36,9 @@ async function request<R>(method: string, path: string, body?: unknown): Promise
     const detail = body?.detail ?? res.statusText;
     throw new ApiError(res.status, typeof detail === "string" ? detail : JSON.stringify(detail), body);
   }
-  return res.status === 204 ? (undefined as R) : res.json();
+  const out = res.status === 204 ? (undefined as R) : await res.json();
+  if (writesVault(method, path)) vaultListeners.forEach((fn) => fn());
+  return out;
 }
 
 function qs(params: Record<string, string | number | boolean | string[] | null | undefined>) {

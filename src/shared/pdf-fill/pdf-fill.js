@@ -7,6 +7,7 @@
 //   form.collectFields()      FormField[] (app/schemas.py): never current values
 //   form.applyValues(values)  { field_id: string } → { applied, missing, invalid: [{ id, reason }] }
 //   form.applyValues(values, { merge: true })  add to the current fill instead of replacing it
+//                             An empty value ("") clears the field, whatever its type.
 //   form.undo()               → { restored }  (state before the last applyValues, merges included)
 //   form.readValues(ids?)     { field_id: string } of non-empty current values (trusted side only:
 //                             the fill store and saving to the vault, never the agent; #71)
@@ -121,9 +122,10 @@ export async function openPdfForm({ pdfjsLib, viewerLib, container, source, asse
         continue;
       }
       let value = String(raw ?? "");
+      const clearing = value === ""; // no box ticked, no option chosen, no text
       if (f.type === "checkbox") {
         value = TRUTHY.has(clean(value).toLowerCase());
-      } else if (f.type === "radio" || f.type === "select") {
+      } else if (!clearing && (f.type === "radio" || f.type === "select")) {
         const v = clean(value).toLowerCase();
         const opt = f.options.find((o) => o.value.toLowerCase() === v || o.label.toLowerCase() === v);
         if (!opt) {
@@ -136,7 +138,8 @@ export async function openPdfForm({ pdfjsLib, viewerLib, container, source, asse
         saved.push({ key, field: f, value: current(key, f) });
         storage.setValue(key, { value: v });
       }
-      filled.add(id);
+      if (clearing) filled.delete(id);
+      else filled.add(id);
       showOnScreen(f);
       result.applied.push(id);
     }

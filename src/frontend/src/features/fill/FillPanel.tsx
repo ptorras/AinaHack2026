@@ -18,6 +18,7 @@ import { UnlockScreen } from "../vault/UnlockScreen";
 import { DataGroup, DataRow } from "./DataRow";
 import { filterLabel, templateParts } from "./template";
 import { FieldInput } from "./FieldInput";
+import { SaveBar, SaveFieldCheck } from "./SaveToVault";
 
 const STATUS_LABEL: Record<FillFieldStatus, string> = {
   autofill: t.fillFromVault,
@@ -51,9 +52,11 @@ export function FillPanel() {
 
   // Key metadata (label, description, expiry; never values) for the vault rows. Fails quietly
   // while the vault is locked: the rows then show only the key name.
+  // Reloaded on any vault change (#72), so labels and expiries follow edits made elsewhere.
+  const vaultVersion = useWorkspace((s) => s.vaultVersion);
   useEffect(() => {
     api.vault.keys().then((ks) => setKeys(new Map(ks.map((k) => [k.key, k]))), () => setKeys(null));
-  }, [session?.plan, unlocks]);
+  }, [session?.plan, unlocks, vaultVersion]);
 
   const visible = useWorkspace((s) => s.sideView === "fields");
   // A new tab starts at its top, with its pill in view. Runs before the effect below, which then
@@ -102,53 +105,57 @@ export function FillPanel() {
   }
   const pendingCount = session.fields.filter((f) => !session.filled.includes(f.field_id)).length;
 
+  // The list scrolls; the save bar is its footer, always in view below it (#72).
   return (
-    <div className="fill-panel" ref={list}>
-      <div className="fill-panel-head">
-        <div className="fill-counts">
-          <span className="map-status map-ready">{t.fillFromVault} {counts.vault}</span>
-          <span className="map-status map-missing">{t.fillToFill} {counts.todo}</span>
-          <span className="map-status map-answered">{t.fillAnswered} {counts.answered}</span>
+    <div className="fill-panel-wrap">
+      <div className="fill-panel" ref={list}>
+        <div className="fill-panel-head">
+          <div className="fill-counts">
+            <span className="map-status map-ready">{t.fillFromVault} {counts.vault}</span>
+            <span className="map-status map-missing">{t.fillToFill} {counts.todo}</span>
+            <span className="map-status map-answered">{t.fillAnswered} {counts.answered}</span>
+          </div>
+          <div className="fields-tabs" role="tablist">
+            {sections.map((sec, i) => {
+              const p = sectionProgress(session, sec.ids);
+              return (
+                <button key={sec.title} role="tab" aria-selected={tab === i} onClick={() => setTab(i)} title={sec.why}>
+                  {p.done === p.total && "✓ "}
+                  {sec.title} <small>{p.done}/{p.total}</small>
+                </button>
+              );
+            })}
+            <button role="tab" aria-selected={tab === "pending"} onClick={() => setTab("pending")}>
+              {t.fillOnlyPending} <small>{pendingCount}</small>
+            </button>
+            <button role="tab" aria-selected={tab === "all"} onClick={() => setTab("all")}>
+              {t.fillAll(session.fields.length)}
+            </button>
+          </div>
+          {section?.why && <p className="section-why">{section.why}</p>}
+          {load?.explaining && <small className="hint">{t.fillExplaining}</small>}
         </div>
-        <div className="fields-tabs" role="tablist">
-          {sections.map((sec, i) => {
-            const p = sectionProgress(session, sec.ids);
-            return (
-              <button key={sec.title} role="tab" aria-selected={tab === i} onClick={() => setTab(i)} title={sec.why}>
-                {p.done === p.total && "✓ "}
-                {sec.title} <small>{p.done}/{p.total}</small>
-              </button>
-            );
-          })}
-          <button role="tab" aria-selected={tab === "pending"} onClick={() => setTab("pending")}>
-            {t.fillOnlyPending} <small>{pendingCount}</small>
-          </button>
-          <button role="tab" aria-selected={tab === "all"} onClick={() => setTab("all")}>
-            {t.fillAll(session.fields.length)}
-          </button>
-        </div>
-        {section?.why && <p className="section-why">{section.why}</p>}
-        {load?.explaining && <small className="hint">{t.fillExplaining}</small>}
+        <ConsentBar session={session} pdfForm={pdfForm} onUnlocked={() => setUnlocks((n) => n + 1)} />
+        {groups.length === 0 && <p className="hint">{t.fillNothingPending}</p>}
+        {groups.map(([group, gFields]) => (
+          <DataGroup key={group} title={group} count={gFields.length}>
+            {gFields.map((f) => (
+              <FieldRow
+                key={f.field_id}
+                field={f}
+                pdfForm={pdfForm}
+                keyMeta={keys}
+                active={activeField === f.field_id}
+                highlighted={highlighted.includes(f.field_id)}
+                rowRef={(el) => (el ? rows.current.set(f.field_id, el) : rows.current.delete(f.field_id))}
+              />
+            ))}
+          </DataGroup>
+        ))}
+        {typeof tab === "number" && section && <SectionFooter session={session} index={tab} />}
+        <small className="hint">{t.mapPrivacy}</small>
       </div>
-      <ConsentBar session={session} pdfForm={pdfForm} onUnlocked={() => setUnlocks((n) => n + 1)} />
-      {groups.length === 0 && <p className="hint">{t.fillNothingPending}</p>}
-      {groups.map(([group, gFields]) => (
-        <DataGroup key={group} title={group} count={gFields.length}>
-          {gFields.map((f) => (
-            <FieldRow
-              key={f.field_id}
-              field={f}
-              pdfForm={pdfForm}
-              keyMeta={keys}
-              active={activeField === f.field_id}
-              highlighted={highlighted.includes(f.field_id)}
-              rowRef={(el) => (el ? rows.current.set(f.field_id, el) : rows.current.delete(f.field_id))}
-            />
-          ))}
-        </DataGroup>
-      ))}
-      {typeof tab === "number" && section && <SectionFooter session={session} index={tab} />}
-      <small className="hint">{t.mapPrivacy}</small>
+      <SaveBar />
     </div>
   );
 }
@@ -239,9 +246,11 @@ function FieldRow({
       }
       badges={
         <>
-          <span className={`map-status ${filled ? "map-answered" : STATUS_CLASS[status]}`}>
-            {filled ? t.fillFilled : STATUS_LABEL[status]}
+          {/* A filled field the user then changed is their own answer now (#72). */}
+          <span className={`map-status ${filled && status !== "answered" ? "map-answered" : STATUS_CLASS[status]}`}>
+            {filled && status !== "answered" ? t.fillFilled : STATUS_LABEL[status]}
           </span>
+          {fill.saved.includes(id) && status === "answered" && <span className="map-status map-ready">{t.saveSaved}</span>}
           {fill.optional.includes(id) && (status === "missing_value" || status === "unmapped") && (
             <span className="map-status map-skipped">{t.fillMaybeOptional}</span>
           )}
@@ -300,6 +309,7 @@ function FieldRow({
             {t.fillSkip}
           </label>
           {fill.typed[id] && !fill.answers[id] && <small className="hint">{t.fillTypedInForm}</small>}
+          {status === "answered" && <SaveFieldCheck id={id} />}
         </div>
       )}
     </DataRow>
