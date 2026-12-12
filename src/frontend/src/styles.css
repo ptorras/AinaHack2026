@@ -257,3 +257,18 @@ button.demo-button { cursor: pointer; font: inherit; }
 .web-frame-note { color: #666; }
 .web-frame-view { flex: 1; min-width: 0; min-height: 60vh; border: 1px solid #ddd; border-radius: 8px; background: #fff; }
 .side-fields .fill-panel-head { position: sticky; top: 0; z-index: 1; background: #fff; padding-bottom: 6px; }
+
+/* Flow graph (#133): plain boxes and thin borders like the rest of the app, one blue accent. */
+.flow-canvas { border: 1px solid #ddd; border-radius: 8px; background: #fff; }
+.flow-canvas .react-flow__handle { opacity: 0; }
+.flow-node { width: 200px; padding: 8px 10px; border: 1px solid #ddd; border-radius: 8px; background: #fff; display: flex; flex-direction: column; gap: 2px; font-size: 13px; line-height: 1.3; color: #1d1d1f; }
+.flow-node .flow-text { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.flow-node small { color: #666; }
+.flow-n { color: #666; }
+.flow-node.actionable { cursor: pointer; }
+.flow-node.actionable:hover, .flow-head:hover { border-color: #3b4bd8; }
+.flow-node.selected { border-color: #3b4bd8; background: #eef; }
+.flow-head { background: #f7f7fb; font-weight: 600; cursor: pointer; }
+.flow-related { border-style: dashed; color: #444; }
+.flow-detail { width: 100%; margin-top: 4px; }
+.flow-detail h4 { margin: 8px 0 4px; font-size: 0.95rem; }
