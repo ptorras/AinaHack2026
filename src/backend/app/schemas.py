@@ -205,6 +205,10 @@ class VaultKeyPatch(BaseModel):
     value_type: ValueType | None = Field(None, description="Only while the key has no entry")
 
 
+class VaultKeyAliasAdd(BaseModel):
+    text: str = Field(..., min_length=1, max_length=200, examples=["Adreça a efectes de notificació"])
+
+
 class VaultKeyMerge(BaseModel):
     into: str = Field(..., examples=["contacte.telefon"])
     keep: Literal["source", "target"] | None = Field(
