@@ -1,7 +1,7 @@
 from pathlib import Path
 
 from fastapi import APIRouter, HTTPException, UploadFile
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, Response
 from starlette.background import BackgroundTask
 
 from app.forms import service
@@ -35,6 +35,21 @@ async def upload(file: UploadFile):
         raise HTTPException(400, str(e)) from None
 
 
+@router.post("/prepare", response_class=Response)
+async def prepare(file: UploadFile):
+    """#165: a PDF for the workspace viewer with XFA forms prepared so pdf.js can save every
+    field (forms/xfa.py). For PDFs not served by /files (a demo copy, a file from the user's
+    disk): nothing is stored, the bytes only pass through. Other PDFs come back unchanged."""
+    from app.forms.xfa import prepare as prepare_xfa
+
+    data = await file.read(service.MAX_UPLOAD + 1)
+    if len(data) > service.MAX_UPLOAD:
+        raise HTTPException(400, "File too large")
+    if not data.startswith(b"%PDF"):
+        raise HTTPException(400, "The file is not a PDF")
+    return Response(prepare_xfa(data) or data, media_type="application/pdf")
+
+
 @router.get("/files/{ref}", response_class=FileResponse)
 def stored_file(ref: str):
     """A stored form (from /upload or /fetch) for the workspace viewer (#23). Blank forms only:
@@ -45,6 +60,7 @@ def stored_file(ref: str):
         raise HTTPException(400, str(e)) from None
     except FileNotFoundError:
         raise HTTPException(404, "Form not found") from None
+    service.prepare_stored(path)  # forms stored before #165
     return FileResponse(path, media_type=service.MEDIA_TYPES[path.suffix])
 
 

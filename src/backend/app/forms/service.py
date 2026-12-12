@@ -41,6 +41,11 @@ def store_upload(filename: str, content: bytes) -> FormRef:
         raise ValueError("File too large")
     if ext == ".pdf" and not content.startswith(b"%PDF"):
         raise ValueError("The file is not a PDF")
+    if ext == ".pdf":
+        from app.forms.xfa import prepare
+
+        # XFA forms: so that the viewer can save every field (#165).
+        content = prepare(content) or content
     ref = f"{uuid.uuid4().hex}{ext}"
     path = _forms_dir() / ref
     path.write_bytes(content)
@@ -71,6 +76,21 @@ def stored_path(ref: str) -> Path:
     if not path.is_file():
         raise FileNotFoundError(ref)
     return path
+
+
+_PREPARED: set[str] = set()  # refs checked by prepare_stored in this process
+
+
+def prepare_stored(path: Path) -> None:
+    """Prepare a stored XFA form in place (#165), once: forms stored before preparation existed.
+    Idempotent: a prepared form is left as it is."""
+    if path.suffix != ".pdf" or path.name in _PREPARED:
+        return
+    from app.forms.xfa import prepare
+
+    if (prepared := prepare(path.read_bytes())) is not None:
+        path.write_bytes(prepared)
+    _PREPARED.add(path.name)
 
 
 def _path(form: FormRef) -> Path:
