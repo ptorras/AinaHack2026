@@ -290,3 +290,11 @@ button.demo-button { cursor: pointer; font: inherit; }
 .flow-detail { width: 100%; margin-top: 4px; }
 .flow-detail h4 { margin: 8px 0 4px; font-size: 0.95rem; }
 .modal-unlock .unlock { margin: 0; max-width: none; border: none; box-shadow: none; padding: 0; }
+
+/* Versions of a document (#145): earlier ones fold under the newest. */
+.document-group { margin-bottom: 6px; }
+.document-group > .data-row { margin-bottom: 2px; }
+.document-older-toggle { font-size: .85em; margin: 0 0 4px 10px; }
+.document-older { margin-left: 18px; }
+.document-older .data-row { background: #fafafc; }
+.badge-version { background: #e8ebfb; color: #3b4bd8; }

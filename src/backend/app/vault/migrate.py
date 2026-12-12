@@ -36,7 +36,16 @@ def _audit_for_documents(conn) -> None:
     conn.execute(text("DROP TABLE vault_audit_old"))
 
 
+def _add_document_content_mac(conn) -> None:
+    """#145: vault_documents.content_mac."""
+    if "content_mac" not in _columns(conn, "vault_documents"):
+        conn.execute(text("ALTER TABLE vault_documents ADD COLUMN content_mac VARCHAR"))
+        conn.execute(text("CREATE INDEX IF NOT EXISTS ix_vault_documents_content_mac "
+                          "ON vault_documents (content_mac)"))
+
+
 def migrate(engine: Engine) -> None:
     with engine.begin() as conn:
         _add_entry_source_document(conn)
+        _add_document_content_mac(conn)
         _audit_for_documents(conn)

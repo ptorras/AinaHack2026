@@ -12,7 +12,7 @@ from app.config import get_settings
 from app.db import init_db
 from app.vault import session as vault_session
 from app.vault.catalog import KeyCollision, KeyConflict, KeyNotFound, MetadataLeak
-from app.vault.documents import DocumentInUse, DocumentNotFound, InvalidDocument
+from app.vault.documents import DocumentInUse, DocumentNotFound, DuplicateDocument, InvalidDocument
 from app.vault.service import EntryExists, EntryNotFound, InvalidEntry
 from app.vault.session import VaultLocked
 
@@ -67,6 +67,11 @@ async def entry_not_found(_: Request, exc: EntryNotFound):
 @app.exception_handler(DocumentNotFound)
 async def document_not_found(_: Request, exc: DocumentNotFound):
     return JSONResponse(status_code=404, content={"detail": "No s'ha trobat el document"})
+
+
+@app.exception_handler(DuplicateDocument)
+async def duplicate_document(_: Request, exc: DuplicateDocument):
+    return JSONResponse(status_code=409, content={"detail": str(exc), "document": exc.existing.model_dump(mode="json")})
 
 
 @app.exception_handler(DocumentInUse)

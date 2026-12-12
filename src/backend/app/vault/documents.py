@@ -66,6 +66,14 @@ class DocumentInUse(ValueError):
     """A `file` vault entry points at the document: 409."""
 
 
+class DuplicateDocument(ValueError):
+    """The same bytes are already stored (#145): 409 with the existing document."""
+
+    def __init__(self, existing: VaultDocumentMeta):
+        super().__init__("Aquest document ja és al dipòsit")
+        self.existing = existing
+
+
 def _now() -> datetime:
     return datetime.now(UTC).replace(tzinfo=None)  # stored naive, always UTC
 
@@ -91,11 +99,26 @@ def download_name(row: VaultDocument) -> str:
     return f"{stem}.{ext}"
 
 
-def _meta(row: VaultDocument) -> VaultDocumentMeta:
+def _group(row: VaultDocument) -> tuple | None:
+    """Documents in one group are versions of each other; an untitled one stands alone."""
+    return (row.kind, row.procedure_id, row.title) if row.title else None
+
+
+def _versions(db: Session) -> dict[int, tuple[int, int]]:
+    """id → (version, versions), numbered by save order within each group."""
+    groups: dict[tuple, list[int]] = {}
+    for row in db.scalars(select(VaultDocument).order_by(VaultDocument.created_at, VaultDocument.id)):
+        if (g := _group(row)) is not None:
+            groups.setdefault(g, []).append(row.id)
+    return {i: (n, len(ids)) for ids in groups.values() for n, i in enumerate(ids, 1)}
+
+
+def _meta(row: VaultDocument, versions: dict[int, tuple[int, int]] | None = None) -> VaultDocumentMeta:
+    version, count = (versions or {}).get(row.id, (1, 1))
     return VaultDocumentMeta(
         id=row.id, kind=row.kind, mime_type=row.mime_type, size=row.size, title=row.title,
         procedure_id=row.procedure_id, created_at=row.created_at.replace(tzinfo=UTC),
-        download_name=download_name(row),
+        download_name=download_name(row), version=version, versions=count,
     )
 
 
@@ -129,9 +152,14 @@ def store(data: bytes, mime_type: str, kind: str = "upload", title: str = "",
     title = " ".join(title.split())
     _check(data, mime_type, kind, title)
     key = session.current_key()
+    mac = crypto.content_mac(key, data)
+    with AppSession() as db:
+        same = db.scalars(select(VaultDocument).where(VaultDocument.content_mac == mac)).first()
+        if same is not None:
+            raise DuplicateDocument(_meta(same, _versions(db)))
     doc_uuid = uuidlib.uuid4().hex
     row = VaultDocument(uuid=doc_uuid, kind=kind, mime_type=mime_type, size=len(data), title=title,
-                        procedure_id=procedure_id or None, created_at=_now())
+                        procedure_id=procedure_id or None, created_at=_now(), content_mac=mac)
     path = _path(row)
     tmp = path.with_suffix(".tmp")
     tmp.write_bytes(crypto.encrypt(key, data, _ad(doc_uuid)))
@@ -140,7 +168,7 @@ def store(data: bytes, mime_type: str, kind: str = "upload", title: str = "",
         with AppSession() as db:
             db.add(row)
             db.commit()
-            return _meta(row)
+            return _meta(row, _versions(db))
     except Exception:
         path.unlink(missing_ok=True)
         raise
@@ -149,14 +177,15 @@ def store(data: bytes, mime_type: str, kind: str = "upload", title: str = "",
 def list_documents() -> list[VaultDocumentMeta]:
     """Metadata only, newest first. Works while locked."""
     with AppSession() as db:
+        versions = _versions(db)
         rows = db.scalars(select(VaultDocument).order_by(VaultDocument.created_at.desc(),
                                                          VaultDocument.id.desc()))
-        return [_meta(r) for r in rows]
+        return [_meta(r, versions) for r in rows]
 
 
 def get(document_id: int) -> VaultDocumentMeta:
     with AppSession() as db:
-        return _meta(_get(db, document_id))
+        return _meta(_get(db, document_id), _versions(db))
 
 
 def exists(db: Session, document_id: int) -> bool:

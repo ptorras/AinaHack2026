@@ -165,7 +165,12 @@ export interface VaultDocumentMeta {
   procedure_id?: string | null;
   created_at: string;
   download_name: string;
+  /** #145: same kind, procedure and title = versions of one document, numbered by save order. */
+  version: number;
+  versions: number;
 }
+/** 409 body of POST /vault/documents: the same bytes are already stored. */
+export interface DuplicateDocument { detail: string; document: VaultDocumentMeta }
 export interface VaultDocumentUpload {
   kind?: DocumentKind;
   /** From public data (form title, key label): never the file name. */

@@ -106,6 +106,8 @@ class VaultDocument(AppBase):
     title: Mapped[str] = mapped_column(Text, default="")
     procedure_id: Mapped[str | None] = mapped_column(String, nullable=True)  # public catalogue id
     created_at: Mapped[datetime] = mapped_column(DateTime)
+    # crypto.content_mac of the plaintext: exact duplicates (#145). None for files from before it.
+    content_mac: Mapped[str | None] = mapped_column(String, nullable=True, index=True)
 
 
 class AuditLog(AppBase):
