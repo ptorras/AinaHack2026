@@ -189,6 +189,7 @@ interface WorkspaceState {
   setExplanations: (e: Record<string, string>) => void;
   setSideView: (view: SideView) => void;
   setFieldsTab: (tab: FieldsTab) => void;
+  /** Select a field; if the fields tab does not show it, switch to its section (or Per omplir / Tots). */
   setActiveField: (fieldId: string | null) => void;
   /** Show these fields in the side panel (a section card or the agent's request, #69): their
    * section's tab, or "pending", with the fields highlighted and the first one selected. */
@@ -341,7 +342,16 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
   setExplanations: (e) => set((s) => (s.fill ? { fill: { ...s.fill, explanations: { ...s.fill.explanations, ...e } } } : {})),
   setSideView: (sideView) => set({ sideView }),
   setFieldsTab: (fieldsTab) => set({ fieldsTab, highlighted: [] }),
-  setActiveField: (activeField) => set({ activeField }),
+  setActiveField: (activeField) =>
+    set((s) => {
+      const f = s.fill;
+      if (!activeField || !f) return { activeField };
+      const tab = s.fieldsTab;
+      const shown = typeof tab === "number" ? !!f.sections[tab]?.ids.includes(activeField) : tab === "all" || !f.filled.includes(activeField);
+      if (shown) return { activeField };
+      const i = f.sections.findIndex((sec) => sec.ids.includes(activeField));
+      return { activeField, fieldsTab: i >= 0 ? i : f.filled.includes(activeField) ? "all" : "pending", highlighted: [] };
+    }),
   showFields: (ids) => {
     const sections = get().fill?.sections ?? [];
     const i = sections.findIndex((sec) => ids.length > 0 && ids.every((id) => sec.ids.includes(id)));
