@@ -9,6 +9,8 @@ import { t } from "../../i18n/ca";
 import { DataRow } from "../fill/DataRow";
 import { saveBlob } from "../workspace/saveFile";
 import { PdfPreview } from "./PdfPreview";
+import { ReadDocumentDialog } from "./ReadDocumentDialog";
+import { canReadData } from "./documentRead";
 
 const ACCEPT = "application/pdf,image/png,image/jpeg,image/webp,.docx,.doc,.odt,.xlsx,.xls,.ods,.pptx";
 
@@ -130,6 +132,7 @@ export function DocumentList({ groups, filtered, onLocked }: {
   onLocked: () => void;
 }) {
   const [viewing, setViewing] = useState<VaultDocumentMeta | null>(null);
+  const [reading, setReading] = useState<VaultDocumentMeta | null>(null);
   const [expanded, setExpanded] = useState<Set<number>>(new Set());
 
   async function remove(d: VaultDocumentMeta) {
@@ -154,11 +157,26 @@ export function DocumentList({ groups, filtered, onLocked }: {
     <DataRow
       key={d.id}
       title={older ? t.documentVersion(d.version) : documentTitle(d)}
-      badges={!older && d.versions > 1 ? <span className="badge badge-version" title={t.documentVersion(d.version)}>v{d.version}</span> : undefined}
+      badges={
+        <>
+          {!older && d.versions > 1 && <span className="badge badge-version" title={t.documentVersion(d.version)}>v{d.version}</span>}
+          {d.data_read_at && (
+            <span className="badge badge-read" title={t.documentDataRead(new Date(d.data_read_at).toLocaleDateString("ca"))}>
+              ✓ {t.documentDataReadBadge}
+            </span>
+          )}
+        </>
+      }
       meta={<>{!older && <>{t.documentKinds[d.kind]} · </>}{formatType(d)} · {formatSize(d.size)} · {new Date(d.created_at).toLocaleDateString("ca")}</>}
       actions={
         <>
           {openLabel(d) && <button onClick={() => openDocument(d) || setViewing(d)}>{openLabel(d)}</button>}
+          {canReadData(d) && (
+            <button title={t.readDocumentHint}
+              onClick={() => (!d.data_read_at || confirm(t.readDocumentAgainConfirm)) && setReading(d)}>
+              {d.data_read_at ? t.readDocumentAgain : t.readDocument}
+            </button>
+          )}
           <button onClick={() => void downloadDocument(d.id, onLocked)}>{t.documentDownload}</button>
           <button className="danger" onClick={() => void remove(d)}>{t.remove}</button>
         </>
@@ -181,6 +199,10 @@ export function DocumentList({ groups, filtered, onLocked }: {
         </div>
       ))}
       {viewing && <DocumentViewer doc={viewing} onClose={() => setViewing(null)} onLocked={onLocked} />}
+      {reading && (
+        <ReadDocumentDialog doc={reading} title={documentTitle(reading)} onClose={() => setReading(null)}
+          onLocked={() => { setReading(null); onLocked(); }} />
+      )}
     </div>
   );
 }

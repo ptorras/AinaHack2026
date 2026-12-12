@@ -44,8 +44,15 @@ def _add_document_content_mac(conn) -> None:
                           "ON vault_documents (content_mac)"))
 
 
+def _add_document_data_read_at(conn) -> None:
+    """#155: vault_documents.data_read_at."""
+    if "data_read_at" not in _columns(conn, "vault_documents"):
+        conn.execute(text("ALTER TABLE vault_documents ADD COLUMN data_read_at DATETIME"))
+
+
 def migrate(engine: Engine) -> None:
     with engine.begin() as conn:
         _add_entry_source_document(conn)
         _add_document_content_mac(conn)
+        _add_document_data_read_at(conn)
         _audit_for_documents(conn)

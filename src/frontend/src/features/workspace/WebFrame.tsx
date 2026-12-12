@@ -11,6 +11,7 @@ import type { PdfFormField } from "../../../../shared/pdf-fill/pdf-fill";
 import { useFillSession } from "../fill/useFillSession";
 import { useFillSync } from "./useFillSync";
 import { desktop, openWebFrameForm, type WebFrameForm } from "./webFrameForm";
+import { VaultPrompt } from "../fill/VaultPrompt";
 
 const TEXT = {
   browserOnly:
@@ -18,7 +19,6 @@ const TEXT = {
   detecting: "Buscant el formulari…",
   noFields: "No hi ha cap camp per emplenar en aquesta pàgina. Quan arribis al formulari, torna-ho a provar.",
   pageChanged: "La pàgina ha canviat: camps actualitzats.",
-  redetect: "Torna a detectar",
 };
 
 export function WebFrame({ url, title }: WebSource) {
@@ -94,11 +94,6 @@ export function WebFrame({ url, title }: WebSource) {
             <button className="primary" disabled={busy} onClick={analyse}>
               {t.mapAnalyse}
             </button>
-            {form && (
-              <button disabled={busy} onClick={() => void detect(false)}>
-                {TEXT.redetect}
-              </button>
-            )}
             <button disabled={!form} onClick={() => void undo()}>
               {t.pdfUndo}
             </button>
@@ -113,6 +108,7 @@ export function WebFrame({ url, title }: WebSource) {
       </div>
       {!desktop && <small className="web-frame-note">{TEXT.browserOnly}</small>}
       {error && <p className="error">{error}</p>}
+      {form && fields.length > 0 && <VaultPrompt onUndo={() => void undo()} />}
       <div className="pdf-body">
         <iframe className="web-frame-view" src={url} title={title} />
       </div>

@@ -7,7 +7,7 @@ const { ipcMain } = require("electron");
 const { isEmbedHost } = require("./embed");
 
 const SCRIPT = fs.readFileSync(path.join(__dirname, "frame-form.js"), "utf8");
-const METHODS = new Set(["collectFields", "applyValues", "undo", "readValues", "focusField", "drain"]);
+const METHODS = new Set(["collectFields", "applyValues", "undo", "readValues", "focusField", "markFields", "drain"]);
 
 function embedFrames(webContents) {
   return webContents.mainFrame.framesInSubtree.filter((f) => f !== webContents.mainFrame && isEmbedHost(f.url));
