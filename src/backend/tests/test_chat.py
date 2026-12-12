@@ -15,7 +15,6 @@ from app.schemas import (
     FillFieldState,
     FillFieldStatus,
     FormRef,
-    ProcedureSummary,
     UIActionType,
     WorkspaceContext,
 )
@@ -106,31 +105,80 @@ def test_only_narrow_scopes_can_leave_and_only_discovery_finds():
         assert "find_procedure" not in chat.TOOLS_BY_SCOPE[scope]
 
 
-def test_beca_finds_then_selects_the_procedure(fake_llm, monkeypatch):
+def test_beca_find_lists_the_finder_answer_as_is(fake_llm, monkeypatch):
     from app.agents import procedure_finder
+    from app.schemas import FinderResult, FoundProcedure
 
     searched = []
+    url = "https://web.gencat.cat/ca/seu-electronica/tramitacio/111-beques"
 
-    def find(request, reasoning=False):
-        searched.append(request)
-        return {"procedures": [ProcedureSummary(id="beca-1", title="Beques universitàries")]}
+    def find(request, reasoning=False, message=None):
+        searched.append((request, message))
+        return FinderResult(procedures=[
+            FoundProcedure(id="111", title="Beques universitàries", url=url, reason="Per estudiar."),
+            FoundProcedure(id="222", title="Beques de música"),
+        ])
 
     monkeypatch.setattr(procedure_finder, "find_procedure", find)
-    fake = fake_llm(
-        _msg(calls=[_call("find_procedure", {"request": "beca"})]),
-        _msg(calls=[_call("ui_select_procedure", {"procedure_id": "beca-1"}, 1)]),
-        _msg("T'he obert les beques universitàries: https://exemple.cat"),
-    )
+    fake = fake_llm(_msg(calls=[_call("find_procedure", {"request": "beca"})]))
     res = chat.respond(ChatRequest(message="Vull demanar una beca", context=DISCOVERY))
-    assert searched == ["beca"]
-    assert [a.type for a in res.ui_actions] == [UIActionType.SELECT_PROCEDURE]
-    assert res.ui_actions[0].payload == {"procedure_id": "beca-1"}
-    assert res.scope == ChatScope.DISCOVERY
-    assert res.message.role == "assistant" and "beques" in res.message.content
+    # The model's rewrite and the user's own words both reach the finder (#111).
+    assert searched == [("beca", "Vull demanar una beca")]
+    # The first call must be a tool call; the reply is the finder's answer, not the model's prose.
+    assert fake.requests[0]["tool_choice"] == "required" and len(fake.requests) == 1
+    assert res.message.content == (
+        f"{chat.MSG_FOUND}\n1. Beques universitàries\n   Per estudiar.\n   {url}\n"
+        f"2. Beques de música\n\n{chat.MSG_PICK}"
+    )
+    assert res.ui_actions == [] and res.scope == ChatScope.DISCOVERY
     assert fake.tool_names() <= set(chat.TOOLS_BY_SCOPE[ChatScope.DISCOVERY])
-    # the tool result went back to the model
-    tool_msgs = [m for m in fake.requests[1]["messages"] if m["role"] == "tool"]
-    assert "beca-1" in tool_msgs[0]["content"]
+
+
+def test_find_shows_the_finder_question_or_says_nothing_was_found(fake_llm, monkeypatch):
+    from app.agents import procedure_finder
+    from app.schemas import FinderResult, FoundProcedure
+
+    results = [
+        FinderResult(procedures=[FoundProcedure(id="1", title="A")], question="Per a quins estudis?"),
+        FinderResult(),
+    ]
+    monkeypatch.setattr(procedure_finder, "find_procedure", lambda *a, **k: results.pop(0))
+    fake_llm(_msg(calls=[_call("find_procedure", {"request": "beca"})]))
+    assert chat.respond(ChatRequest(message="beca", context=DISCOVERY)).message.content.endswith(
+        "\n\nPer a quins estudis?")
+    fake_llm(_msg(calls=[_call("find_procedure", {"request": "xyz"})]))
+    assert chat.respond(ChatRequest(message="xyz", context=DISCOVERY)).message.content == (
+        chat.MSG_NOT_FOUND)
+
+
+def test_a_pick_from_the_list_opens_the_procedure(fake_llm):
+    history = [
+        ChatMessage(role="user", content="Vull demanar una beca"),
+        ChatMessage(role="assistant", content=(
+            f"{chat.MSG_FOUND}\n1. Títol de família nombrosa\n"
+            "   https://web.gencat.cat/ca/seu-electronica/tramitacio/8624-titol-de-familia-nombrosa")),
+    ]
+    fake = fake_llm(
+        _msg(calls=[_call("ui_select_procedure", {"procedure_id": "8624"})]),
+        _msg("T'he obert el tràmit."),
+    )
+    res = chat.respond(ChatRequest(message="Obre el primer", history=history, context=DISCOVERY))
+    assert [a.type for a in res.ui_actions] == [UIActionType.SELECT_PROCEDURE]
+    assert res.ui_actions[0].payload == {"procedure_id": "8624"}
+    # Only the first round is forced to call a tool.
+    assert fake.requests[0]["tool_choice"] == "required" and "tool_choice" not in fake.requests[1]
+
+
+def test_a_procedure_never_shown_cannot_be_opened(fake_llm):
+    """#111: with a tool call required, the model opened a random procedure for "Hola"."""
+    fake = fake_llm(
+        _msg(calls=[_call("ui_select_procedure", {"procedure_id": "8624"})]),
+        _msg("Hola! Què vols fer?"),
+    )
+    res = chat.respond(ChatRequest(message="Hola", context=DISCOVERY))
+    assert res.ui_actions == [] and res.message.content == "Hola! Què vols fer?"
+    tool_msg = fake.requests[1]["messages"][-1]
+    assert "find_procedure" in json.loads(tool_msg["content"])["error"]
 
 
 def test_fill_scope_leaves_instead_of_searching(fake_llm):

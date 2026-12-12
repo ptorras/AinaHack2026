@@ -35,6 +35,7 @@ NATURAL: list[tuple[str, list[str]]] = [
     ("Tinc el batxillerat d'un altre país i el vull fer servir aquí", ["20264"]),
     ("El meu fill té una discapacitat i vull que li reconeguin", ["8726"]),
     ("Em costa molt escalfar la casa a l'hivern", ["22663"]),
+    ("Soc una noia trans i vull canviar el nom a la targeta sanitaria", ["21484"]),  # #111
 ]
 
 SETS = {"nl": NATURAL, "seed": SEED, "all": NATURAL + SEED}
