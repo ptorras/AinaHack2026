@@ -33,6 +33,19 @@ async def upload(file: UploadFile):
         raise HTTPException(400, str(e)) from None
 
 
+@router.get("/files/{ref}", response_class=FileResponse)
+def stored_file(ref: str):
+    """A stored form (from /upload or /fetch) for the workspace viewer (#23). Blank forms only:
+    filled copies are never stored."""
+    try:
+        path = service.stored_path(ref)
+    except ValueError as e:
+        raise HTTPException(400, str(e)) from None
+    except FileNotFoundError:
+        raise HTTPException(404, "Form not found") from None
+    return FileResponse(path, media_type=service.MEDIA_TYPES[path.suffix])
+
+
 @router.post("/fetch", response_model=FormRef)
 def fetch(url: str):
     """Download a PDF form from a catalogue link (gencat.cat only)."""

@@ -96,11 +96,39 @@ class Modality(BaseModel):
     steps: list[Step] = Field(default_factory=list)
 
 
+class ProcedureForm(BaseModel):
+    """A downloadable form of the procedure (#23), from its steps' channels."""
+
+    title: str
+    url: str
+    format: Literal["pdf", "docx", "xlsx"]
+    modality: str = Field("", description="Title of the modality whose steps link it")
+
+
+class RelatedProcedure(BaseModel):
+    """A procedure to do before or after this one (#23). Reliable relations only: curated ones
+    (checked on an official page) and, for "before", those this procedure's text names."""
+
+    id: str = Field(..., description="Catalogue id, or ext:<slug> for one outside the catalogue")
+    title: str
+    url: str | None = Field(None, description="Official page; for ext: ones, the curated source")
+    kind: Literal["before", "after"]
+    source: Literal["curat", "text"]
+    evidence: str = Field("", description="Quoted text or curated note that states the relation")
+    in_catalogue: bool = False
+
+
 class ProcedureDetail(ProcedureSummary):
     description: str = ""
     audience: str = ""
     source_urls: list[str] = Field(default_factory=list)
     modalities: list[Modality] = Field(default_factory=list)
+    url: str | None = Field(None, description="Official procedure page")
+    online_urls: list[str] = Field(
+        default_factory=list, description="Online processing links (urls_tramitacio)"
+    )
+    forms: list[ProcedureForm] = Field(default_factory=list)
+    related: list[RelatedProcedure] = Field(default_factory=list)
 
 
 class RequirementKind(StrEnum):

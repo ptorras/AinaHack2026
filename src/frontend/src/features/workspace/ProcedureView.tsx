@@ -1,56 +1,158 @@
-// Procedure detail: modality picker, flow diagram, and the selected step's requirements panel
-// (issue: procedure flow view). Selecting a node calls selectStep so the chat follows along.
-import { useEffect, useMemo, useState } from "react";
-import { ReactFlow, Background, type Edge, type Node } from "@xyflow/react";
-import "@xyflow/react/dist/style.css";
+// Procedure view (#23 📐 DECISION): what the user can act on, not a diagram. The official page and
+// the online processing links, the procedure's forms (a PDF opens in the workspace viewer with the
+// fill panel), and reliable related procedures to do before or after this one.
+import { useEffect, useState, type ReactNode } from "react";
 import { api } from "../../api/client";
-import type { ProcedureFlow } from "../../api/types";
+import type { ProcedureDetail, ProcedureForm, RelatedProcedure } from "../../api/types";
+import { t } from "../../i18n/ca";
 import { useWorkspace } from "../../state/workspace";
 
 export function ProcedureView({ procedureId }: { procedureId: string }) {
-  const { modalityId, stepId, selectStep, selectProcedure } = useWorkspace();
-  const [flow, setFlow] = useState<ProcedureFlow | null>(null);
+  const selectProcedure = useWorkspace((s) => s.selectProcedure);
+  const openPdf = useWorkspace((s) => s.openPdf);
+  const [detail, setDetail] = useState<ProcedureDetail | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [opening, setOpening] = useState<string | null>(null); // url of the form being fetched
+  const [failed, setFailed] = useState<string | null>(null); // url of a form that could not be opened
 
   useEffect(() => {
-    api.procedures.flow(procedureId, modalityId ?? undefined).then(setFlow, (e) => setError(String(e)));
-  }, [procedureId, modalityId]);
+    setDetail(null);
+    setError(null);
+    setFailed(null);
+    api.procedures.get(procedureId).then(setDetail, (e) => setError(String(e)));
+  }, [procedureId]);
 
-  const { nodes, edges } = useMemo(() => {
-    const nodes: Node[] = (flow?.nodes ?? []).map((n, i) => ({
-      id: n.step_id,
-      position: { x: 0, y: i * 110 },
-      data: { label: n.title },
-      selected: n.step_id === stepId,
-    }));
-    const edges: Edge[] = (flow?.nodes ?? []).flatMap((n) =>
-      n.next.map((to) => ({ id: `${n.step_id}-${to}`, source: n.step_id, target: to })),
-    );
-    return { nodes, edges };
-  }, [flow, stepId]);
+  /** The backend downloads the PDF (gencat.cat only) and serves its copy to the viewer. Some
+   * catalogue links are dead or lead to a page instead of the PDF: then the user gets the original
+   * link and the official page. */
+  async function openForm(form: ProcedureForm) {
+    setOpening(form.url);
+    setFailed(null);
+    try {
+      const ref = await api.forms.fetch(form.url);
+      openPdf({ url: `/api/forms/files/${ref.ref}`, title: form.title });
+    } catch {
+      setFailed(form.url);
+    } finally {
+      setOpening(null);
+    }
+  }
 
-  const selected = flow?.nodes.find((n) => n.step_id === stepId);
+  const before = detail?.related.filter((r) => r.kind === "before") ?? [];
+  const after = detail?.related.filter((r) => r.kind === "after") ?? [];
+  const [online, ...moreOnline] = detail?.online_urls ?? [];
 
   return (
     <div className="procedure">
-      <button onClick={() => selectProcedure(null)}>←</button>
+      <button onClick={() => selectProcedure(null)}>← {t.procBack}</button>
       {error && <p className="error">{error}</p>}
-      <div className="procedure-body">
-        <div className="flow">
-          <ReactFlow nodes={nodes} edges={edges} onNodeClick={(_, n) => selectStep(n.id)} fitView>
-            <Background />
-          </ReactFlow>
-        </div>
-        <div className="requirements">
-          {selected?.requirements.map((r) => (
-            <div key={r.id} className={`req req-${r.kind}`}>
-              <strong>{r.title}</strong>
-              <p>{r.description}</p>
-              {/* TODO(fill UI issue): "Emplena" button for kind === "form" → FillDialog. */}
+      {detail && (
+        <>
+          <header className="proc-head">
+            <h2>{detail.title}</h2>
+            {detail.organism && <p className="muted">{detail.organism}</p>}
+            {detail.summary && <p>{detail.summary}</p>}
+            <div className="proc-actions">
+              {detail.url && (
+                <a className="button primary" href={detail.url} target="_blank" rel="noopener noreferrer">
+                  {t.procOfficialPage}
+                </a>
+              )}
+              {online && (
+                <a className="button" href={online} target="_blank" rel="noopener noreferrer">
+                  {t.procOnline}
+                </a>
+              )}
             </div>
-          ))}
-        </div>
-      </div>
+            {moreOnline.length > 0 && (
+              <p className="muted small">
+                {t.procMoreOnline} {joinLinks(moreOnline)}
+              </p>
+            )}
+          </header>
+
+          {detail.forms.length > 0 && (
+            <section className="proc-section">
+              <h3>{t.procForms}</h3>
+              <ul className="proc-list">
+                {detail.forms.map((f) => (
+                  <li key={f.url}>
+                    <span>
+                      {f.title} <small className="muted">({f.format.toUpperCase()})</small>
+                      {failed === f.url && (
+                        <small className="error block">
+                          {t.procFormUnavailable}{" "}
+                          <a href={f.url} target="_blank" rel="noopener noreferrer">{t.procOriginalLink}</a>
+                          {detail.url && (
+                            <>
+                              {" · "}
+                              <a href={detail.url} target="_blank" rel="noopener noreferrer">{t.procOfficialPage}</a>
+                            </>
+                          )}
+                        </small>
+                      )}
+                    </span>
+                    {f.format === "pdf" ? (
+                      <button disabled={opening !== null} onClick={() => openForm(f)}>
+                        {opening === f.url ? t.procOpening : t.procOpenForm}
+                      </button>
+                    ) : (
+                      <a href={f.url} target="_blank" rel="noopener noreferrer">{t.procDownload}</a>
+                    )}
+                  </li>
+                ))}
+              </ul>
+            </section>
+          )}
+
+          <Related title={t.procBefore} items={before} onOpen={selectProcedure} />
+          <Related title={t.procAfter} items={after} onOpen={selectProcedure} />
+
+          {detail.forms.length === 0 && !online && detail.related.length === 0 && (
+            <p className="muted">{t.procNothingElse}</p>
+          )}
+        </>
+      )}
     </div>
+  );
+}
+
+/** "enllaç 2, enllaç 3": the online links after the first, numbered as on the official page. */
+function joinLinks(urls: string[]): ReactNode[] {
+  return urls.flatMap((u, i) => [
+    i ? ", " : "",
+    <a key={u} href={u} target="_blank" rel="noopener noreferrer">{t.procLink(i + 2)}</a>,
+  ]);
+}
+
+/** Related procedures with the text that states the relation. Catalogue ones open here; the
+ * others are outside the catalogue and link to the source that documents them. */
+function Related({ title, items, onOpen }: { title: string; items: RelatedProcedure[]; onOpen: (id: string) => void }) {
+  if (items.length === 0) return null;
+  return (
+    <section className="proc-section">
+      <h3>{title}</h3>
+      <ul className="proc-list">
+        {items.map((r) => (
+          <li key={r.id} className="proc-related">
+            <span>
+              {r.in_catalogue ? (
+                <button className="link" onClick={() => onOpen(r.id)}>{r.title}</button>
+              ) : (
+                <>
+                  {r.title}{" "}
+                  {r.url && (
+                    <small>
+                      (<a href={r.url} target="_blank" rel="noopener noreferrer">{t.procSource}</a>)
+                    </small>
+                  )}
+                </>
+              )}
+            </span>
+            {r.evidence && <small className="muted evidence">{r.evidence}</small>}
+          </li>
+        ))}
+      </ul>
+    </section>
   );
 }
