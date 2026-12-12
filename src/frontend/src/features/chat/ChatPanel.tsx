@@ -219,7 +219,7 @@ export function ChatPanel() {
       </div>
       <small className="hint">{t.chatNoPersonalData}</small>
       <form onSubmit={(e) => { e.preventDefault(); send(); }}>
-        <input value={draft} disabled={busy || messages.some((m) => m.pending)} onChange={(e) => setDraft(e.target.value)} placeholder={askedField ? t.askPlaceholder : t.chatPlaceholder} />
+        <input id="chat-input" value={draft} disabled={busy || messages.some((m) => m.pending)} onChange={(e) => setDraft(e.target.value)} placeholder={askedField ? t.askPlaceholder : t.chatPlaceholder} />
       </form>
     </div>
   );
