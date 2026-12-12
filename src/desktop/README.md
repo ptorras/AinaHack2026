@@ -5,6 +5,12 @@ A thin Electron shell around the frontend. It exists because official administra
 ## Run
 
 ```bash
+make desktop-full   # backend :8000 + frontend :5173 + Electron; closing the window stops all three
+```
+
+Or separately, to restart Electron without restarting the servers:
+
+```bash
 make dev        # backend :8000 + frontend :5173
 make desktop    # in another terminal: opens the app in Electron
 ```

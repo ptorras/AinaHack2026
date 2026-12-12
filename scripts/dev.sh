@@ -3,6 +3,8 @@
 # (:5173, proxies /api to the backend). Ctrl-C stops everything.
 #   scripts/dev.sh            backend + frontend
 #   scripts/dev.sh --mock     also serve the extension mock form on :8080
+#   scripts/dev.sh --desktop  also open the app in the Electron shell once the frontend is up;
+#                             closing its window stops everything
 #   SNAPSHOT=demo scripts/dev.sh   reset the vault to fixtures/vault/demo.json first
 # The backend runs with DEV_MODE=true (/api/dev/* helpers, e.g. switching vault snapshots).
 set -euo pipefail
@@ -43,6 +45,15 @@ for port in "$BACKEND_PORT" "$FRONTEND_PORT"; do
   fi
 done
 
+mock=0 desktop=0
+for arg in "$@"; do
+  case "$arg" in
+    --mock) mock=1 ;;
+    --desktop) desktop=1 ;;
+    *) echo "Unknown option: $arg" >&2; exit 1 ;;
+  esac
+done
+
 [ -d "$ROOT/src/backend/.venv" ] && [ -d "$ROOT/src/frontend/node_modules" ] || {
   echo "Dependencies missing: run 'make setup' first." >&2; exit 1; }
 
@@ -52,11 +63,22 @@ fi
 
 run backend 36 bash -c "cd '$ROOT/src/backend' && DEV_MODE=true exec uv run uvicorn app.main:app --reload --port $BACKEND_PORT"
 run frontend 35 bash -c "cd '$ROOT/src/frontend' && VITE_API_URL=http://localhost:$BACKEND_PORT exec npm run dev -- --port $FRONTEND_PORT --strictPort"
-if [[ "${1:-}" == "--mock" ]]; then
+if [[ "$mock" == 1 ]]; then
   run mock 33 python3 -m http.server -d "$ROOT/src/extension/mock-form" "$MOCK_PORT"
 fi
 
 echo "UI: http://localhost:$FRONTEND_PORT   API docs: http://localhost:$BACKEND_PORT/docs"
+
+if [[ "$desktop" == 1 ]]; then
+  [ -d "$ROOT/src/desktop/node_modules/electron/dist" ] ||
+    (cd "$ROOT/src/desktop" && npm install --no-audit --no-fund)
+  # Open the window only once Vite answers, so it doesn't load an error page.
+  for _ in $(seq 120); do
+    curl -sf -o /dev/null "http://localhost:$FRONTEND_PORT" && break
+    sleep 0.5
+  done
+  run desktop 32 bash -c "cd '$ROOT/src/desktop' && APP_URL=http://localhost:$FRONTEND_PORT AINA_QUIT_ON_CLOSE=1 exec npm start"
+fi
 # Stop everything as soon as any service exits (bash 3.2 on macOS has no `wait -n`).
 while true; do
   for pid in "${pids[@]}"; do
