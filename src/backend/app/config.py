@@ -22,6 +22,9 @@ class Settings(BaseSettings):
     embedding_timeout: float = 12.0
     decision_model: str = "catdecide-1"  # reuse / new / ask for vault keys (#86); empty: chat model
     rerank_model: str = "rerank"  # reorders the top 20 procedures; MRR 0.29 → 0.68 on natural queries
+    # Local PII model for documents read into the vault (#156): runs on this machine, never an API.
+    # Needs the `pii` extra; empty, or without it, only the identifier regexes redact.
+    pii_model: str = "bardsai/eu-pii-anonimization-multilang-v2-preview"
 
     data_dir: Path = BACKEND_DIR / "../../data"
     gencat_dataset_url: str = "https://analisi.transparenciacatalunya.cat/resource/mpt8-vn6c.json"
