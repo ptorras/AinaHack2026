@@ -43,8 +43,11 @@ def test_schema_is_valid_openai_function(name):
     assert params["type"] == "object"
     assert set(params["required"]) <= params["properties"].keys()
     # Every declared property is accepted by the handler, and required ones have no default.
+    # The handler may take more, with a default, filled by the server (find_procedure's `message`).
     sig = inspect.signature(REGISTRY[name].handler).parameters
-    assert params["properties"].keys() == sig.keys()
+    assert params["properties"].keys() <= sig.keys()
+    for p in sig.keys() - params["properties"].keys():
+        assert sig[p].default is not inspect.Parameter.empty
     for p in params["required"]:
         assert sig[p].default is inspect.Parameter.empty
     json.dumps(s)

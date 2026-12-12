@@ -250,10 +250,11 @@ def get_flow(procedure_id: str, modality_id: str | None = None):
     "Prefer it to search_procedures for requests that do not name the procedure.",
     _obj({"request": {"type": "string", "description": "The user's request, as written"}}, ["request"]),
 )
-def find_procedure(request: str):
+def find_procedure(request: str, message: str | None = None):
+    # `message` is not in the schema: the chat adds the user's literal message (#111).
     from app.agents.procedure_finder import find_procedure as run
 
-    return run(request)
+    return run(request, message=message)
 
 
 @tool(
