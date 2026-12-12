@@ -108,6 +108,8 @@ class VaultDocument(AppBase):
     created_at: Mapped[datetime] = mapped_column(DateTime)
     # crypto.content_mac of the plaintext: exact duplicates (#145). None for files from before it.
     content_mac: Mapped[str | None] = mapped_column(String, nullable=True, index=True)
+    # When "Llegeix les dades" last saved this document's data to the vault (#155), or None.
+    data_read_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
 
 
 class AuditLog(AppBase):

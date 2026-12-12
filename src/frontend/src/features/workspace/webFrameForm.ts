@@ -109,6 +109,9 @@ export async function openWebFrameForm(): Promise<{ form: WebFrameForm; fields: 
     async focusField(fieldId, options) {
       return (await call<boolean>("focusField", [fieldId, { focus: options?.focus ?? false }])) ?? false;
     },
+    markFields(marks) {
+      call("markFields", [Object.fromEntries(Object.entries(marks).filter(([id]) => ids.has(id)))]).catch(() => {});
+    },
     save: () => Promise.reject(new Error("A web form is submitted on the site itself")),
     async destroy() {
       stopped = true;

@@ -105,6 +105,8 @@ export const api = {
         return { blob: await res.blob(), name };
       },
       remove: (id: number) => request<void>("DELETE", `/vault/documents/${id}`),
+      /** #155: its data was read into the vault (the list shows a ✓). */
+      markDataRead: (id: number) => request<T.VaultDocumentMeta>("POST", `/vault/documents/${id}/data-read`),
     },
   },
   cases: {
