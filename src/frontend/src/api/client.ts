@@ -2,7 +2,8 @@
 import type * as T from "./types";
 
 export class ApiError extends Error {
-  constructor(public status: number, message: string) {
+  /** body: the parsed JSON error body, e.g. KeyCollision on a 409 from POST /vault/catalog. */
+  constructor(public status: number, message: string, public body: unknown = null) {
     super(message);
   }
   get notImplemented() { return this.status === 501; }
@@ -16,8 +17,9 @@ async function request<R>(method: string, path: string, body?: unknown): Promise
     body: body === undefined ? undefined : JSON.stringify(body),
   });
   if (!res.ok) {
-    const detail = await res.json().then((j) => j.detail, () => res.statusText);
-    throw new ApiError(res.status, typeof detail === "string" ? detail : JSON.stringify(detail));
+    const body = await res.json().catch(() => null);
+    const detail = body?.detail ?? res.statusText;
+    throw new ApiError(res.status, typeof detail === "string" ? detail : JSON.stringify(detail), body);
   }
   return res.status === 204 ? (undefined as R) : res.json();
 }
@@ -48,6 +50,8 @@ export const api = {
     lock: () => request<void>("POST", "/vault/lock"),
     catalog: (include_merged = false) =>
       request<T.VaultKeyDef[]>("GET", `/vault/catalog${qs({ include_merged: include_merged || undefined })}`),
+    searchKeys: (q: string, k = 5) => request<T.KeyCandidate[]>("GET", `/vault/catalog/search${qs({ q, k })}`),
+    suggestKey: (r: T.KeySuggestRequest) => request<T.KeySuggestion>("POST", "/vault/catalog/suggest", r),
     defineKey: (k: T.VaultKeyCreate) => request<T.VaultKeyDef>("POST", "/vault/catalog", k),
     editKey: (key: string, p: T.VaultKeyPatch) => request<T.VaultKeyDef>("PATCH", `/vault/catalog/${key}`, p),
     mergeKey: (key: string, m: T.VaultKeyMerge) => request<T.VaultKeyDef>("POST", `/vault/catalog/${key}/merge`, m),
