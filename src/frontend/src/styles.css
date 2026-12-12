@@ -51,6 +51,13 @@ input { width: 100%; padding: 8px; border: 1px solid #ccc; border-radius: 6px; f
 .found-card { border: 1px solid #ddd; border-radius: 8px; padding: 12px; display: flex; flex-direction: column; gap: 6px; background: #fff; }
 .found-card small { color: #666; }
 .found-card p { margin: 0; font-size: 0.92em; }
+/* Out-of-term tràmits (#139): greyed out and badged, still readable. */
+.out-of-term { color: #777; }
+.found-card.out-of-term { background: #f4f4f4; border-style: dashed; }
+.found-card.out-of-term strong, .results li.out-of-term strong, .proc-head.out-of-term h2 { color: #666; }
+.term-badge { align-self: flex-start; display: inline-block; padding: 1px 8px; border-radius: 10px; font-size: 0.8em; font-weight: 600; background: #e4e4e4; color: #555; border: 1px solid #ccc; }
+.term-badge.upcoming { background: #fff4e0; color: #8a5a00; border-color: #f0d49a; }
+.term-notice { margin: 6px 0 0; font-size: 0.92em; color: #555; }
 .found-actions { margin-top: auto; padding-top: 6px; display: flex; gap: 12px; align-items: center; flex-wrap: wrap; }
 .procedure { display: flex; flex-direction: column; gap: 12px; align-items: flex-start; overflow-y: auto; }
 .proc-head h2 { margin: 4px 0; font-size: 1.2rem; }

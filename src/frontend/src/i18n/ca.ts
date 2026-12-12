@@ -33,6 +33,12 @@ export const t = {
   foundOpen: "Obre el tràmit",
   foundOpenNamed: (title: string) => `Obre el tràmit: ${title}`,
   foundOfficial: "Pàgina oficial",
+  // Out-of-term tràmits (#139)
+  termClosed: "Fora de termini",
+  termUpcoming: "Encara no obert",
+  termOpensOn: (date: string) => `s'obre el ${date}`,
+  termConsult: "Consulta el tràmit",
+  termNotice: "Ara no es pot sol·licitar: pots consultar-ne la informació, però no emplenar-lo ni tramitar-lo.",
   selectProcedure: "Selecciona un tràmit per veure'n els passos.",
   vaultLocked: "El dipòsit està bloquejat.",
   unlock: "Desbloqueja",

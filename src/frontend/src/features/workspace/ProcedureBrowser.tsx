@@ -5,6 +5,7 @@ import { api, ApiError } from "../../api/client";
 import type { FoundProcedure, ProcedureSummary } from "../../api/types";
 import { t } from "../../i18n/ca";
 import { useWorkspace } from "../../state/workspace";
+import { TermBadge } from "./TermBadge";
 
 export function ProcedureBrowser() {
   const selectProcedure = useWorkspace((s) => s.selectProcedure);
@@ -36,9 +37,10 @@ export function ProcedureBrowser() {
       ) : (
         <ul className="results">
           {results.map((p) => (
-            <li key={p.id} onClick={() => selectProcedure(p.id)}>
+            <li key={p.id} className={p.in_term ? undefined : "out-of-term"} onClick={() => selectProcedure(p.id)}>
               <strong>{p.title}</strong>
               <small>{p.organism}</small>
+              <TermBadge term={p} />
             </li>
           ))}
         </ul>
@@ -54,13 +56,19 @@ function FoundCards({ procedures, onOpen }: { procedures: FoundProcedure[]; onOp
       <h3>{t.foundTitle}</h3>
       <ol className="found-cards">
         {procedures.map((p) => (
-          <li key={p.id} className="found-card">
+          <li key={p.id} className={`found-card${p.in_term ? "" : " out-of-term"}`}>
             <strong>{p.title}</strong>
+            <TermBadge term={p} />
             {p.organism && <small>{p.organism}</small>}
             {p.reason && <p>{p.reason}</p>}
             <div className="found-actions">
-              <button className="primary" onClick={() => onOpen(p.id)} aria-label={t.foundOpenNamed(p.title)}>
-                {t.foundOpen}
+              {/* Out of term (#139): it can still be read, so the button opens it to consult. */}
+              <button
+                className={p.in_term ? "primary" : undefined}
+                onClick={() => onOpen(p.id)}
+                aria-label={t.foundOpenNamed(p.title)}
+              >
+                {p.in_term ? t.foundOpen : t.termConsult}
               </button>
               {p.url && (
                 <a href={p.url} target="_blank" rel="noopener noreferrer">{t.foundOfficial} ↗</a>

@@ -88,6 +88,8 @@ export function FlowGraph({ detail, flows }: { detail: ProcedureDetail; flows: P
     }),
     [openWeb, openPdf],
   );
+  // Out of term (#139): the steps can be read, but nothing opens (forms, online links).
+  const act = (req: Requirement) => (detail.in_term ? actionOf(req, open) : null);
 
   const titles = useMemo(() => Object.fromEntries(detail.modalities.map((m) => [m.id, m.title])), [detail.modalities]);
   const current = flows.find((f) => f.modality_id === modalityId) ?? flows[0];
@@ -143,7 +145,7 @@ export function FlowGraph({ detail, flows }: { detail: ProcedureDetail; flows: P
               title: stepTitle(n, i),
               meta: stepMeta(n),
               selected: stepId === n.step_id && f.modality_id === current.modality_id,
-              actionable: n.requirements.some((req) => actionOf(req, open) !== null),
+              actionable: n.requirements.some((req) => act(req) !== null),
             },
           });
           if (prev) edges.push(edge(prev, id));
@@ -180,7 +182,7 @@ export function FlowGraph({ detail, flows }: { detail: ProcedureDetail; flows: P
       selectStep(sid);
       // One thing to open: open it. Several: the list below the graph shows them.
       const actions = (flows.find((f) => f.modality_id === mid)?.nodes.find((n) => n.step_id === sid)?.requirements ?? [])
-        .map((r) => actionOf(r, open))
+        .map(act)
         .filter((a): a is Action => a !== null);
       if (actions.length === 1) actions[0].run();
     } else if (node.type === "related") {
@@ -213,7 +215,7 @@ export function FlowGraph({ detail, flows }: { detail: ProcedureDetail; flows: P
         />
       </div>
       <p className="hint small">{t.flowHint}</p>
-      {selected && <StepDetail node={selected.node} index={selected.index} open={open} busy={busy} error={error} />}
+      {selected && <StepDetail node={selected.node} index={selected.index} act={act} busy={busy} error={error} />}
     </section>
   );
 }
@@ -222,8 +224,14 @@ function related(r: RelatedProcedure, x: number, y: number, label: string): Grap
   return { id: `rel:${r.id}`, type: "related", position: { x, y }, data: { title: r.title, label, inCatalogue: r.in_catalogue } };
 }
 
-function StepDetail(props: { node: FlowNode; index: number; open: Openers; busy: string | null; error: string | null }) {
-  const { node, index, open, busy, error } = props;
+function StepDetail(props: {
+  node: FlowNode;
+  index: number;
+  act: (req: Requirement) => Action | null;
+  busy: string | null;
+  error: string | null;
+}) {
+  const { node, index, act, busy, error } = props;
   return (
     <div className="flow-detail">
       <h4>
@@ -232,7 +240,7 @@ function StepDetail(props: { node: FlowNode; index: number; open: Openers; busy:
       {node.requirements.length === 0 && <p className="hint small">{t.flowStepEmpty}</p>}
       <ul className="proc-list">
         {node.requirements.map((r) => {
-          const action = actionOf(r, open);
+          const action = act(r);
           return (
             <li key={r.id}>
               <span>

@@ -1,7 +1,16 @@
 // Mirror of src/backend/app/schemas.py. Change both together (see design/architecture.md).
 
 // ---------- catalogue
-export interface ProcedureSummary {
+/** Application period (#139). Out-of-term procedures are shown, greyed out, but not started. */
+export type TermStatus = "open" | "upcoming" | "closed" | "no_term";
+
+export interface TermInfo {
+  term_status: TermStatus;
+  next_opening?: string | null; // ISO date, when the catalogue has it
+  in_term: boolean; // open or no_term: can be applied for now
+}
+
+export interface ProcedureSummary extends TermInfo {
   id: string;
   title: string;
   summary: string;
@@ -20,7 +29,7 @@ export interface CategoryNode {
 }
 
 /** Procedure finder (#93): POST /procedures/find. */
-export interface FoundProcedure {
+export interface FoundProcedure extends TermInfo {
   id: string;
   title: string;
   url: string | null;
