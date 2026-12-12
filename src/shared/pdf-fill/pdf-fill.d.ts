@@ -47,3 +47,7 @@ export function openPdfForm(options: {
   source: { url: string } | { data: Uint8Array };
   assetsBase?: string;
 }): Promise<PdfForm>;
+
+/** The fields of a pdf.js document opened with `enableXfa: true`, without a viewer (tests). Each
+ * field's `context` is the heading of its section (#129, #136). */
+export function describeFields(pdf: unknown): Promise<PdfFormField[]>;

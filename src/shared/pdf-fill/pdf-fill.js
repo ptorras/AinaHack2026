@@ -21,7 +21,8 @@
 //   form.destroy()
 //
 // Works for AcroForm (annotation layer) and XFA (pdf.js `enableXfa`), which covers most GenCat
-// PDFs. Deciding which value goes in which field is the mapping LLM's job (#21), not this module's.
+// PDFs. Each field's `context` is the heading of its section (bold text with no field on its line),
+// so the mapping can tell a company's or another person's section from the user's (#129, #136). Deciding which value goes in which field is the mapping LLM's job (#21), not this module's.
 //
 // `viewerLib` is pdf.js' pdf_viewer.mjs ({ PDFViewer, EventBus, PDFLinkService }); include
 // pdf_viewer.css. `container` is an absolutely positioned element holding a `.pdfViewer` div.
@@ -265,15 +266,7 @@ export async function openPdfForm({ pdfjsLib, viewerLib, container, source, asse
 
   return {
     kind,
-    collectFields: () =>
-      fields.map((f) => ({
-        field_id: f.id,
-        label: f.label,
-        field_type: f.type,
-        context: f.context || "",
-        options: f.options ? f.options.map((o) => o.label || o.value) : null,
-        required: !!f.required,
-      })),
+    collectFields: () => fields.map(describe),
     applyValues,
     undo,
     readValues,
@@ -292,11 +285,35 @@ export async function openPdfForm({ pdfjsLib, viewerLib, container, source, asse
 
 // ---------------------------------------------------------------- extraction
 
+// FormField (app/schemas.py) of an extracted field.
+function describe(f) {
+  return {
+    field_id: f.id,
+    label: f.label,
+    field_type: f.type,
+    context: f.context || "",
+    options: f.options ? f.options.map((o) => o.label || o.value) : null,
+    required: !!f.required,
+  };
+}
+
+// FormField[] of a pdf.js document opened with `enableXfa: true`, without a viewer (tests).
+export async function describeFields(pdf) {
+  return (pdf.isPureXfa ? extractXfa(pdf) : await extractAcroForm(pdf)).map(describe);
+}
+
 async function extractAcroForm(pdf) {
   const byName = new Map();
+  const pages = []; // per page: { headings: [{ y, text }], rects: Map widget id → rect }
   for (let p = 1; p <= pdf.numPages; p++) {
     const page = await pdf.getPage(p);
-    for (const a of await page.getAnnotations()) {
+    const annotations = await page.getAnnotations();
+    const widgets = annotations.filter((a) => a.subtype === "Widget");
+    pages.push({
+      headings: widgets.length ? await pageHeadings(page, widgets) : [],
+      rects: new Map(widgets.map((a) => [a.id, a.rect])),
+    });
+    for (const a of annotations) {
       if (a.subtype !== "Widget" || !a.fieldName || a.pushButton || a.readOnly) continue;
       let f = byName.get(a.fieldName);
       if (!f) {
@@ -329,7 +346,140 @@ async function extractAcroForm(pdf) {
       }
     }
   }
-  return [...byName.values()];
+  const fields = [...byName.values()];
+  const headings = pages.map((pg) => pg.headings);
+  const owner = new Map(); // field → its heading
+  for (const f of fields) {
+    const w = f.widgets[0];
+    const h = sectionAt(headings, w.page - 1, pages[w.page - 1].rects.get(w.id));
+    if (h) owner.set(f, Object.assign(h, { used: true }));
+  }
+  // Only headings with fields under them are nested (a document title never leads a section).
+  const nest = nester();
+  for (const h of headings.flat()) if (h.used) h.text = nest(h.text);
+  for (const f of fields) f.context = owner.get(f)?.text ?? "";
+  return fields;
+}
+
+// ---------------------------------------------------------------- section headings
+// PDFs have no markup for sections. GenCat forms draw each heading in bold on a line of its own,
+// and label the fields of the section in regular or bold text on the fields' own line.
+
+const HEADING_MAX = 200; // characters of heading text kept (multi-line headings are joined)
+const SUB_MAX = 60; // a bold "Nou document:" line under a heading
+const PAGE_HEADER = /^generalitat de catalunya\b/i; // the department banner on GenCat pages
+const LETTER = /\p{L}/u;
+
+// Whether a bold text is a section heading: has letters, is not the page banner, and is not a
+// lead-in ending in ":" ("Recordeu:", "COMUNICA ELS SEGÜENTS CANVIS:").
+export function isHeadingText(text) {
+  return LETTER.test(text) && !PAGE_HEADER.test(text) && !text.endsWith(":");
+}
+
+// A short heading for a part of a person's data ("Adreça", "Nova adreça", "Notificació") belongs
+// to the section before it: it gets that heading in front, so "Adreça" under the second applicant
+// says whose it is. Other short headings ("Signatura", "Declaracions") stand alone.
+// Returns a function applied, in reading order, to each heading that has fields under it.
+const PERSON_PART = /\b(adreca|domicili|notificacio|notificacions|contacte)\b/;
+const fold = (s) => s.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase();
+
+export function nester() {
+  let parent = "";
+  return (text) => {
+    if (text.split(/\s+/).length > 2) return (parent = text);
+    return parent && PERSON_PART.test(fold(text)) ? `${parent} › ${text}` : text;
+  };
+}
+
+// Bold headings of one AcroForm page, top to bottom: [{ y, text }] in PDF units.
+async function pageHeadings(page, widgets) {
+  await page.getOperatorList(); // loads the fonts, so their names say which are bold
+  const font = (name) => {
+    try {
+      return page.commonObjs.get(name);
+    } catch {
+      return null;
+    }
+  };
+  const isBold = (name) => {
+    const f = font(name);
+    return !!f && (f.bold || /bold|black|heavy|semibold|demi/i.test(f.name || ""));
+  };
+  const { items } = await page.getTextContent();
+  const [, , , top] = page.view;
+  return headingRows(textRows(items, isBold), widgets.map((a) => a.rect), top);
+}
+
+// Page text as rows: [{ y, height, bold, text }], top to bottom. Items whose baselines are within
+// 40% of the text height form a row (a superscript joins its line); pieces split by kerning are
+// joined without a space.
+export function textRows(items, isBold) {
+  const rows = [];
+  for (const it of items) {
+    if (!it.str || !it.str.trim()) continue;
+    const y = it.transform[5];
+    const near = (r) => Math.abs(r.y - y) <= Math.max(2, 0.4 * Math.max(r.height, it.height || 0));
+    let row = rows.find(near);
+    if (!row) rows.push((row = { y, height: it.height || 0, items: [] }));
+    row.items.push(it);
+    if ((it.height || 0) > row.height) [row.y, row.height] = [y, it.height]; // the main text's baseline
+  }
+  return rows
+    .sort((a, b) => b.y - a.y)
+    .map(({ y, height, items: its }) => {
+      its.sort((a, b) => a.transform[4] - b.transform[4]);
+      let text = "";
+      let end = null;
+      for (const i of its) {
+        const x = i.transform[4];
+        if (end !== null && x - end > Math.max(1, 0.2 * (i.height || height))) text += " ";
+        text += i.str;
+        end = x + (i.width || 0);
+      }
+      // Bold when it starts in bold and mostly is: a heading may end in a regular "(si escau)".
+      const boldChars = its.filter((i) => isBold(i.fontName)).reduce((n, i) => n + i.str.length, 0);
+      const bold = isBold(its[0].fontName) && boldChars >= 0.4 * its.reduce((n, i) => n + i.str.length, 0);
+      return { y, height, bold, text: clean(text) };
+    });
+}
+
+// Bold rows with no widget on their line, consecutive lines of one heading joined: [{ y, text }].
+// A heading is at least as tall as the page's usual text (small bold text is a table header), and
+// rows in the bottom 6% of the page (`top` is its top edge) are footers.
+export function headingRows(rows, rects, top) {
+  const heights = rows.map((r) => r.height).sort((a, b) => a - b);
+  const usual = heights.length ? heights[Math.floor(heights.length / 2)] : 0;
+  const onRow = (r) => rects.some(([, y1, , y2]) => y1 < r.y + 0.7 * r.height && y2 > r.y + 0.3 * r.height);
+  const out = [];
+  let last = null;
+  for (const r of rows) {
+    const heading = r.bold && r.height >= usual - 0.5 && isHeadingText(r.text) && !onRow(r) && r.y > 0.06 * top;
+    if (!heading) {
+      last = null;
+      continue;
+    }
+    if (last && last.bottom - r.y <= 1.8 * r.height && last.text.length < HEADING_MAX) {
+      last.text = `${last.text} ${r.text}`;
+      last.bottom = r.y;
+    } else {
+      out.push((last = { bottom: r.y, text: r.text }));
+    }
+  }
+  return out.map(({ bottom, text }) => ({ y: bottom, text: text.slice(0, HEADING_MAX) }));
+}
+
+// The heading ({ y, text }) of the section a widget is in: the lowest heading above its middle on
+// its page, else the last heading of an earlier page (a section that continues). null if none.
+export function sectionAt(pages, index, rect) {
+  if (rect) {
+    const mid = (rect[1] + rect[3]) / 2;
+    const above = pages[index].filter((h) => h.y > mid);
+    if (above.length) return above[above.length - 1];
+  }
+  for (let i = index - 1; i >= 0; i--) {
+    if (pages[i].length) return pages[i][pages[i].length - 1];
+  }
+  return null;
 }
 
 // Text of an XFA HTML subtree, skipping the form controls themselves.
@@ -339,12 +489,34 @@ function xfaText(node) {
   return clean([own, ...(node.children || []).map(xfaText)].join(" "));
 }
 
+// Whether an XFA text block is drawn in bold (its own style or that of its rich-text spans).
+function xfaBold(node) {
+  if (!node || typeof node !== "object") return false;
+  const w = String(node.attributes?.style?.fontWeight ?? "");
+  return w === "bold" || Number(w) >= 600 || (node.children || []).some(xfaBold);
+}
+
+const xfaIsDraw = (node) => [].concat(node?.attributes?.class ?? []).includes("xfaDraw");
+
 function extractXfa(pdf) {
   const byKey = new Map();
+  // The current section heading, and a short "Nou document:" style line under it. A heading is
+  // nested (nester) when its first field comes, so a title with no fields of its own is skipped.
+  let heading = "";
+  let pending = null;
+  let sub = "";
+  const nest = nester();
   const walk = (node, parent, page) => {
     if (!node || typeof node !== "object") return;
     const attrs = node.attributes || {};
+    if (xfaIsDraw(node)) {
+      const text = xfaText(node);
+      if (text && xfaBold(node) && isHeadingText(text)) [pending, sub] = [text.slice(0, HEADING_MAX), ""];
+      else if (text.length <= SUB_MAX && text.endsWith(":")) sub = text;
+      return;
+    }
     if (CONTROLS.includes(node.name) && (attrs.dataId || attrs.fieldId)) {
+      if (pending !== null) [heading, pending] = [nest(pending), null];
       const key = attrs.dataId || attrs.fieldId;
       const type =
         node.name === "select" ? "select"
@@ -360,6 +532,7 @@ function extractXfa(pdf) {
           label: (type === "radio" ? attrs["aria-label"] : caption || attrs["aria-label"]) || attrs.title || key,
           source: "xfa",
           page,
+          context: [heading, sub].filter(Boolean).join(" · "),
           domIds: [],
           // Multi-line fields (textarea) carry their value in textContent.
           initial: attrs.value ?? attrs.textContent ?? (typeof node.value === "string" ? node.value : undefined),
