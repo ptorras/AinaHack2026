@@ -15,6 +15,7 @@ import { fieldStatus, fillContext, useWorkspace, type FillSession } from "../../
 import type { PdfForm } from "../../../../shared/pdf-fill/pdf-fill";
 import { UnlockScreen } from "../vault/UnlockScreen";
 import { DataGroup, DataRow } from "./DataRow";
+import { filterLabel, templateParts } from "./template";
 import { FieldInput } from "./FieldInput";
 
 // In-flight requests by key: the same request made twice while pending is sent once.
@@ -201,7 +202,9 @@ function FieldRow({
   const asking = useWorkspace((s) => s.askField === field.field_id);
   const id = field.field_id;
   const status = fieldStatus(fill, id);
-  const vaultKey = fill.plan.items.find((i) => i.field_id === id)?.vault_key ?? null;
+  const item = fill.plan.items.find((i) => i.field_id === id);
+  const vaultKey = item?.vault_key ?? null;
+  const template = item?.template ?? null; // composite field (#74)
   const stored = fill.answers[id] ?? fill.typed[id] ?? "";
   const [draft, setDraft] = useState(stored);
   useEffect(() => setDraft(stored), [stored]); // e.g. the user typed into the PDF meanwhile
@@ -223,7 +226,9 @@ function FieldRow({
       title={field.label || id}
       subtitle={fill.explanations[id]}
       meta={
-        vaultKey ? (
+        template ? (
+          <TemplateChips template={template} metas={keyMeta} missing={fill.plan.missing_keys?.[id] ?? []} />
+        ) : vaultKey ? (
           <>
             {meta?.label && <span>{meta.label} · </span>}
             <code>{vaultKey}</code>
@@ -274,7 +279,11 @@ function FieldRow({
       }
     >
       {status === "autofill" ? (
-        <VaultEntryNote meta={meta} filled={filled} />
+        <VaultEntryNote
+          metas={template ? (item?.keys ?? []).map((k) => vaultKeyFor(k, keyMeta)) : [meta]}
+          filled={filled}
+          composite={!!template}
+        />
       ) : (
         <div className="answer-input">
           <FieldInput
@@ -297,13 +306,28 @@ function FieldRow({
   );
 }
 
-/** What a vault row says instead of the value: the entry's description and its expiry. */
-function VaultEntryNote({ meta, filled }: { meta: VaultKeyMeta | null; filled: boolean }) {
-  const expiry = meta?.expires_at ? expiryNote(meta.expires_at) : null;
+/** What a vault row says instead of the value: the entry's description and its expiry. A composite
+ * field (#74) lists the expiry of each entry it uses; its chips already name them. */
+function VaultEntryNote({
+  metas,
+  filled,
+  composite,
+}: {
+  metas: (VaultKeyMeta | null)[];
+  filled: boolean;
+  composite: boolean;
+}) {
+  const meta = metas[0] ?? null;
+  const expiries = metas.flatMap((m) => {
+    const e = m?.expires_at ? expiryNote(m.expires_at) : null;
+    return e ? [{ ...e, text: composite ? `${m!.label}: ${e.text}` : e.text }] : [];
+  });
   return (
     <div className="vault-entry-note">
-      {meta?.description && <small>{meta.description}</small>}
-      {expiry && <small className={`expiry ${expiry.cls}`}>⚠️ {expiry.text}</small>}
+      {composite ? <small>{t.fillComposite}</small> : meta?.description && <small>{meta.description}</small>}
+      {expiries.map((e) => (
+        <small key={e.text} className={`expiry ${e.cls}`}>⚠️ {e.text}</small>
+      ))}
       {!filled && <small className="hint">{t.fillVaultHidden}</small>}
     </div>
   );
@@ -398,6 +422,39 @@ function ConsentBar({
       )}
       {error && <p className="error">{error}</p>}
     </div>
+  );
+}
+
+/** A template as text and key chips: `[Primer cognom] [Segon cognom?]`. Names only, never values. */
+function TemplateChips({
+  template,
+  metas,
+  missing,
+}: {
+  template: string;
+  metas: Map<string, VaultKeyMeta> | null;
+  missing: string[];
+}) {
+  return (
+    <span className="template-chips">
+      {templateParts(template).map((p, i) => {
+        if ("text" in p) return <span key={i} className="template-text">{p.text}</span>;
+        const label = p.key === "today" ? t.fillToday : (metas?.get(p.key)?.label ?? p.key);
+        const detail = filterLabel(p.filters);
+        const absent = missing.includes(p.key);
+        return (
+          <span
+            key={i}
+            className={`key-chip${p.optional ? " optional" : ""}${absent ? " absent" : ""}`}
+            title={`${p.key}${p.optional ? ` · ${t.fillOptionalKey}` : ""}${absent ? ` · ${t.fillAbsentKey}` : ""}`}
+          >
+            {label}
+            {detail && <small> · {detail}</small>}
+            {p.optional && "?"}
+          </span>
+        );
+      })}
+    </span>
   );
 }
 

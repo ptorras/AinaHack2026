@@ -236,9 +236,23 @@ export interface FormField {
 /** pdf_kind (PDFs, set on upload/fetch): acroform → /forms/fill, xfa → browser viewer + /forms/fill-values, flat → by hand. */
 export type PdfKind = "acroform" | "xfa" | "flat";
 export interface FormRef { kind: "pdf" | "web" | "docx" | "xlsx"; ref: string; pdf_kind?: PdfKind | null }
-export interface FillPlanItem { field_id: string; vault_key: string; confidence: number }
-/** `missing`: unmapped fields, plus mapped ones whose key has no usable value (also in `items`). */
-export interface FillPlan { form: FormRef; items: FillPlanItem[]; missing: string[] }
+/** A field mapped to a vault key, or to a template over keys (#74). `keys`: every key it uses;
+ * `vault_key` is the template's first key. Names only, never values. */
+export interface FillPlanItem {
+  field_id: string;
+  vault_key: string | null;
+  template?: string | null;
+  keys: string[];
+  confidence: number;
+}
+/** `missing`: unmapped fields, plus mapped ones with a required key that has no usable value (also
+ * in `items`). `missing_keys`: per field, its keys with no usable value, optional ones included. */
+export interface FillPlan {
+  form: FormRef;
+  items: FillPlanItem[];
+  missing: string[];
+  missing_keys?: Record<string, string[]>;
+}
 export interface FillConsent { plan: FillPlan; approved_field_ids: string[] }
 export interface ConsentToken { token: string; expires_at: string }
 /** /forms/fill. `answers`: values the user typed for fields the vault could not fill (D7). */
@@ -246,7 +260,11 @@ export interface FormFillRequest { consent_token: string; answers: Record<string
 
 // Fill state sent to the agent in WorkspaceContext.fill (#68). Value-free by contract.
 export type FillFieldStatus = "autofill" | "missing_value" | "unmapped" | "answered" | "skipped" | "withheld";
-export interface FillFieldState extends FormField { status: FillFieldStatus; vault_key?: string | null }
+export interface FillFieldState extends FormField {
+  status: FillFieldStatus;
+  vault_key?: string | null;
+  template?: string | null; // composite field (#74): key names only
+}
 /** `focus_field_id`: the field the user is asking about (#80), so "this field" is unambiguous. */
 export interface FillContext { form: FormRef; fields: FillFieldState[]; focus_field_id?: string | null }
 /** /forms/explain (#78): plain-language Catalan help per field. Value-free. */

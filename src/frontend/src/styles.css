@@ -199,3 +199,10 @@ button.demo-button { cursor: pointer; font: inherit; }
 .vault-entry-note { display: flex; flex-direction: column; gap: 2px; }
 .vault-entry-note .expiry.soon { color: #8a5a00; }
 .vault-entry-note .expiry.expired { color: #b42318; }
+
+/* Composite fields (#74): a template as key chips */
+.template-chips { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 2px 4px; }
+.template-chips .template-text { white-space: pre; color: #777; }
+.key-chip { display: inline-block; padding: 0 6px; border-radius: 10px; background: #e8f0fe; border: 1px solid #c9d8f0; color: #1a3d7a; font-size: 0.85em; }
+.key-chip.optional { border-style: dashed; background: #f3f7fd; }
+.key-chip.absent { background: #fff1d6; border-color: #f0c000; color: #8a5a00; }
