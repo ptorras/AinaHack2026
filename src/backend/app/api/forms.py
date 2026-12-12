@@ -13,6 +13,8 @@ from app.schemas import (
     FieldExplanations,
     FieldQuestion,
     FillConsent,
+    FillOverview,
+    FillOverviewRequest,
     FillPlan,
     FillRequest,
     FormField,
@@ -31,6 +33,19 @@ async def upload(file: UploadFile):
         return service.store_upload(file.filename or "form", await file.read())
     except ValueError as e:
         raise HTTPException(400, str(e)) from None
+
+
+@router.get("/files/{ref}", response_class=FileResponse)
+def stored_file(ref: str):
+    """A stored form (from /upload or /fetch) for the workspace viewer (#23). Blank forms only:
+    filled copies are never stored."""
+    try:
+        path = service.stored_path(ref)
+    except ValueError as e:
+        raise HTTPException(400, str(e)) from None
+    except FileNotFoundError:
+        raise HTTPException(404, "Form not found") from None
+    return FileResponse(path, media_type=service.MEDIA_TYPES[path.suffix])
 
 
 @router.post("/fetch", response_model=FormRef)
@@ -72,6 +87,14 @@ def ask(body: FieldQuestion):
     from app.agents import field_help
 
     return field_help.ask(body)
+
+
+@router.post("/overview", response_model=FillOverview)
+def overview(body: FillOverviewRequest):
+    """The chat's opening guide for the open form (#69): blanks grouped, never values."""
+    from app.agents import fill_overview
+
+    return fill_overview.overview(body.fill, body.procedure_title)
 
 
 @router.post("/map", response_model=FillPlan)

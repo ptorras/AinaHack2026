@@ -13,6 +13,12 @@ the WorkspaceContext ids and state:
 When a request belongs to another scope the agent says so in one line and calls `ui_leave_scope`;
 it never acts outside its scope.
 
+Procedures found (#110): the procedures that `find_procedure` returns in a turn go out with the reply
+(`ChatMessage.procedures`, id, title and official URL, in order). The panel shows them as links and
+sends them back in the history, where they are written into the assistant turn for the model, so a
+follow-up such as "obre el primer" refers to known ids. `ui_select_procedure` only accepts a
+procedure that a tool returned in this turn or that an earlier reply of the thread listed.
+
 Model notes (spike #8): use `llm.chat_model()` with reasoning on (default). Put the workspace state
 as explicit ids in the system prompt (open procedure_id, modality_id, step ids, form_refs) and say
 "this procedure" / "step sN" refer to them: without that the model asks or re-searches (7/13 vs
@@ -22,6 +28,9 @@ from __future__ import annotations
 
 import json
 import logging
+import re
+from collections.abc import Generator, Iterator
+from types import SimpleNamespace
 from typing import Any
 
 from app.agents import tools
@@ -32,6 +41,7 @@ from app.schemas import (
     ChatResponse,
     ChatScope,
     FillFieldStatus,
+    FoundProcedure,
     UIAction,
     UIActionType,
     WorkspaceContext,
@@ -42,6 +52,7 @@ log = logging.getLogger(__name__)
 MAX_ROUNDS = 5  # model calls per user message; the last one has no tools, to force an answer
 MAX_HISTORY = 10  # earlier messages of the thread sent to the model
 MAX_FIELDS_LISTED = 40  # per status, in the fill scope block
+MAX_PROCEDURES = 5  # procedures listed under one reply
 
 TOOLS_BY_SCOPE: dict[ChatScope, list[str]] = {
     ChatScope.DISCOVERY: [
@@ -85,7 +96,8 @@ FINAL_NUDGE = (
 
 RULES = """Ets l'assistent d'una aplicació que ajuda la ciutadania a fer tràmits de la \
 Generalitat de Catalunya.
-- Respon en la llengua de l'usuari (català per defecte), amb frases curtes i clares.
+- Respon en la llengua de l'usuari (català per defecte), amb frases curtes i clares, en text \
+pla (sense markdown).
 - Basa't només en el que retornen les eines; cita la URL oficial quan parlis d'un tràmit. \
 No t'inventis terminis, taxes ni requisits.
 - No demanis mai dades personals al xat (DNI, adreça, IBAN...). Si l'usuari n'escriu, digues-li \
@@ -98,10 +110,14 @@ digues només on portes l'usuari; no demanis res més."""
 
 SCOPE_RULES = {
     ChatScope.DISCOVERY: """ÀMBIT: trobar el tràmit adequat.
-- Busca amb find_procedure, passant-li la petició de l'usuari amb les seves paraules.
-- Si find_procedure retorna una pregunta aclaridora, fes-la a l'usuari tal qual.
-- Quan l'usuari triï un tràmit, o n'hi hagi un de clarament adequat, obre'l amb \
-ui_select_procedure.""",
+- Per a qualsevol petició nova, crida find_procedure abans de dir res, passant-li la petició de \
+l'usuari amb les seves paraules, sense resumir-la ni treure'n detalls (la seva situació, per \
+exemple "soc una noia trans", és important). Si és una resposta a una pregunta teva, ajunta-la \
+amb la petició anterior. No responguis mai de memòria.
+- La llista de tràmits trobats la mostra l'aplicació, numerada i amb la URL oficial: no la repeteixis.
+- Quan l'usuari triï un tràmit d'una llista anterior ("el primer", "el de la targeta"), obre'l \
+amb ui_select_procedure. L'id és el de la llista de tràmits de la teva resposta anterior, o el \
+número de l'enllaç del tràmit (…/tramitacio/<id>-…).""",
     ChatScope.PROCEDURE: """ÀMBIT: el tràmit obert. "Aquest tràmit" i "el pas sN" es refereixen a \
 l'estat de sota.
 - Explica en què consisteix, qui el pot demanar, els passos i què cal per a cadascun \
@@ -111,8 +127,9 @@ l'estat de sota.
     ChatScope.FILL: """ÀMBIT: emplenar el formulari obert. "Aquest camp" és el camp en focus.
 - No veus mai els valors: només l'estat de cada camp. Els valors es posen al panell \
 d'emplenament, al costat del formulari.
-- Per demanar els camps que falten, crida request_missing_values (agrupa els relacionats, \
-p. ex. tota l'adreça).
+- El panell ja mostra tots els camps buits: no els preguntis un per un ni en repeteixis la \
+llista. Si l'usuari pregunta què falta o on és un camp, crida request_missing_values (agrupa els \
+relacionats, p. ex. tota l'adreça) i digues en una frase per què calen.
 - Aquí només es parla del formulari. Preguntes sobre els passos, requisits, terminis o documents \
 del tràmit ("quins passos hi ha?", "tornem al tràmit") → ui_leave_scope(to="procedure"). Un altre \
 tràmit ("en busco un altre") → ui_leave_scope(to="discovery").""",
@@ -224,23 +241,43 @@ def _steps(ctx: WorkspaceContext) -> list[tuple[str, str]]:
 
 
 def respond(request: ChatRequest) -> ChatResponse:
+    """One turn, not streamed: the last event of `events` carries the reply."""
+    *_, done = events(request, stream=False)
+    return done["response"]
+
+
+def events(request: ChatRequest, stream: bool = True) -> Iterator[dict[str, Any]]:
+    """One turn as progress events (#112), for `/chat/stream`:
+
+    - {"type": "thinking"}: a model call started (the model reasons before it answers).
+    - {"type": "tool", "name": ...}: the agent is running this tool.
+    - {"type": "delta", "text": ...}: more answer text (only when `stream`).
+    - {"type": "reset"}: drop the text streamed so far: that round ended in tool calls.
+    - {"type": "done", "response": ChatResponse}: always last; its message is authoritative.
+    """
     ctx = request.context
     scope = scope_of(ctx)
     text, redacted = redact(request.message)
     tag = {"procedure_id": ctx.procedure_id, "step_id": ctx.step_id}
 
-    def reply(content: str, actions: list[UIAction] | None = None) -> ChatResponse:
-        return ChatResponse(
-            message=ChatMessage(role="assistant", content=content, **tag),
+    procedures: list[FoundProcedure] = []  # this turn's find_procedure results, in order (#110)
+
+    def reply(content: str, actions: list[UIAction] | None = None) -> dict[str, Any]:
+        response = ChatResponse(
+            message=ChatMessage(
+                role="assistant", content=content, procedures=procedures[:MAX_PROCEDURES], **tag
+            ),
             ui_actions=_dedupe(actions or []),
             scope=scope,
             redacted=redacted,
         )
+        return {"type": "done", "response": response}
 
     from app.config import get_settings
 
     if not get_settings().llm_api_key:
-        return reply(MSG_ERROR)
+        yield reply(MSG_ERROR)
+        return
 
     messages: list[dict[str, Any]] = [
         {"role": "system", "content": system_prompt(scope, ctx)},
@@ -251,27 +288,35 @@ def respond(request: ChatRequest) -> ChatResponse:
     allowed = {s["function"]["name"] for s in schemas}
     actions: list[UIAction] = []
 
-    from app.agents import llm
-
     for round_ in range(MAX_ROUNDS):
         last = round_ == MAX_ROUNDS - 1
         if last:
             messages.append({"role": "system", "content": FINAL_NUDGE})
+        yield {"type": "thinking"}
+        kwargs: dict[str, Any] = {"messages": messages, **({} if last else {"tools": schemas})}
+        if scope == ChatScope.DISCOVERY and round_ == 0:
+            # Search before answering (#111): the model otherwise asks questions from memory.
+            kwargs["tool_choice"] = "required"
         try:
-            resp = llm.client().chat.completions.create(
-                model=llm.chat_model(), messages=messages, **({} if last else {"tools": schemas})
-            )
+            if stream:
+                content, calls = yield from _complete_streamed(kwargs)
+            else:
+                content, calls = _complete(kwargs)
         except Exception as e:  # noqa: BLE001 — the chat must answer something
             log.warning("chat: LLM call failed: %s", e)
-            return reply(MSG_ERROR, actions)
-        msg = resp.choices[0].message
-        calls = [] if last else getattr(msg, "tool_calls", None) or []
+            yield reply(MSG_ERROR, actions)
+            return
+        if last:
+            calls = []
         if not calls:
-            return reply((msg.content or "").strip() or MSG_TOO_LONG, actions)
+            yield reply(content.strip() or MSG_TOO_LONG, actions)
+            return
+        if stream and content:
+            yield {"type": "reset"}
         messages.append(
             {
                 "role": "assistant",
-                "content": msg.content or "",
+                "content": content,
                 "tool_calls": [
                     {
                         "id": c.id,
@@ -282,27 +327,165 @@ def respond(request: ChatRequest) -> ChatResponse:
                 ],
             }
         )
+        found: str | None = None
         for c in calls:
-            if c.function.name in allowed:
-                result = tools.call(c.function.name, c.function.arguments, context=ctx)
-                content = result.content
+            unseen = _unseen_procedure(c, messages)
+            if unseen:
+                result_content = json.dumps({"error": unseen}, ensure_ascii=False)
+            elif c.function.name in allowed:
+                yield {"type": "tool", "name": c.function.name}
+                result = tools.call(c.function.name, _arguments(c, text), context=ctx)
+                result_content = result.content
                 if result.ui_action is not None:
                     actions.append(result.ui_action)
+                if c.function.name == "find_procedure":
+                    found = result_content
+                    seen = {p.id for p in procedures}
+                    procedures += [p for p in _found_procedures(found) if p.id not in seen]
             else:
-                content = json.dumps({"error": f"{c.function.name} is not available here"})
-            messages.append({"role": "tool", "tool_call_id": c.id, "content": content})
+                result_content = json.dumps({"error": f"{c.function.name} is not available here"})
+            messages.append({"role": "tool", "tool_call_id": c.id, "content": result_content})
+        if found is not None and not any(a.type in _NAVIGATION for a in actions):
+            # The finder's answer is shown as it is (#111): the model reworded it, dropped URLs
+            # and added questions of its own.
+            listed = _render_found(found)
+            if listed:
+                yield reply(listed, actions)
+                return
         if any(a.type == UIActionType.LEAVE_SCOPE for a in actions):
             # The user is moving to another thread: answer there, not here.
-            return reply((msg.content or "").strip() or MSG_LEAVING, actions)
-    return reply(MSG_TOO_LONG, actions)
+            yield reply(content.strip() or MSG_LEAVING, actions)
+            return
+    yield reply(MSG_TOO_LONG, actions)
+
+
+def _complete(kwargs: dict[str, Any]) -> tuple[str, list[Any]]:
+    from app.agents import llm
+
+    resp = llm.client().chat.completions.create(model=llm.chat_model(), **kwargs)
+    msg = resp.choices[0].message
+    return msg.content or "", getattr(msg, "tool_calls", None) or []
+
+
+def _complete_streamed(
+    kwargs: dict[str, Any],
+) -> Generator[dict[str, Any], None, tuple[str, list[Any]]]:
+    """Stream one model call: yield its text as `delta` events, return (text, tool calls) with
+    the tool-call fragments joined by index."""
+    from app.agents import llm
+
+    chunks = llm.client().chat.completions.create(model=llm.chat_model(), stream=True, **kwargs)
+    text: list[str] = []
+    parts: dict[int, dict[str, str]] = {}
+    for chunk in chunks:
+        if not chunk.choices:
+            continue
+        delta = chunk.choices[0].delta
+        if delta.content:
+            text.append(delta.content)
+            yield {"type": "delta", "text": delta.content}
+        for tc in delta.tool_calls or []:
+            p = parts.setdefault(tc.index, {"id": "", "name": "", "arguments": ""})
+            p["id"] = tc.id or p["id"]
+            if tc.function is not None:
+                p["name"] += tc.function.name or ""
+                p["arguments"] += tc.function.arguments or ""
+    calls = [
+        SimpleNamespace(
+            id=p["id"] or f"call{i}",
+            function=SimpleNamespace(name=p["name"], arguments=p["arguments"] or "{}"),
+        )
+        for i, p in sorted(parts.items())
+    ]
+    return "".join(text), calls
+
+
+def _unseen_procedure(call: Any, messages: list[dict[str, Any]]) -> str | None:
+    """An error when ui_select_procedure names an id that no earlier message or tool result of this
+    thread shows (#111, #110): the model otherwise opens a procedure it never searched for."""
+    if call.function.name != "ui_select_procedure":
+        return None
+    try:
+        pid = str(json.loads(call.function.arguments or "{}").get("procedure_id", "")).strip()
+    except (ValueError, AttributeError):
+        return None  # the tool reports bad arguments itself
+    shown = (m.get("content") or "" for m in messages if m["role"] != "system")
+    if pid and any(re.search(rf"(?<![\w-]){re.escape(pid)}(?![\w])", c) for c in shown):
+        return None
+    return (
+        f"El tràmit {pid!r} no ha sortit en aquesta conversa. Crida find_procedure amb la "
+        "petició de l'usuari abans d'obrir-ne cap."
+    )
+
+
+MSG_FOUND = "He trobat aquests tràmits:"
+MSG_PICK = "Quin vols obrir?"
+MSG_NOT_FOUND = "No he trobat cap tràmit per a això. Pots explicar-ho amb altres paraules?"
+
+
+def _render_found(content: str) -> str | None:
+    """The reply for a find_procedure result: the procedures in the finder's order, each with its
+    reason and official URL, then the finder's question or "which one?". None if not a result."""
+    try:
+        data = json.loads(content)
+    except ValueError:
+        return None
+    if not isinstance(data, dict) or "procedures" not in data:
+        return None  # an error: the model explains it
+    procedures = data.get("procedures") or []
+    question = (data.get("question") or "").strip()
+    if not procedures:
+        return question or MSG_NOT_FOUND
+    lines = [MSG_FOUND]
+    for n, p in enumerate(procedures, 1):
+        lines.append(f"{n}. {p.get('title', '')}")
+        if p.get("reason"):
+            lines.append(f"   {p['reason']}")
+        if p.get("url"):
+            lines.append(f"   {p['url']}")
+    lines += ["", question or MSG_PICK]
+    return "\n".join(lines)
+
+
+def _arguments(call: Any, user_text: str) -> Any:
+    """The model's tool arguments; find_procedure also gets the user's own words (#111): the model
+    rewrites the request and drops the words that identify the procedure (e.g. "trans")."""
+    if call.function.name != "find_procedure":
+        return call.function.arguments
+    try:
+        args = json.loads(call.function.arguments or "{}")
+    except ValueError:
+        return call.function.arguments
+    if not isinstance(args, dict):
+        return call.function.arguments
+    args.setdefault("request", user_text)
+    return {**args, "message": user_text}
 
 
 def _history(history: list[ChatMessage]) -> list[dict[str, str]]:
-    """The thread's last turns, text only. Redacted again: the frontend history is not trusted."""
+    """The thread's last turns. Redacted again: the frontend history is not trusted. An assistant
+    turn that listed procedures carries their ids, so the model can open the one the user picks."""
     out = []
     for m in history[-MAX_HISTORY:]:
-        if m.content.strip():
-            out.append({"role": m.role, "content": redact(m.content)[0]})
+        content = redact(m.content)[0] if m.content.strip() else ""
+        if m.role == "assistant" and m.procedures:
+            listed = "; ".join(f"{i}. id {p.id}: {p.title}" for i, p in enumerate(m.procedures, 1))
+            content = f"{content}\n[Tràmits llistats sota aquesta resposta: {listed}]".strip()
+        if content:
+            out.append({"role": m.role, "content": content})
+    return out
+
+
+def _found_procedures(content: str) -> list[FoundProcedure]:
+    """Procedures in a find_procedure result (FinderResult JSON); none on an error result."""
+    try:
+        items = json.loads(content).get("procedures") or []
+    except (ValueError, AttributeError):
+        return []
+    out = []
+    for p in items:
+        if isinstance(p, dict) and p.get("id") and p.get("title"):
+            out.append(FoundProcedure(id=str(p["id"]), title=p["title"], url=p.get("url")))
     return out
 
 

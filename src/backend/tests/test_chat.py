@@ -15,7 +15,6 @@ from app.schemas import (
     FillFieldState,
     FillFieldStatus,
     FormRef,
-    ProcedureSummary,
     UIActionType,
     WorkspaceContext,
 )
@@ -44,10 +43,29 @@ class FakeLLM:
         reply = self.replies.pop(0)
         if isinstance(reply, Exception):
             raise reply
+        if kw.get("stream"):
+            return _chunks(reply)
         return SimpleNamespace(choices=[SimpleNamespace(message=reply)])
 
     def tool_names(self, i=0):
         return {t["function"]["name"] for t in self.requests[i]["tools"]}
+
+
+def _chunks(msg):
+    """A scripted message as a stream: its text word by word, each tool call in two fragments."""
+
+    def chunk(content=None, tool_calls=None):
+        delta = SimpleNamespace(content=content, tool_calls=tool_calls)
+        return SimpleNamespace(choices=[SimpleNamespace(delta=delta)])
+
+    yield SimpleNamespace(choices=[])  # usage-only chunk
+    for word in (msg.content or "").split(" "):
+        yield chunk(word + " ")
+    for i, c in enumerate(msg.tool_calls or []):
+        fn = SimpleNamespace(name=c.function.name, arguments=c.function.arguments[:3])
+        yield chunk(tool_calls=[SimpleNamespace(index=i, id=c.id, function=fn)])
+        rest = SimpleNamespace(name=None, arguments=c.function.arguments[3:])
+        yield chunk(tool_calls=[SimpleNamespace(index=i, id=None, function=rest)])
 
 
 @pytest.fixture
@@ -106,31 +124,80 @@ def test_only_narrow_scopes_can_leave_and_only_discovery_finds():
         assert "find_procedure" not in chat.TOOLS_BY_SCOPE[scope]
 
 
-def test_beca_finds_then_selects_the_procedure(fake_llm, monkeypatch):
+def test_beca_find_lists_the_finder_answer_as_is(fake_llm, monkeypatch):
     from app.agents import procedure_finder
+    from app.schemas import FinderResult, FoundProcedure
 
     searched = []
+    url = "https://web.gencat.cat/ca/seu-electronica/tramitacio/111-beques"
 
-    def find(request, reasoning=False):
-        searched.append(request)
-        return {"procedures": [ProcedureSummary(id="beca-1", title="Beques universitàries")]}
+    def find(request, reasoning=False, message=None):
+        searched.append((request, message))
+        return FinderResult(procedures=[
+            FoundProcedure(id="111", title="Beques universitàries", url=url, reason="Per estudiar."),
+            FoundProcedure(id="222", title="Beques de música"),
+        ])
 
     monkeypatch.setattr(procedure_finder, "find_procedure", find)
-    fake = fake_llm(
-        _msg(calls=[_call("find_procedure", {"request": "beca"})]),
-        _msg(calls=[_call("ui_select_procedure", {"procedure_id": "beca-1"}, 1)]),
-        _msg("T'he obert les beques universitàries: https://exemple.cat"),
-    )
+    fake = fake_llm(_msg(calls=[_call("find_procedure", {"request": "beca"})]))
     res = chat.respond(ChatRequest(message="Vull demanar una beca", context=DISCOVERY))
-    assert searched == ["beca"]
-    assert [a.type for a in res.ui_actions] == [UIActionType.SELECT_PROCEDURE]
-    assert res.ui_actions[0].payload == {"procedure_id": "beca-1"}
-    assert res.scope == ChatScope.DISCOVERY
-    assert res.message.role == "assistant" and "beques" in res.message.content
+    # The model's rewrite and the user's own words both reach the finder (#111).
+    assert searched == [("beca", "Vull demanar una beca")]
+    # The first call must be a tool call; the reply is the finder's answer, not the model's prose.
+    assert fake.requests[0]["tool_choice"] == "required" and len(fake.requests) == 1
+    assert res.message.content == (
+        f"{chat.MSG_FOUND}\n1. Beques universitàries\n   Per estudiar.\n   {url}\n"
+        f"2. Beques de música\n\n{chat.MSG_PICK}"
+    )
+    assert res.ui_actions == [] and res.scope == ChatScope.DISCOVERY
     assert fake.tool_names() <= set(chat.TOOLS_BY_SCOPE[ChatScope.DISCOVERY])
-    # the tool result went back to the model
-    tool_msgs = [m for m in fake.requests[1]["messages"] if m["role"] == "tool"]
-    assert "beca-1" in tool_msgs[0]["content"]
+
+
+def test_find_shows_the_finder_question_or_says_nothing_was_found(fake_llm, monkeypatch):
+    from app.agents import procedure_finder
+    from app.schemas import FinderResult, FoundProcedure
+
+    results = [
+        FinderResult(procedures=[FoundProcedure(id="1", title="A")], question="Per a quins estudis?"),
+        FinderResult(),
+    ]
+    monkeypatch.setattr(procedure_finder, "find_procedure", lambda *a, **k: results.pop(0))
+    fake_llm(_msg(calls=[_call("find_procedure", {"request": "beca"})]))
+    assert chat.respond(ChatRequest(message="beca", context=DISCOVERY)).message.content.endswith(
+        "\n\nPer a quins estudis?")
+    fake_llm(_msg(calls=[_call("find_procedure", {"request": "xyz"})]))
+    assert chat.respond(ChatRequest(message="xyz", context=DISCOVERY)).message.content == (
+        chat.MSG_NOT_FOUND)
+
+
+def test_a_pick_from_the_list_opens_the_procedure(fake_llm):
+    history = [
+        ChatMessage(role="user", content="Vull demanar una beca"),
+        ChatMessage(role="assistant", content=(
+            f"{chat.MSG_FOUND}\n1. Títol de família nombrosa\n"
+            "   https://web.gencat.cat/ca/seu-electronica/tramitacio/8624-titol-de-familia-nombrosa")),
+    ]
+    fake = fake_llm(
+        _msg(calls=[_call("ui_select_procedure", {"procedure_id": "8624"})]),
+        _msg("T'he obert el tràmit."),
+    )
+    res = chat.respond(ChatRequest(message="Obre el primer", history=history, context=DISCOVERY))
+    assert [a.type for a in res.ui_actions] == [UIActionType.SELECT_PROCEDURE]
+    assert res.ui_actions[0].payload == {"procedure_id": "8624"}
+    # Only the first round is forced to call a tool.
+    assert fake.requests[0]["tool_choice"] == "required" and "tool_choice" not in fake.requests[1]
+
+
+def test_a_procedure_never_shown_cannot_be_opened(fake_llm):
+    """#111: with a tool call required, the model opened a random procedure for "Hola"."""
+    fake = fake_llm(
+        _msg(calls=[_call("ui_select_procedure", {"procedure_id": "8624"})]),
+        _msg("Hola! Què vols fer?"),
+    )
+    res = chat.respond(ChatRequest(message="Hola", context=DISCOVERY))
+    assert res.ui_actions == [] and res.message.content == "Hola! Què vols fer?"
+    tool_msg = fake.requests[1]["messages"][-1]
+    assert "find_procedure" in json.loads(tool_msg["content"])["error"]
 
 
 def test_fill_scope_leaves_instead_of_searching(fake_llm):
@@ -260,3 +327,139 @@ def test_reply_is_tagged_with_the_workspace_position(fake_llm):
     fake_llm(_msg("hola"))
     res = chat.respond(ChatRequest(message="hola", context=_fill_ctx()))
     assert (res.message.procedure_id, res.message.step_id) == ("p1", "s2")
+
+
+# --- procedures found, follow-ups (#110) ---------------------------------------------------------
+
+PREE = {"id": "22257", "title": "Ajuts PREE", "url": "https://web.gencat.cat/ca/tramits/22257"}
+LLOGUER = {
+    "id": "20246",
+    "title": "Subvencions lloguer",
+    "url": "https://web.gencat.cat/ca/tramits/20246",
+}
+
+
+def _finder_returns(monkeypatch, *procedures):
+    from app.agents import procedure_finder
+
+    monkeypatch.setattr(
+        procedure_finder,
+        "find_procedure",
+        lambda request, reasoning=False, message=None: {"procedures": list(procedures)},
+    )
+
+
+def test_found_procedures_go_out_with_the_reply_in_order(fake_llm, monkeypatch):
+    _finder_returns(monkeypatch, PREE, LLOGUER)
+    fake_llm(
+        _msg(calls=[_call("find_procedure", {"request": "escalfar la casa"})]),
+    )
+    res = chat.respond(ChatRequest(message="Em costa escalfar la casa", context=DISCOVERY))
+    assert res.message.content.startswith(chat.MSG_FOUND)
+    assert [(p.id, p.url) for p in res.message.procedures] == [
+        ("22257", PREE["url"]),
+        ("20246", LLOGUER["url"]),
+    ]
+    assert res.ui_actions == []
+
+
+def test_a_follow_up_opens_a_procedure_listed_in_the_previous_reply(fake_llm, monkeypatch):
+    _finder_returns(monkeypatch)
+    previous = ChatMessage(
+        role="assistant",
+        content="1. Ajuts PREE\n2. Subvencions lloguer\nQuin vols obrir?",
+        procedures=[PREE, LLOGUER],
+    )
+    fake = fake_llm(
+        _msg(calls=[_call("ui_select_procedure", {"procedure_id": "22257"})]),
+        _msg("T'he obert els Ajuts PREE."),
+    )
+    history = [ChatMessage(role="user", content="Em costa escalfar la casa"), previous]
+    res = chat.respond(ChatRequest(message="Obre el primer", context=DISCOVERY, history=history))
+    # The model saw the ids of the listed procedures, in order.
+    seen = fake.requests[0]["messages"][2]["content"]
+    assert "1. id 22257: Ajuts PREE; 2. id 20246: Subvencions lloguer" in seen
+    assert [(a.type, a.payload) for a in res.ui_actions] == [
+        (UIActionType.SELECT_PROCEDURE, {"procedure_id": "22257"})
+    ]
+
+
+def test_opening_a_procedure_that_was_not_found_is_refused(fake_llm, monkeypatch):
+    _finder_returns(monkeypatch)
+    fake = fake_llm(
+        _msg(calls=[_call("ui_select_procedure", {"procedure_id": "20246"})]),
+        _msg("No sé quin tràmit vols dir. Me'l pots descriure?"),
+    )
+    res = chat.respond(ChatRequest(message="Obre el primer", context=DISCOVERY))
+    assert res.ui_actions == []
+    tool_msgs = [m for m in fake.requests[1]["messages"] if m["role"] == "tool"]
+    assert "error" in json.loads(tool_msgs[0]["content"])
+
+
+def test_a_procedure_found_in_the_same_turn_can_be_opened(fake_llm, monkeypatch):
+    _finder_returns(monkeypatch, LLOGUER)
+    fake_llm(
+        _msg(
+            calls=[
+                _call("find_procedure", {"request": "lloguer"}),
+                _call("ui_select_procedure", {"procedure_id": "20246"}, 1),
+            ]
+        ),
+        _msg("T'he obert les subvencions per al lloguer."),
+    )
+    res = chat.respond(ChatRequest(message="Ajuda per pagar el lloguer", context=DISCOVERY))
+    assert [a.payload for a in res.ui_actions] == [{"procedure_id": "20246"}]
+    assert [p.id for p in res.message.procedures] == ["20246"]
+
+
+# --- streaming (#112) ------------------------------------------------------------------------
+
+
+def test_stream_reports_progress_then_the_same_reply(fake_llm):
+    fake = fake_llm(
+        _msg("Un moment", calls=[_call("get_procedure", {"procedure_id": "p1"})]),
+        _msg(calls=[_call("ui_select_step", {"step_id": "s2"}, 1)]),
+        _msg("Mira el pas s2."),
+    )
+    out = list(chat.events(ChatRequest(message="i el pas 2?", context=PROCEDURE)))
+    kinds = [e["type"] for e in out]
+    assert kinds[0] == "thinking" and kinds[-1] == "done"
+    assert [e["name"] for e in out if e["type"] == "tool"] == ["get_procedure", "ui_select_step"]
+    # text of a round that ends in tool calls is withdrawn
+    assert kinds.index("reset") < kinds.index("tool")
+    last_round = out[len(kinds) - 1 - kinds[::-1].index("thinking") :]
+    text = "".join(e["text"] for e in last_round if e["type"] == "delta")
+    assert text.strip() == "Mira el pas s2."
+    res = out[-1]["response"]
+    assert res.message.content == "Mira el pas s2."
+    assert [a.type for a in res.ui_actions] == [UIActionType.SELECT_STEP]
+    # fragments were joined into whole calls
+    assistant = [m for m in fake.requests[1]["messages"] if m.get("tool_calls")]
+    assert json.loads(assistant[0]["tool_calls"][0]["function"]["arguments"]) == {
+        "procedure_id": "p1"
+    }
+    assert all(r["stream"] for r in fake.requests)
+
+
+def test_stream_failure_still_ends_with_done(fake_llm):
+    fake_llm(RuntimeError("boom"))
+    out = list(chat.events(ChatRequest(message="hola", context=DISCOVERY)))
+    assert [e["type"] for e in out] == ["thinking", "done"]
+    assert out[-1]["response"].message.content == chat.MSG_ERROR
+
+
+def test_stream_endpoint_sends_server_sent_events(fake_llm):
+    from fastapi.testclient import TestClient
+
+    from app.main import app
+
+    fake_llm(_msg("Hola, què necessites?"))
+    body = ChatRequest(message="hola", context=DISCOVERY).model_dump(mode="json")
+    with TestClient(app) as client:
+        r = client.post("/api/chat/stream", json=body)
+    assert r.headers["content-type"].startswith("text/event-stream")
+    events = [json.loads(line[6:]) for line in r.text.splitlines() if line.startswith("data: ")]
+    assert events[0] == {"type": "thinking"}
+    assert "".join(e["text"] for e in events if e["type"] == "delta").strip() == "Hola, què necessites?"
+    assert events[-1]["type"] == "done"
+    assert events[-1]["response"]["message"]["content"] == "Hola, què necessites?"

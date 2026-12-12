@@ -76,6 +76,7 @@ export const api = {
     consent: (c: T.FillConsent) => request<T.ConsentToken>("POST", "/forms/consent", c),
     explain: (r: T.ExplainRequest) => request<T.FieldExplanations>("POST", "/forms/explain", r),
     ask: (q: T.FieldQuestion) => request<T.FieldAnswer>("POST", "/forms/ask", q),
+    overview: (r: T.FillOverviewRequest) => request<T.FillOverview>("POST", "/forms/overview", r),
     // Redeems the token (403 on reuse or expiry). Values go straight to the form, never to chat.
     fillValues: (consentToken: string) =>
       request<T.FillValues>("POST", "/forms/fill-values", { consent_token: consentToken }),
@@ -101,6 +102,32 @@ export const api = {
     },
   },
   chat: (r: T.ChatRequest) => request<T.ChatResponse>("POST", "/chat", r),
+  /** The same turn as `chat`, streamed (#112): `onEvent` sees each progress event; resolves on done. */
+  chatStream: async (r: T.ChatRequest, onEvent: (e: T.ChatStreamEvent) => void): Promise<T.ChatResponse> => {
+    const res = await fetch("/api/chat/stream", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Accept: "text/event-stream" },
+      body: JSON.stringify(r),
+    });
+    if (!res.ok || !res.body) throw new ApiError(res.status, res.statusText);
+    const reader = res.body.pipeThrough(new TextDecoderStream()).getReader();
+    let buffer = "";
+    for (;;) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      buffer += value;
+      const frames = buffer.split("\n\n");
+      buffer = frames.pop()!;
+      for (const frame of frames) {
+        const data = frame.split("\n").filter((l) => l.startsWith("data: ")).map((l) => l.slice(6)).join("\n");
+        if (!data) continue;
+        const event = JSON.parse(data) as T.ChatStreamEvent;
+        if (event.type === "done") return event.response;
+        onEvent(event);
+      }
+    }
+    throw new ApiError(502, "chat stream ended without a reply");
+  },
   // Backend dev mode only (DEV_MODE=true, on with `make dev`); 404 otherwise.
   dev: {
     vaultSnapshots: () => request<T.VaultSnapshotInfo[]>("GET", "/dev/vault/snapshots"),

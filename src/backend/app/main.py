@@ -1,5 +1,6 @@
 """FastAPI entry point. Run from src/backend: `uv run uvicorn app.main:app --reload`."""
 
+import logging
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI, Request
@@ -13,6 +14,21 @@ from app.vault import session as vault_session
 from app.vault.catalog import KeyCollision, KeyConflict, KeyNotFound, MetadataLeak
 from app.vault.service import EntryExists, EntryNotFound, InvalidEntry
 from app.vault.session import VaultLocked
+
+
+def configure_logging() -> None:
+    """Print the app.* loggers on stderr next to uvicorn's: under uvicorn nothing below WARNING
+    reached the console. Idempotent (reloads)."""
+    logger = logging.getLogger("app")
+    logger.setLevel(get_settings().log_level.upper())
+    if not any(getattr(h, "_app_handler", False) for h in logger.handlers):
+        handler = logging.StreamHandler()
+        handler.setFormatter(logging.Formatter("%(asctime)s %(levelname)-7s %(name)s: %(message)s", "%H:%M:%S"))
+        handler._app_handler = True
+        logger.addHandler(handler)
+
+
+configure_logging()
 
 
 @asynccontextmanager
