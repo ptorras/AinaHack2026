@@ -7,6 +7,7 @@ import { ApiError, api } from "../../api/client";
 import type { VaultKeyDef, VaultKeyMeta, VaultStatus } from "../../api/types";
 import { t } from "../../i18n/ca";
 import { EntryDialog } from "./EntryDialog";
+import { DocumentsPanel } from "./DocumentsPanel";
 import { EntryTable } from "./EntryTable";
 import { MergeDialog } from "./MergeDialog";
 import { MissingKeys } from "./MissingKeys";
@@ -86,6 +87,7 @@ function VaultBrowser({ status, onLocked }: { status: VaultStatus; onLocked: () 
           <>
             <EntryTable entries={entries} onEdit={setEditing} onMerge={setMerging} onChanged={reload} onLocked={onLocked} />
             <MissingKeys catalog={catalog} onAdd={(key) => setEditing({ newKey: key })} />
+            <DocumentsPanel onLocked={onLocked} />
           </>
         )}
       {editing && (

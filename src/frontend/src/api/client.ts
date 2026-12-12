@@ -80,6 +80,28 @@ export const api = {
     update: (id: number, p: T.VaultEntryUpdate) => request<T.VaultKeyMeta>("PATCH", `/vault/entries/${id}`, p),
     remove: (id: number) => request<void>("DELETE", `/vault/entries/${id}`),
     reveal: (id: number) => request<T.RevealedValue>("POST", `/vault/entries/${id}/reveal`),
+    // Encrypted document store (#67). Listing works while locked; bytes need an unlocked vault.
+    documents: {
+      list: () => request<T.VaultDocumentMeta[]>("GET", "/vault/documents"),
+      upload: async (file: Blob, meta: T.VaultDocumentUpload = {}): Promise<T.VaultDocumentMeta> => {
+        const body = new FormData();
+        body.append("file", file, "document"); // the server discards the name anyway
+        for (const [k, v] of Object.entries(meta)) if (v) body.append(k, v);
+        const res = await fetch("/api/vault/documents", { method: "POST", body });
+        if (!res.ok) throw new ApiError(res.status, await res.json().then((j) => j.detail, () => res.statusText));
+        const out = await res.json();
+        vaultListeners.forEach((fn) => fn());
+        return out;
+      },
+      /** The decrypted file (audited as a download). */
+      download: async (id: number, purpose?: string): Promise<{ blob: Blob; name: string }> => {
+        const res = await fetch(`/api/vault/documents/${id}/content${qs({ purpose })}`);
+        if (!res.ok) throw new ApiError(res.status, await res.json().then((j) => j.detail, () => res.statusText));
+        const name = /filename="([^"]+)"/.exec(res.headers.get("Content-Disposition") ?? "")?.[1] ?? `document-${id}`;
+        return { blob: await res.blob(), name };
+      },
+      remove: (id: number) => request<void>("DELETE", `/vault/documents/${id}`),
+    },
   },
   cases: {
     list: (procedure_id?: string) => request<T.Case[]>("GET", `/cases${qs({ procedure_id })}`),

@@ -133,6 +133,8 @@ Proposal for this scope:
 - **No value history in this scope.** Replacing a value overwrites it, and the Vault tab says so in the confirmation. History becomes its own issue.
 - **No `file` value type in this scope.** Remove `documents.id_scan` and `documents.photo` from the seeds and snapshots, and drop the `documents` namespace until there is (encrypted) file storage.
 
+**Update (#67): encrypted document store.** `vault_documents` holds non-secret metadata (`uuid`, `kind` = `upload` | `filled_form`, `mime_type`, `size`, `title`, `procedure_id`); the bytes are AES-GCM encrypted with the vault key in `DATA_DIR/files/<uuid>.bin`, with `document:<uuid>` as associated data. The user's file name is discarded; `title` comes from public data and passes the metadata lint. The `documents` namespace is back and `file` keys can be defined again: a `file` entry's value is a document id. `source = document` comes with `vault_entries.source_document_id`. Downloads are audited in `vault_audit` (`document_id`; `entry_id` is now nullable).
+
 ### 9. Snapshots and tests
 
 - Snapshot files may contain any key that passes the naming rules. Keys outside the seed list carry `label`, `description` and `value_type` inline, and load with `origin = snapshot`. Entries load with `source = snapshot`.

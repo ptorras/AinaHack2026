@@ -63,6 +63,9 @@ Each package is owned by one area label (`area:vault`, `area:workspace`…). Pac
 | POST | `/vault/entries` | Create entry `VaultEntryWrite` |
 | PATCH / DELETE | `/vault/entries/{id}` | Update / delete |
 | POST | `/vault/entries/{id}/reveal` | Show the value **to the UI** (user action, audited) |
+| GET / POST | `/vault/documents` | List stored documents (metadata, works locked) / upload multipart `file`, `kind`, `title`, `procedure_id` (#67) |
+| GET | `/vault/documents/{id}/content` | Decrypted file as an attachment (audited `download`) |
+| DELETE | `/vault/documents/{id}` | 409 while a `file` entry holds it |
 | GET / POST | `/vault/catalog` | Key definitions with `has_entry` → `VaultKeyDef[]` / define a key `VaultKeyCreate` (409 `{candidates}` on an existing id, 422 when metadata contains a value) |
 | GET | `/vault/catalog/search?q&k&value_type` | Keys a Catalan or Spanish label or description refers to → `KeyCandidate[]` (BM25 + embeddings, #85) |
 | POST | `/vault/catalog/suggest` | Key-naming agent (#86): `KeySuggestRequest {description, value_type?}` → `KeySuggestion` (`reuse` / `new` / `ask`, proposed `VaultKeyCreate`). Saves nothing; 422 when the description contains a value |

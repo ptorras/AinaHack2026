@@ -6,6 +6,7 @@ import { ApiError, api } from "../../api/client";
 import type { EntrySource, VaultKeyMeta } from "../../api/types";
 import { t } from "../../i18n/ca";
 import { DataGroup, DataRow } from "../fill/DataRow";
+import { downloadDocument } from "./DocumentsPanel";
 import { expiryState } from "./expiry";
 import { byNamespace, namespaceOf } from "./namespaces";
 
@@ -73,7 +74,9 @@ export function EntryTable({ entries, onEdit, onMerge, onChanged, onLocked }: {
                   </>
                 }
               >
-                <RevealCell id={e.id} onLocked={onLocked} />
+                {e.value_type === "file"
+                  ? <FileCell id={e.id} onLocked={onLocked} />
+                  : <RevealCell id={e.id} onLocked={onLocked} />}
               </DataRow>
             ))}
           </DataGroup>
@@ -97,6 +100,7 @@ const SOURCE_LABELS: Record<EntrySource, string> = {
   manual: t.sourceManual,
   snapshot: t.sourceSnapshot,
   form: t.sourceForm,
+  document: t.sourceDocument,
 };
 
 export function sourceLabel(source?: string | null): string {
@@ -148,4 +152,19 @@ export function RevealCell({ id, onLocked }: { id: number; onLocked: () => void 
       <button onClick={() => setValue(null)}>{t.hide}</button>
     </span>
   );
+}
+
+/** A `file` entry (#67): its value is a stored document's id. Reading it is audited like any
+ * reveal; the file is then downloaded (audited too). */
+function FileCell({ id, onLocked }: { id: number; onLocked: () => void }) {
+  async function download() {
+    try {
+      const { value } = await api.vault.reveal(id);
+      await downloadDocument(Number(value), onLocked);
+    } catch (err) {
+      if (err instanceof ApiError && err.locked) onLocked();
+      else alert(String(err));
+    }
+  }
+  return <button onClick={() => void download()}>{t.documentDownload}</button>;
 }

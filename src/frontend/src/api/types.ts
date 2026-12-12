@@ -146,10 +146,32 @@ export interface VaultKeyMeta {
   created_at: string;
   expires_at?: string | null;
   source?: string | null;
+  /** The stored document the value was read from, when source is "document" (#67). */
+  source_document_id?: number | null;
   has_value: boolean;
 }
 
-export type EntrySource = "manual" | "snapshot" | "form";
+export type EntrySource = "manual" | "snapshot" | "form" | "document";
+
+/** A file kept in the vault (#67). Nothing here is secret: the bytes are encrypted on disk and
+ * the title comes from public data, never from the user's file name. */
+export type DocumentKind = "upload" | "filled_form";
+export interface VaultDocumentMeta {
+  id: number;
+  kind: DocumentKind;
+  mime_type: string;
+  size: number;
+  title: string;
+  procedure_id?: string | null;
+  created_at: string;
+  download_name: string;
+}
+export interface VaultDocumentUpload {
+  kind?: DocumentKind;
+  /** From public data (form title, key label): never the file name. */
+  title?: string;
+  procedure_id?: string | null;
+}
 
 export interface VaultEntryWrite {
   key: string;
@@ -158,6 +180,8 @@ export interface VaultEntryWrite {
   value: string;
   expires_at?: string | null;
   source?: EntrySource;
+  /** Required when source is "document". */
+  source_document_id?: number | null;
   /** Define the key in the same call when it does not exist yet. */
   define?: VaultKeyCreate | null;
 }

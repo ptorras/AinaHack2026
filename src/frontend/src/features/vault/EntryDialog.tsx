@@ -5,16 +5,18 @@
 //   stored value revealable so the user can compare).
 // - "Tria-la del catàleg": pick a key that has no value yet.
 // Editing changes the value (blank = unchanged) and the expiry, matching VaultEntryUpdate.
-import { useMemo, useState, type FormEvent } from "react";
+import { useEffect, useMemo, useState, type FormEvent } from "react";
 import { ApiError, api } from "../../api/client";
 import type {
-  KeyCandidate, KeyCollision, KeySuggestion, ValueType, VaultEntryUpdate, VaultKeyCreate, VaultKeyDef, VaultKeyMeta,
+  KeyCandidate, KeyCollision, KeySuggestion, ValueType, VaultDocumentMeta, VaultEntryUpdate, VaultKeyCreate, VaultKeyDef,
+  VaultKeyMeta,
 } from "../../api/types";
 import { t } from "../../i18n/ca";
+import { documentTitle } from "./DocumentsPanel";
 import { RevealCell } from "./EntryTable";
 import { NAMESPACES, byNamespace } from "./namespaces";
 
-const VALUE_TYPES: ValueType[] = ["string", "number", "date", "boolean"];
+const VALUE_TYPES: ValueType[] = ["string", "number", "date", "boolean", "file"];
 const NEW = "__new__"; // the "it's different data" choice
 
 export function EntryDialog({ entry, initialKey, catalog, entries, onClose, onSaved, onLocked }: {
@@ -332,6 +334,7 @@ function ValueInput({ type, value, onChange, required, placeholder, autoFocus }:
   placeholder: string;
   autoFocus: boolean;
 }) {
+  if (type === "file") return <DocumentSelect value={value} onChange={onChange} required={required} />;
   if (type === "boolean") {
     return (
       <select value={value} required={required} autoFocus={autoFocus} onChange={(e) => onChange(e.target.value)}>
@@ -346,5 +349,24 @@ function ValueInput({ type, value, onChange, required, placeholder, autoFocus }:
     <input type={inputType} value={value} required={required} placeholder={placeholder}
       autoFocus={autoFocus} autoComplete="off" spellCheck={false}
       onChange={(e) => onChange(e.target.value)} />
+  );
+}
+
+/** A `file` value is a stored document's id (#67): pick one from the Documents list. */
+function DocumentSelect({ value, onChange, required }: { value: string; onChange: (v: string) => void; required: boolean }) {
+  const [docs, setDocs] = useState<VaultDocumentMeta[] | null>(null);
+  useEffect(() => {
+    api.vault.documents.list().then(setDocs, () => setDocs([]));
+  }, []);
+  if (docs && docs.length === 0) return <p className="hint">{t.documentNone}</p>;
+  return (
+    <select value={value} required={required} onChange={(e) => onChange(e.target.value)}>
+      <option value="">{t.documentPick}</option>
+      {(docs ?? []).map((d) => (
+        <option key={d.id} value={String(d.id)}>
+          {documentTitle(d)} · {new Date(d.created_at).toLocaleDateString("ca")}
+        </option>
+      ))}
+    </select>
   );
 }
