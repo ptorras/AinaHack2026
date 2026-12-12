@@ -9,6 +9,7 @@ uv sync                       # add --extra office for DOCX/XLSX filling
 uv run python -m app.catalogue.ingest   # load the bundled GenCat catalogue (app/catalogue/data)
 uv run python -m app.catalogue.embed    # optional: embed the procedures for hybrid search (~5 min)
 uv run python -m app.catalogue.eval_search   # search quality (R@5, R@10, MRR); --compare: BM25 vs hybrid
+uv run python -m app.agents.eval_finder      # procedure finder vs BM25 top 3 (calls the model API)
 uv run uvicorn app.main:app --reload    # http://localhost:8000/docs
 uv run pytest
 ```

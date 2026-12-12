@@ -77,8 +77,11 @@ def tool(
     return decorator
 
 
-def schemas() -> list[dict[str, Any]]:
-    return [t.schema() for t in REGISTRY.values()]
+def schemas(names: list[str] | None = None) -> list[dict[str, Any]]:
+    """Tool schemas for `tools=`: all of them, or only `names` (a chat scope's toolset)."""
+    if names is None:
+        return [t.schema() for t in REGISTRY.values()]
+    return [REGISTRY[n].schema() for n in names if n in REGISTRY]
 
 
 @dataclass
@@ -240,6 +243,20 @@ def get_flow(procedure_id: str, modality_id: str | None = None):
 
 
 @tool(
+    "find_procedure",
+    "Find the procedure for a request in the user's own words (e.g. 'Ha mort el meu pare'). Runs "
+    "several literal searches with official wording and returns up to 3 procedures with their "
+    "official URL and why each fits, or a clarifying question when the request is ambiguous. "
+    "Prefer it to search_procedures for requests that do not name the procedure.",
+    _obj({"request": {"type": "string", "description": "The user's request, as written"}}, ["request"]),
+)
+def find_procedure(request: str):
+    from app.agents.procedure_finder import find_procedure as run
+
+    return run(request)
+
+
+@tool(
     "list_vault_keys",
     "Which personal data keys the user has stored (e.g. identitat.nif), with expiry. "
     "Never returns the values themselves.",
@@ -377,3 +394,23 @@ def ui_set_step_status(step_id: str, status: str):
 def ui_open_fill(form_ref: dict[str, Any], step_id: str | None = None):
     form = FormRef.model_validate(form_ref)
     return _ui(UIActionType.OPEN_FILL, form_ref=form.model_dump(exclude_none=True), step_id=step_id)
+
+
+@tool(
+    "ui_leave_scope",
+    "Move the user out of the current conversation when the request belongs elsewhere: "
+    "to='procedure' closes the open form and goes back to its procedure; to='discovery' closes "
+    "the procedure to search for another one. Use it instead of handling an out-of-scope request.",
+    _obj(
+        {
+            "to": {"type": "string", "enum": ["procedure", "discovery"]},
+            "reason": {"type": "string", "description": "Short Catalan explanation for the user"},
+        },
+        ["to"],
+    ),
+    ui_action=UIActionType.LEAVE_SCOPE,
+)
+def ui_leave_scope(to: str, reason: str | None = None):
+    if to not in ("procedure", "discovery"):
+        raise ValueError(f"unknown scope {to!r}")
+    return _ui(UIActionType.LEAVE_SCOPE, to=to, reason=reason)

@@ -63,6 +63,7 @@ label.check input { width: auto; }
 
 /* TEMPORARY demo answer (#50) */
 .chat-header { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.chat-scope { color: #666; margin-right: auto; }
 .demo-trigger { border: 1px dashed #999; background: #fffbe6; border-radius: 6px; padding: 4px 8px; cursor: pointer; }
 .demo-cards { display: flex; flex-direction: column; gap: 8px; margin-top: 8px; white-space: normal; }
 .demo-card { background: #fff; border: 1px solid #ddd; border-radius: 8px; padding: 8px; display: flex; flex-direction: column; gap: 4px; }
@@ -146,6 +147,8 @@ button.demo-button { cursor: pointer; font: inherit; }
 .messages.ask-block { background: #fffdf6; border-radius: 8px; padding: 4px; }
 .data-row-actions button.ask { font-weight: 700; color: #8a5a00; }
 .data-row-actions button.ask.on { background: #fff1d6; border-color: #f0c000; }
+.msg.pending { color: #777; font-style: italic; }
+.msg a { overflow-wrap: anywhere; }
 
 /* Vault: Nova dada (#87) */
 .segmented { display: flex; gap: 0; }

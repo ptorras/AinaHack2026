@@ -19,6 +19,28 @@ export interface CategoryNode {
   children: CategoryNode[];
 }
 
+/** Procedure finder (#93): POST /procedures/find. */
+export interface FoundProcedure {
+  id: string;
+  title: string;
+  url: string | null;
+  reason: string;
+}
+
+export interface FinderSearch {
+  query: string;
+  tipus: string | null;
+  profile: string | null;
+  results: string[];
+}
+
+export interface FinderResult {
+  procedures: FoundProcedure[];
+  question: string | null;
+  searches: FinderSearch[];
+  fallback: "model_unavailable" | "no_answer" | null;
+}
+
 export type ChannelKind =
   | "internet" | "presencial" | "videoatencio" | "telefonic" | "email" | "postal" | "mobil";
 
@@ -256,7 +278,10 @@ export interface WorkspaceContext {
 
 export type UIActionType =
   | "select_procedure" | "select_step" | "set_filters"
-  | "set_step_status" | "open_fill" | "request_missing_value";
+  | "set_step_status" | "open_fill" | "request_missing_value" | "leave_scope";
+
+/** Conversation scope of a /chat request (#20), derived from the context; see threadKey(). */
+export type ChatScope = "discovery" | "procedure" | "fill";
 
 export interface UIAction { type: UIActionType; payload: Record<string, unknown> }
 
@@ -265,7 +290,8 @@ export interface ChatMessage {
   content: string;
   procedure_id?: string | null;
   step_id?: string | null;
+  thread?: string | null; // discovery | proc:<id> | fill:<ref> | field:<ref>#<field_id>
 }
 
 export interface ChatRequest { message: string; context: WorkspaceContext; history: ChatMessage[] }
-export interface ChatResponse { message: ChatMessage; ui_actions: UIAction[]; redacted: boolean }
+export interface ChatResponse { message: ChatMessage; ui_actions: UIAction[]; scope: ChatScope; redacted: boolean }

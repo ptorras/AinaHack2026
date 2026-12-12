@@ -13,6 +13,17 @@ import { RevealCell } from "../vault/EntryTable";
 import { DataGroup, DataRow } from "./DataRow";
 import { FieldInput } from "./FieldInput";
 
+// In-flight requests by key: the same request made twice while pending is sent once.
+const inflight = new Map<string, Promise<unknown>>();
+function shared<T>(key: string, make: () => Promise<T>): Promise<T> {
+  let p = inflight.get(key) as Promise<T> | undefined;
+  if (!p) {
+    p = make().finally(() => setTimeout(() => inflight.delete(key), 1000));
+    inflight.set(key, p);
+  }
+  return p;
+}
+
 const STATUS_LABEL: Record<FillFieldStatus, string> = {
   autofill: t.fillFromVault,
   missing_value: t.fillToFill,
@@ -52,23 +63,26 @@ export function FillPanel({
 
   const session = fill?.form.ref === form.ref ? fill : null;
 
-  // Map the fields to vault keys (#21), then ask for plain-language help (#78).
+  // Map the fields to vault keys (#21) and ask for plain-language help (#78) at the same time:
+  // the explanations don't depend on the plan. Requests are shared while in flight, so React's
+  // dev double-mount (StrictMode) or a quick re-render doesn't send each LLM call twice.
   useEffect(() => {
     let cancelled = false;
     setError(null);
     if (!fields.length) return;
-    (async () => {
-      const plan = await api.forms.map(form, fields);
-      if (cancelled) return;
-      startFill(form, fields, plan);
-      setExplaining(true);
-      try {
-        const { explanations } = await api.forms.explain({ form, fields, procedure_title: title });
-        if (!cancelled) setExplanations(explanations);
-      } finally {
-        if (!cancelled) setExplaining(false);
-      }
-    })().catch((e) => !cancelled && setError(String(e.message ?? e)));
+    const key = `${form.ref}|${fields.length}`;
+    const plan = shared(`map|${key}`, () => api.forms.map(form, fields));
+    const help = shared(`explain|${key}`, () => api.forms.explain({ form, fields, procedure_title: title }));
+    plan
+      .then((p) => {
+        if (cancelled) return;
+        startFill(form, fields, p);
+        // Explanations may have arrived first: apply them once the session exists.
+        setExplaining(true);
+        return help.then(({ explanations }) => !cancelled && setExplanations(explanations));
+      })
+      .catch((e) => !cancelled && setError(String(e.message ?? e)))
+      .finally(() => !cancelled && setExplaining(false));
     return () => {
       cancelled = true;
     };

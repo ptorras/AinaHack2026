@@ -57,6 +57,7 @@ Each package is owned by one area label (`area:vault`, `area:workspace`…). Pac
 | GET | `/procedures/categories` | Category tree → `CategoryNode[]` |
 | GET | `/procedures/{id}` | Full procedure with modalities and steps → `ProcedureDetail` |
 | GET | `/procedures/{id}/flow?modality=` | Structured flow (D1) → `ProcedureFlow` |
+| POST | `/procedures/find` | Procedure finder (#93): `FindRequest` (a request in the user's own words) → `FinderResult` (up to 3 procedures with official URL and reason, or a clarifying question) |
 | POST | `/vault/unlock` | `{password}` → session token (also `/vault/lock`, `/vault/status`) |
 | GET | `/vault/keys` | Key metadata only → `VaultKeyMeta[]` |
 | POST | `/vault/entries` | Create entry `VaultEntryWrite` |
@@ -94,7 +95,7 @@ Each package is owned by one area label (`area:vault`, `area:workspace`…). Pac
 
 ### Agent tools (function calling, D4)
 
-`search_procedures(query, filters)`, `get_procedure(id)`, `get_flow(id, modality)`, `list_vault_keys()`, `propose_fill_plan(form_ref)`, `request_missing_values(field_ids, reason?)`, plus one `ui_*` tool per `UIAction`. No tool returns a vault value. The chat loop passes the request's `WorkspaceContext` to `tools.call(..., context=)`. Tools read it with `current_context()`, and it is never a tool parameter.
+`search_procedures(query, filters)`, `find_procedure(request)` (#93: an LLM loop of literal searches for requests in the user's own words), `get_procedure(id)`, `get_flow(id, modality)`, `list_vault_keys()`, `propose_fill_plan(form_ref)`, `request_missing_values(field_ids, reason?)`, plus one `ui_*` tool per `UIAction`. No tool returns a vault value. The chat loop passes the request's `WorkspaceContext` to `tools.call(..., context=)`. Tools read it with `current_context()`, and it is never a tool parameter.
 
 ### Extension ↔ backend
 

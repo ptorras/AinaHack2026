@@ -22,7 +22,7 @@ from app.schemas import FieldAnswer, FieldQuestion, FormField, FormRef
 
 log = logging.getLogger(__name__)
 
-BATCH = 40  # fields per LLM call: big XFA forms have 100+
+BATCH = 20  # fields per LLM call, run in parallel (llm.PARALLEL): big XFA forms have 100+
 MAX_LEN = 300
 
 # (form ref, field_id, label, context) → explanation. In memory: rebuilt cheaply, no personal data.
@@ -106,13 +106,19 @@ def explain(form: FormRef, fields: list[FormField], procedure: str | None = None
     todo = [f for f in fields if f.field_id not in out]
     if not todo or not get_settings().llm_api_key:
         return out
+    from app.agents import llm
+
     by_id = {f.field_id: f for f in todo}
-    for i in range(0, len(todo), BATCH):
+
+    def batch(chunk: list[FormField]) -> _Out | None:
         try:
-            res = _ask(todo[i : i + BATCH], procedure)
+            return _ask(chunk, procedure)
         except Exception:  # network or API errors: the panel works without explanations
             log.exception("field_help: LLM call failed")
-            continue
+            return None
+
+    chunks = [todo[i : i + BATCH] for i in range(0, len(todo), BATCH)]
+    for res in llm.parallel_map(batch, chunks):
         for it in res.items if res else []:
             f = by_id.get(it.field_id)
             text = " ".join(it.explanation.split())[:MAX_LEN]
@@ -122,39 +128,82 @@ def explain(form: FormRef, fields: list[FormField], procedure: str | None = None
     return out
 
 
-_ASK_SYSTEM = """Ajudes una persona a omplir UN camp d'un formulari de l'administració catalana. \
-Respon en català planer, breu (màxim 80 paraules), parlant de tu.
+_ASK_SYSTEM = """Ets un assistent d'accessibilitat per omplir formularis de l'administració \
+catalana. Ajudes persones que potser no han fet mai aquest tràmit, que tenen poca experiència \
+digital o dificultats de lectura. Parles d'UN camp o document del formulari.
 
-Regles:
-- Parla només d'aquest camp i del tràmit; si et pregunten una altra cosa, digues-ho amablement.
-- No demanis mai dades personals ni les repeteixis. Si en veus de substituïdes per [NIF], [IBAN], \
-etc., és que s'han amagat per privadesa: no les necessites per respondre.
-- La persona escriu el valor al panell d'emplenat, mai al xat.
-- Si no n'estàs segur, digues-ho i recomana consultar la informació oficial del tràmit o \
-l'organisme. No inventis requisits ni terminis."""
+Com escrius:
+- Català planer, parlant de tu. Frases curtes i paraules comunes.
+- Explica cada sigla o terme tècnic la primera vegada (per exemple: "entitat financera, és a \
+dir, el teu banc"; "IBAN, el número del teu compte bancari, que comença per ES").
+- Text pla, sense markdown: res de **, # ni taules. Per a llistes, línies que comencin amb "• ".
+
+Què pots dir:
+- Del camp: fes servir tot el que diu l'etiqueta i el context: condicions ("només si..."), \
+models, segells, dades que han de coincidir, enllaços. Copia els enllaços exactament com hi surten.
+- Preguntes generals relacionades amb omplir aquest camp o fer el tràmit (què és el DNI, un \
+IBAN, un certificat, els diners, un segell bancari, on es demana o es renova un document habitual \
+com el DNI...): \
+respon amb el teu coneixement general, de manera senzilla i amb un exemple. "On es demana X" \
+vol dir on s'aconsegueix aquell document, no on surt al formulari. No cal que surti al \
+text del camp.
+- Preguntes que no tenen res a veure amb el formulari ni amb el tràmit (dinosaures, esports, \
+receptes...): no les responguis. Digues amablement, en una frase, que només pots ajudar amb aquest \
+camp i el tràmit, i convida a preguntar-ne.
+- Del tràmit concret (terminis, requisits, imports, oficines, telèfons o enllaços d'aquest \
+procediment): només el que surti al text; no ho inventis. Si no hi surt, digues-ho i a qui ho \
+pot preguntar (l'organisme del tràmit, el banc, l'ajuntament...).
+
+Privadesa:
+- No demanis mai dades personals ni les repeteixis. Si veus [NIF], [IBAN], etc., s'han amagat \
+per privadesa: no les necessites.
+- La persona escriu el valor al panell d'emplenat del formulari, mai al xat.
+
+Conversa (preguntes després de la primera ajuda):
+- Contesta NOMÉS la pregunta nova, de manera directa: comença per la resposta (sí, no, el què, \
+el com). Si és senzilla, 2 o 3 frases; si cal, passos amb "• ", fins a unes 150 paraules.
+- No repeteixis el que ja has explicat ni l'explicació del camp: la persona ja ho ha llegit. Si \
+et demana què vol dir, explica-ho amb altres paraules i un exemple concret.
+- Si és una dada del tràmit que no surt al text, digues-ho en una frase i a qui ho pot preguntar."""
+
+# Sent instead of a user question when the "?" opens (#80): the first, automatic help.
+_INTRO = """Explica'm aquest camp perquè el pugui omplir encara que no hagi fet mai aquest tràmit. \
+Fes servir aquests apartats, cadascun en una línia que comenci pel títol seguit de dos punts, i \
+omet els que no apliquin:
+Què és: què demana, en paraules senzilles.
+Cal aportar-ho?: si el text diu que només cal en alguns casos, explica quins.
+On trobar-ho o com aconseguir-ho: en quin document surt, qui te'l dona o on es demana, i els \
+enllaços que surtin al text.
+Com omplir-ho: els passos, en llista amb "• ".
+Compte amb: errors habituals o requisits (segells, signatures, dades que han de coincidir, format).
+Si tens dubtes: a qui ho pots preguntar.
+Màxim unes 200 paraules. Acaba amb una frase curta convidant-me a preguntar el que no quedi clar."""
 
 
 def ask(q: FieldQuestion) -> FieldAnswer:
-    """One answer about one field. The question and earlier turns are redacted first (D7)."""
+    """One answer about one field. The question and earlier turns are redacted first (D7).
+    An empty question asks for the automatic first help shown when the "?" opens (#80)."""
     from app.agents import llm
     from app.config import get_settings
 
-    question, redacted = redact(q.question)
+    intro = not q.question.strip()
+    question, redacted = (_INTRO, False) if intro else redact(q.question)
     if not get_settings().llm_api_key:
         return FieldAnswer(answer="", redacted=redacted, error="llm_unavailable")
-    f = q.field
     about = {
         "procediment": q.procedure_title or "",
-        "camp": f.model_dump(
+        "camp": q.field.model_dump(
             include={"label", "field_type", "context", "options"}, exclude_none=True
         ),
-        "explicacio": q.explanation or "",
     }
-    messages = [
-        {"role": "system", "content": _ASK_SYSTEM},
-        {"role": "user", "content": "Camp: " + json.dumps(about, ensure_ascii=False)},
-        {"role": "assistant", "content": "D'acord. Quina és la teva pregunta sobre aquest camp?"},
-    ]
+    # The short explanation only seeds the first help: on follow-ups the small model tends to
+    # repeat it (and its own first answer) instead of answering the new question.
+    if intro and q.explanation:
+        about["explicacio"] = q.explanation
+    # The field goes in the system prompt and each question is sent as typed, so the history
+    # reads as a normal conversation.
+    camp = "Camp del formulari: " + json.dumps(about, ensure_ascii=False)
+    messages = [{"role": "system", "content": f"{_ASK_SYSTEM}\n\n{camp}"}]
     for m in q.history[-6:]:
         messages.append({"role": m.role, "content": redact(m.content)[0]})
     messages.append({"role": "user", "content": question})
