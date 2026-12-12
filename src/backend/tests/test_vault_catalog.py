@@ -119,7 +119,7 @@ def test_values_in_metadata_are_refused():
 def test_invalid_definitions():
     with client(unlock=False) as c:
         for bad in ({**MATRICULA, "namespace": "cotxe"}, {**MATRICULA, "name": "de la"},
-                    {**MATRICULA, "value_type": "file"}, {**MATRICULA, "label": ""}):
+                    {**MATRICULA, "label": ""}):
             assert c.post("/api/vault/catalog", json=bad).status_code == 422, bad
 
 

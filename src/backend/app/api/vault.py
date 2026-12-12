@@ -1,6 +1,10 @@
-from fastapi import APIRouter, HTTPException, Query
+from typing import Annotated
+from urllib.parse import quote
+
+from fastapi import APIRouter, File, Form, HTTPException, Query, Response, UploadFile
 
 from app.schemas import (
+    DocumentKind,
     KeyCandidate,
     KeySuggestion,
     KeySuggestRequest,
@@ -8,6 +12,7 @@ from app.schemas import (
     TaxonomyKey,
     UnlockRequest,
     ValueType,
+    VaultDocumentMeta,
     VaultEntryUpdate,
     VaultEntryWrite,
     VaultKeyAliasAdd,
@@ -18,7 +23,7 @@ from app.schemas import (
     VaultKeyPatch,
     VaultStatus,
 )
-from app.vault import catalog, service, session
+from app.vault import catalog, documents, service, session
 
 router = APIRouter(prefix="/vault", tags=["vault"])
 
@@ -128,3 +133,47 @@ def delete(entry_id: int):
 @router.post("/entries/{entry_id}/reveal", response_model=RevealedValue)
 def reveal(entry_id: int):
     return service.reveal(entry_id)
+
+
+# --- documents (#67) ------------------------------------------------------------------------
+
+
+@router.get("/documents", response_model=list[VaultDocumentMeta])
+def documents_list():
+    """Stored documents, newest first. Metadata only (nothing in it is secret); works while locked."""
+    return documents.list_documents()
+
+
+@router.post("/documents", response_model=VaultDocumentMeta, status_code=201)
+async def documents_upload(
+    file: Annotated[UploadFile, File()],
+    kind: Annotated[DocumentKind, Form()] = "upload",
+    title: Annotated[str, Form(description="From public data (form title, key label); never the file name")] = "",
+    procedure_id: Annotated[str | None, Form()] = None,
+):
+    """Encrypt and keep a file (PDF or image, up to 20 MB). The uploaded file name is discarded.
+    423 while locked; 422 for an unsupported, empty or too large file, or a title with a value."""
+    data = await file.read(documents.MAX_BYTES + 1)
+    return documents.store(data, file.content_type or "", kind, title, procedure_id)
+
+
+@router.get("/documents/{document_id}", response_model=VaultDocumentMeta)
+def documents_get(document_id: int):
+    return documents.get(document_id)
+
+
+@router.get("/documents/{document_id}/content")
+def documents_content(document_id: int, purpose: str = "vault-tab"):
+    """The decrypted file, as an attachment. Audited as `download`; 423 while locked."""
+    meta, data = documents.read(document_id, purpose)
+    name = meta.download_name
+    return Response(data, media_type=meta.mime_type, headers={
+        "Content-Disposition": f"attachment; filename=\"{name}\"; filename*=UTF-8''{quote(name)}",
+        "Cache-Control": "no-store",
+    })
+
+
+@router.delete("/documents/{document_id}", status_code=204)
+def documents_delete(document_id: int):
+    """409 while a `file` vault entry holds the document."""
+    documents.delete(document_id)

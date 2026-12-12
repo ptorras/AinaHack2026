@@ -59,6 +59,7 @@ def _meta(row: VaultEntry, key: VaultKey | None) -> VaultKeyMeta:
         created_at=row.created_at.replace(tzinfo=UTC),
         expires_at=row.expires_at,
         source=row.source,
+        source_document_id=row.source_document_id,
         has_value=bool(row.value_ciphertext),
     )
 
@@ -74,8 +75,19 @@ def _encrypt(key: bytes, row_key: str, value: str) -> bytes:
     return crypto.encrypt(key, value.encode("utf-8"), crypto.entry_ad(row_key))
 
 
-def _decrypt(key: bytes, row: VaultEntry) -> str:
+def decrypt_value(key: bytes, row: VaultEntry) -> str:
     return crypto.decrypt(key, row.value_ciphertext, crypto.entry_ad(row.key)).decode()
+
+
+_decrypt = decrypt_value
+
+
+def _check_value(db: Session, value_type: str, value: str) -> None:
+    """A `file` value is the id of a stored document (#67)."""
+    from app.vault import documents
+
+    if value_type == "file" and not (value.isdigit() and documents.exists(db, int(value))):
+        raise InvalidEntry("El valor d'una dada de tipus fitxer ha de ser un document del dipòsit")
 
 
 def _audit(db: Session, entry_id: int, action: str, purpose: str = "") -> None:
@@ -137,6 +149,12 @@ def create(entry: VaultEntryWrite) -> VaultKeyMeta:
                                f"no {entry.value_type.value}")
         if db.scalars(select(VaultEntry.id).where(VaultEntry.key == definition.key)).first() is not None:
             raise EntryExists(f"Ja hi ha una dada amb la clau {definition.key}")
+        _check_value(db, definition.value_type, entry.value)
+        if entry.source_document_id is not None:
+            from app.vault import documents
+
+            if not documents.exists(db, entry.source_document_id):
+                raise InvalidEntry(f"No hi ha cap document {entry.source_document_id} al dipòsit")
         now = _now()
         row = VaultEntry(
             key=definition.key,
@@ -146,6 +164,7 @@ def create(entry: VaultEntryWrite) -> VaultKeyMeta:
             updated_at=now,
             expires_at=entry.expires_at,
             source=entry.source,
+            source_document_id=entry.source_document_id,
         )
         db.add(row)
         db.commit()
@@ -159,6 +178,7 @@ def update(entry_id: int, patch: VaultEntryUpdate) -> VaultKeyMeta:
     with AppSession() as db:
         row = _get(db, entry_id)
         if "value" in fields and patch.value is not None:
+            _check_value(db, row.value_type, patch.value)
             row.value_ciphertext = _encrypt(key, row.key, patch.value)
         if "expires_at" in fields:
             row.expires_at = patch.expires_at
