@@ -10,7 +10,8 @@ Resolution order for (procedure_id, modality_id):
 A raw flow has one node per dataset step, linked in order. Its requirements come only from the
 step's channels, never from free text, so it states nothing the dataset does not:
 - a channel with a form link: FORM, with the format guessed from the link;
-- an online channel with a link and no form: FORM, format `web` (online submission);
+- an online channel with a link and no form: FORM, format `web` (online submission), unless the
+  link is a document (.docx, .pdf…): then that format, named after the file (#106);
 - an in-person channel without a form: IN_PERSON;
 - any other channel (phone, email, post, video, mobile): INFO.
 A node is FORM if it has a form, IN_PERSON if all its channels are in person, INFO otherwise.
@@ -18,6 +19,7 @@ A node is FORM if it has a form, IN_PERSON if all its channels are in person, IN
 
 import re
 from pathlib import Path
+from urllib.parse import unquote, urlsplit
 
 from app.schemas import (
     Channel,
@@ -62,6 +64,15 @@ def guess_form_format(url: str) -> str:
     return "web" if found else "unknown"
 
 
+_DOCUMENT_FORMATS = set(_FORMATS.values())
+
+
+def _file_name(url: str) -> str:
+    """The last path segment of a link (`A1316.docx`), or "" for a query-only link."""
+    name = urlsplit(url).path.rstrip("/").rsplit("/", 1)[-1]
+    return unquote(name) if _EXTENSION.search(name.lower()) else ""
+
+
 def _requirement(step: Step, n: int, channel: Channel) -> Requirement:
     rid = f"{step.id}.{n}"
     label = CHANNEL_LABELS.get(channel.kind, channel.kind)
@@ -76,13 +87,16 @@ def _requirement(step: Step, n: int, channel: Channel) -> Requirement:
             submit_to=label,
         )
     if channel.kind == "internet" and channel.url:
+        # Many "online" channels link a form to download (e.g. .../A1316.docx), not a portal.
+        fmt = guess_form_format(channel.url)
+        document = fmt in _DOCUMENT_FORMATS
         return Requirement(
             id=rid,
             kind=RequirementKind.FORM,
-            title="Tramitació en línia",
+            title=_file_name(channel.url) or "Formulari" if document else "Tramitació en línia",
             description=channel.description,
             form_url=channel.url,
-            form_format="web",
+            form_format=fmt if document else "web",
             submit_to=label,
         )
     kind = RequirementKind.IN_PERSON if channel.kind == "presencial" else RequirementKind.INFO
