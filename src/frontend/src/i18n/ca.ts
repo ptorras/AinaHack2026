@@ -5,6 +5,16 @@ export const t = {
   tabVault: "Dipòsit de Dades",
   chatTitle: "Parla amb l'Agent",
   chatPlaceholder: "Escriu la teva pregunta…",
+  // Progress of a chat turn (#112): shown until the answer starts arriving.
+  chatThinking: "Pensant",
+  chatTool: {
+    find_procedure: "Cercant tràmits",
+    get_procedure: "Consultant el tràmit",
+    get_flow: "Revisant els passos del tràmit",
+    request_missing_values: "Revisant els camps que falten",
+    list_vault_keys: "Consultant quines dades tens a la Caixa forta",
+  } as Record<string, string>,
+  chatToolUi: "Actualitzant la pantalla",
   // Scoped threads (#20): shown (not sent to the agent) when a thread has no messages yet.
   threadGreeting: {
     discovery: "Explica'm què necessites fer i et busco el tràmit adequat.",
