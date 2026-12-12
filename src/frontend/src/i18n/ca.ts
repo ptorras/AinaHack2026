@@ -236,6 +236,11 @@ export const t = {
   mapError: "No s'ha pogut analitzar el formulari",
   mapClose: "Tanca",
   mapAnalysing: "Analitzant…",
+  // Tràmit tabs (#142)
+  tabsLabel: "Tràmits oberts",
+  tabsNew: "Nou tràmit",
+  tabsClose: (name: string) => `Tanca «${name}»`,
+  tabsWaiting: "Esperant la resposta del xat…",
   procBack: "Torna a la cerca",
   procOfficialPage: "Pàgina oficial",
   procOnline: "Fes-lo en línia",

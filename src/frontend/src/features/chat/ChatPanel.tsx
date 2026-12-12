@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import { api } from "../../api/client";
 import { t } from "../../i18n/ca";
+import { useSessions } from "../../state/sessions";
 import {
   fieldThreadKey,
   sectionProgress,
@@ -19,6 +20,11 @@ export function ChatPanel() {
   const state = useWorkspace();
   const [draft, setDraft] = useState("");
   const [busy, setBusy] = useState(false);
+  // While a reply streams into this session, the tràmit tabs wait (#142).
+  useEffect(() => {
+    useSessions.getState().setChatBusy(busy);
+    return () => useSessions.getState().setChatBusy(false);
+  }, [busy]);
   const askField = state.askField;
   const preparing = state.guiding !== null && state.guiding === (state.fill?.form.ref ?? state.fillLoad?.ref);
   const askedField = askField ? state.fill?.fields.find((f) => f.field_id === askField) : undefined;

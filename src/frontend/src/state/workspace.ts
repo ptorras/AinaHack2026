@@ -258,8 +258,9 @@ const NO_FILL = {
   askField: null,
 };
 
-export const useWorkspace = create<WorkspaceState>((set, get) => ({
-  tab: "workspace",
+/** A tràmit session's starting state (#142): what a fresh app, or a new tràmit tab, begins with.
+ * Everything here belongs to one tab; `tab` (Espai / Dipòsit) and the vault stay global. */
+export const INITIAL_SESSION = {
   procedureId: null,
   modalityId: null,
   stepId: null,
@@ -273,6 +274,11 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
   pdfForm: null,
   mapping: null,
   ...NO_FILL,
+} satisfies Partial<WorkspaceState>;
+
+export const useWorkspace = create<WorkspaceState>((set, get) => ({
+  tab: "workspace",
+  ...INITIAL_SESSION,
 
   setTab: (tab) => set({ tab }),
   selectProcedure: (procedureId, modalityId = null) =>

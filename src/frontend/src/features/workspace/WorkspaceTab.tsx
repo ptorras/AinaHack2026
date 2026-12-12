@@ -21,6 +21,8 @@ export function WorkspaceTab() {
     if (url) openPdf({ url, title: decodeURIComponent(url.split("/").pop() || "form.pdf") });
     const procedure = params.get("procedure");
     if (procedure) useWorkspace.getState().selectProcedure(procedure);
+    // Once only: the workspace remounts per tràmit tab (#142), and a new tab must start empty.
+    if (url || procedure) history.replaceState(null, "", location.pathname);
   }, [openPdf]);
 
   if (web) return <WebFrame {...web} />;

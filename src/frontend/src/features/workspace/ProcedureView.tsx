@@ -7,6 +7,7 @@ import { api } from "../../api/client";
 import type { ProcedureDetail, ProcedureFlow, ProcedureForm, RelatedProcedure } from "../../api/types";
 import { t } from "../../i18n/ca";
 import { useWorkspace } from "../../state/workspace";
+import { useSessions } from "../../state/sessions";
 import { FlowGraph, graphable } from "./FlowGraph";
 
 export function ProcedureView({ procedureId }: { procedureId: string }) {
@@ -23,7 +24,10 @@ export function ProcedureView({ procedureId }: { procedureId: string }) {
     setError(null);
     setFailed(null);
     setFlows(null);
-    api.procedures.get(procedureId).then(setDetail, (e) => setError(String(e)));
+    api.procedures.get(procedureId).then((d) => {
+      setDetail(d);
+      useSessions.getState().nameActive(d.title); // the tràmit tab takes its name (#142)
+    }, (e) => setError(String(e)));
     // The graph is extra: without flows the view still shows its lists.
     api.procedures.flows(procedureId).then(setFlows, () => setFlows([]));
   }, [procedureId]);
