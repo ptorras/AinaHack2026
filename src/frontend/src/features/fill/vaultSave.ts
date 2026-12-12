@@ -1,5 +1,5 @@
-// Saving form answers to the vault (#72): the pipeline shared by a row's own "Desa al dipòsit"
-// button and the "Desa-les totes" card. Per answered field that the vault didn't fill:
+// Saving form answers to the vault (#72). Each new answer has a "Desa al dipòsit" box, unticked:
+// many fields are not worth keeping. The save bar saves the ticked ones. Per ticked field:
 //   1. target key: the plan's key (missing_value, plain `{key}` slot), or the key-naming agent's
 //      answer for an unmapped field (POST /vault/catalog/suggest with the field's label and
 //      context only, never the value): reuse | new | ask (design/backend/vault-keys.md §3, §5);
@@ -8,7 +8,8 @@
 //   4. the value is written through the vault API: create (source "form"), or update when the
 //      user chose to replace the key's current value;
 //   5. an unmapped field's label becomes an alias of the key, so the next mapping matches it.
-// A row needs the user when the agent asks, the key already has a value, or the value doesn't fit.
+// A ticked row needs the user when the agent asks, the key already has a value, or the value
+// doesn't fit; it then stays ticked and shows what is missing.
 // This store holds metadata and decisions only; the values stay in the fill store.
 import { create } from "zustand";
 import { ApiError, api } from "../../api/client";
@@ -110,7 +111,7 @@ interface VaultSaveState {
   catalog: Map<string, VaultKeyDef> | null;
   entries: Map<string, VaultKeyMeta>; // keys that hold a value
   naming: Record<string, Naming>;
-  open: string[]; // rows showing their save choices
+  checked: string[]; // rows ticked "Desa al dipòsit": the save bar saves these
   replace: string[]; // rows whose key value the user chose to overwrite
   busy: string[]; // rows being saved
   errors: Record<string, string>;
@@ -121,16 +122,16 @@ interface VaultSaveState {
   /** Ask the naming agent about these unmapped fields (once each). */
   suggest: (fields: FormField[]) => Promise<void>;
   resolve: (c: SaveCandidate) => Resolved;
-  setOpen: (id: string, on: boolean) => void;
+  /** Tick or untick a row. Ticking loads the catalogue and, for an unmapped field, asks the
+   * naming agent, so the row can show where its value would go before anything is saved. */
+  setChecked: (id: string, on: boolean) => void;
   setChoice: (id: string, choice: string) => void;
   setLabel: (id: string, label: string) => void;
   setReplace: (id: string, on: boolean) => void;
-  /** The row's button: save it if nothing needs deciding, otherwise open its choices. */
-  saveOrOpen: (id: string) => Promise<void>;
   /** Save one field now (the user confirmed its choices). True when saved. */
   save: (id: string) => Promise<boolean>;
-  /** Save every candidate that needs no decision; open the others. Returns both counts. */
-  saveAll: () => Promise<{ saved: number; review: string[] }>;
+  /** Save the ticked rows that are ready; the others stay ticked, showing what they need. */
+  saveChecked: () => Promise<{ saved: number; review: string[] }>;
   unlocked: () => void;
 }
 
@@ -164,7 +165,7 @@ export const useVaultSave = create<VaultSaveState>((set, get) => {
         const n = s.naming[id];
         if (n?.state !== "ready") return {};
         const suggestion = { ...n.suggestion, decision: "ask" as const, candidates: [...n.suggestion.candidates, ...found] };
-        return { naming: { ...s.naming, [id]: { ...n, suggestion, choice: null } }, open: [...new Set([...s.open, id])] };
+        return { naming: { ...s.naming, [id]: { ...n, suggestion, choice: null } } };
       });
       setError(id, t.keyCollision);
       return null;
@@ -176,7 +177,7 @@ export const useVaultSave = create<VaultSaveState>((set, get) => {
     catalog: null,
     entries: new Map(),
     naming: {},
-    open: [],
+    checked: [],
     replace: [],
     busy: [],
     errors: {},
@@ -184,7 +185,7 @@ export const useVaultSave = create<VaultSaveState>((set, get) => {
 
     load: async (force = false) => {
       const ref = session()?.form.ref ?? null;
-      if (ref !== get().ref) set({ ref, catalog: null, naming: {}, open: [], replace: [], busy: [], errors: {} });
+      if (ref !== get().ref) set({ ref, catalog: null, naming: {}, checked: [], replace: [], busy: [], errors: {} });
       if (get().catalog && !force) return true;
       try {
         const [defs, metas] = await Promise.all([api.vault.catalog(), api.vault.keys()]);
@@ -247,7 +248,15 @@ export const useVaultSave = create<VaultSaveState>((set, get) => {
       return { target, value, existing, ready: true, needs: null };
     },
 
-    setOpen: (id, on) => set((s) => ({ open: on ? [...new Set([...s.open, id])] : s.open.filter((x) => x !== id) })),
+    setChecked: (id, on) => {
+      set((s) => ({ checked: on ? [...new Set([...s.checked, id])] : s.checked.filter((x) => x !== id) }));
+      if (!on) return setError(id, null);
+      const fill = session();
+      const c = fill && candidateFor(fill, id);
+      void get().load().then((ok) => {
+        if (ok && c && !c.key) void get().suggest([c.field]);
+      });
+    },
     setChoice: (id, choice) =>
       set((s) => (s.naming[id]?.state === "ready" ? { naming: { ...s.naming, [id]: { ...s.naming[id], choice } as Naming } } : {})),
     setLabel: (id, label) =>
@@ -257,28 +266,12 @@ export const useVaultSave = create<VaultSaveState>((set, get) => {
       }),
     setReplace: (id, on) => set((s) => ({ replace: on ? [...s.replace, id] : s.replace.filter((x) => x !== id) })),
 
-    saveOrOpen: async (id) => {
-      const fill = session();
-      const c = fill && candidateFor(fill, id);
-      if (!c || !(await get().load())) return get().setOpen(id, true);
-      // Only a field whose key is already known saves in one click; the agent's choice is shown first.
-      if (c.key && get().resolve(c).ready) {
-        await get().save(id);
-        return;
-      }
-      get().setOpen(id, true);
-      if (!c.key) await get().suggest([c.field]);
-    },
-
     save: async (id) => {
       const fill = session();
       const c = fill && candidateFor(fill, id);
       if (!c || get().busy.includes(id) || !(await get().load())) return false;
       const r = get().resolve(c);
-      if (!r.ready) {
-        get().setOpen(id, true);
-        return false;
-      }
+      if (!r.ready) return false;
       set((s) => ({ busy: [...s.busy, id] }));
       setError(id, null);
       try {
@@ -292,7 +285,7 @@ export const useVaultSave = create<VaultSaveState>((set, get) => {
         const meta = r.existing
           ? await api.vault.update(r.existing.id, { value: r.value! })
           : await api.vault.create({ key, value: r.value!, source: "form" });
-        set((s) => ({ entries: new Map(s.entries).set(meta.key, meta), open: s.open.filter((x) => x !== id) }));
+        set((s) => ({ entries: new Map(s.entries).set(meta.key, meta), checked: s.checked.filter((x) => x !== id) }));
         useWorkspace.getState().setSaved([id], { [id]: key });
         // Learn the field's wording for this key, so the next mapping is an exact match. Best
         // effort: the value is already saved.
@@ -302,30 +295,26 @@ export const useVaultSave = create<VaultSaveState>((set, get) => {
         return true;
       } catch (e) {
         const message = await apiError(e);
-        if (message) {
-          setError(id, message);
-          get().setOpen(id, true);
-        }
+        if (message) setError(id, message);
         return false;
       } finally {
         set((s) => ({ busy: s.busy.filter((x) => x !== id) }));
       }
     },
 
-    saveAll: async () => {
+    saveChecked: async () => {
       const fill = session();
       if (!fill || !(await get().load())) return { saved: 0, review: [] };
-      const all = saveCandidates(fill);
-      await get().suggest(all.filter((c) => !c.key).map((c) => c.field));
+      const ticked = saveCandidates(fill).filter((c) => get().checked.includes(c.field.field_id));
+      await get().suggest(ticked.filter((c) => !c.key).map((c) => c.field));
       let saved = 0;
       const review: string[] = [];
-      for (const c of all) {
+      for (const c of ticked) {
         const id = c.field.field_id;
         // Ready: a plan key, the agent's reuse or new, or an ask the user already answered.
         if (get().resolve(c).ready && (await get().save(id))) saved++;
-        else if (!useWorkspace.getState().fill?.saved.includes(id)) review.push(id);
+        else review.push(id);
       }
-      set((s) => ({ open: [...new Set([...s.open, ...review])] }));
       return { saved, review };
     },
 
@@ -340,7 +329,7 @@ export const useVaultSave = create<VaultSaveState>((set, get) => {
 useWorkspace.subscribe((s, prev) => {
   const ref = s.fill?.form.ref ?? null;
   if (ref !== (prev.fill?.form.ref ?? null) && ref !== useVaultSave.getState().ref)
-    useVaultSave.setState({ ref, catalog: null, naming: {}, open: [], replace: [], busy: [], errors: {}, locked: null });
+    useVaultSave.setState({ ref, catalog: null, naming: {}, checked: [], replace: [], busy: [], errors: {}, locked: null });
 });
 
 // The vault changed (a save here, an edit in the Vault tab, a snapshot): refresh which keys hold a
@@ -357,6 +346,7 @@ useWorkspace.subscribe((s, prev) => {
         (metas) => useWorkspace.getState().syncFillWithVault(metas.filter((m) => m.has_value).map((m) => m.key)),
         () => undefined, // locked: the rows keep their last known state
       );
-    if (useVaultSave.getState().catalog) void useVaultSave.getState().load(true);
+    const vs = useVaultSave.getState();
+    if (vs.catalog || vs.locked) void vs.load(true); // an unlock elsewhere clears "locked" here
   }, 150);
 });

@@ -1,10 +1,8 @@
 // Saving form answers to the vault (#72), UI side; the pipeline is in vaultSave.ts.
-// - SaveBar: one button pinned to the bottom of the fields view, "Desa les dades noves al dipòsit
-//   (N)", so it doesn't push the fields down. Saves every answer that needs no decision; the rest
-//   open in their rows.
-// - SaveFieldButton: a row's own "Desa al dipòsit". A field with a known key saves in one click;
-//   otherwise the row opens SaveFieldPanel with the agent's suggestion to confirm.
-// Values come from the fill store and are shown only on request, locally.
+// - SaveFieldCheck: under each new answer, an unticked "Desa al dipòsit" box (many fields are not
+//   worth keeping). Ticked, it shows where the value goes and anything the user has to decide.
+// - SaveBar: shown below the fields list while at least one box is ticked; saves those.
+// Values come from the fill store; nothing is sent to the naming agent but the field's wording.
 import { useEffect, useMemo, useState } from "react";
 import type { VaultKeyDef, VaultKeyMeta } from "../../api/types";
 import { t } from "../../i18n/ca";
@@ -16,10 +14,12 @@ import { NEW, candidateFor, saveCandidates, useVaultSave, type Naming } from "./
 export function SaveBar() {
   const session = useWorkspace((s) => s.fill)!;
   const showFields = useWorkspace((s) => s.showFields);
-  const candidates = useMemo(() => saveCandidates(session), [session]);
-  const { saveAll, locked, unlocked, open, errors } = useVaultSave();
+  const { saveChecked, locked, unlocked, checked, errors } = useVaultSave();
+  const ticked = useMemo(
+    () => saveCandidates(session).filter((c) => checked.includes(c.field.field_id)).map((c) => c.field.field_id),
+    [session, checked],
+  );
   const [busy, setBusy] = useState(false);
-  const [dismissed, setDismissed] = useState(false);
   const [result, setResult] = useState<{ saved: number; review: string[] } | null>(null);
 
   // The "saved" line fades after a while; the rows keep their "desat al dipòsit" badge.
@@ -29,15 +29,14 @@ export function SaveBar() {
     return () => clearTimeout(timer);
   }, [result]);
 
-  // Rows still waiting for the user, among those the last "save all" left.
-  const review = (result?.review ?? []).filter((id) => candidates.some((c) => c.field.field_id === id));
-  const unlock = !!locked && !open.length;
-  if (dismissed || (!candidates.length && !result?.saved && !unlock)) return null;
+  // Ticked rows the last save left waiting for a decision.
+  const review = (result?.review ?? []).filter((id) => ticked.includes(id));
+  if (!ticked.length && !result?.saved && !locked) return null;
 
-  async function all() {
+  async function save() {
     setBusy(true);
     try {
-      setResult(await saveAll());
+      setResult(await saveChecked());
     } finally {
       setBusy(false);
     }
@@ -45,10 +44,10 @@ export function SaveBar() {
 
   return (
     <div className="save-bar">
-      {unlock && (
+      {locked && (
         <>
           <small className="hint">{t.saveUnlock}</small>
-          <UnlockScreen initialised={locked!.initialised} onUnlocked={unlocked} />
+          <UnlockScreen initialised={locked.initialised} onUnlocked={unlocked} />
         </>
       )}
       {!!result?.saved && <small className="fill-done">✓ {t.saveDone(result.saved)}</small>}
@@ -59,98 +58,64 @@ export function SaveBar() {
         </small>
       )}
       {errors[""] && <small className="error">{errors[""]}</small>}
-      {candidates.length > 0 && (
-        <div className="save-bar-row">
-          <button className="primary" disabled={busy} title={t.saveIntro(candidates.length)} onClick={() => void all()}>
-            ⤓ {busy ? t.saveBusy : t.saveAllButton(candidates.length)}
-          </button>
-          <button className="icon" title={t.saveLater} aria-label={t.saveLater} onClick={() => setDismissed(true)}>
-            ✕
-          </button>
-        </div>
+      {ticked.length > 0 && (
+        <button className="primary" disabled={busy} title={t.saveIntro} onClick={() => void save()}>
+          ⤓ {busy ? t.saveBusy : t.saveCheckedButton(ticked.length)}
+        </button>
       )}
     </div>
   );
 }
 
-/** A row's "Desa al dipòsit" action, for an answer the vault didn't provide. */
-export function SaveFieldButton({ id }: { id: string }) {
-  const session = useWorkspace((s) => s.fill)!;
-  const busy = useVaultSave((s) => s.busy.includes(id));
-  const isOpen = useVaultSave((s) => s.open.includes(id));
-  const { saveOrOpen, setOpen } = useVaultSave();
-  if (!candidateFor(session, id)) return null;
-  return (
-    <button
-      className={`icon${isOpen ? " on" : ""}`}
-      title={t.saveField}
-      aria-label={t.saveField}
-      disabled={busy}
-      onClick={(e) => {
-        e.stopPropagation();
-        if (isOpen) setOpen(id, false);
-        else void saveOrOpen(id);
-      }}
-    >
-      {busy ? "…" : "⤓"}
-    </button>
-  );
-}
-
-/** Under a row whose save needs the user: where it goes, the agent's question, replace. */
-export function SaveFieldPanel({ id }: { id: string }) {
+/** Under a new answer: "Desa al dipòsit" and, once ticked, where it goes and what to decide. */
+export function SaveFieldCheck({ id }: { id: string }) {
   const session = useWorkspace((s) => s.fill)!;
   const st = useVaultSave();
   const c = candidateFor(session, id);
-  const isOpen = st.open.includes(id);
-  // Open with no suggestion yet (e.g. right after an unlock): ask for it.
-  const needsName = isOpen && !!c && !c.key && !st.naming[id] && !!st.catalog && !st.locked;
+  const on = st.checked.includes(id);
+  // Ticked with no suggestion yet (e.g. right after an unlock): ask for it.
+  const needsName = on && !!c && !c.key && !st.naming[id] && !!st.catalog && !st.locked;
   useEffect(() => {
     if (needsName) void st.suggest([c!.field]);
   }, [needsName]); // eslint-disable-line react-hooks/exhaustive-deps
-  useEffect(() => {
-    if (isOpen && !st.catalog && !st.locked) void st.load();
-  }, [isOpen, st.catalog, st.locked]); // eslint-disable-line react-hooks/exhaustive-deps
-  if (!c || !isOpen) return null;
-  if (st.locked)
-    return (
-      <div className="save-field">
-        <p className="hint">{t.saveUnlock}</p>
-        <UnlockScreen initialised={st.locked.initialised} onUnlocked={st.unlocked} />
-      </div>
-    );
+  if (!c) return null;
+
   const r = st.resolve(c);
   const n = st.naming[id];
   const catalog = st.catalog;
-  const busy = st.busy.includes(id);
+  const where = (k: string) => (
+    <>{t.saveTo} <strong>{catalog?.get(k)?.label ?? k}</strong> <code>{k}</code></>
+  );
   return (
     <div className="save-field" onClick={(e) => e.stopPropagation()}>
-      {!catalog ? (
-        <small className="hint">{t.saveLoading}</small>
-      ) : c.key ? (
-        <p className="hint">{t.saveTo} <strong>{catalog.get(c.key)?.label ?? c.key}</strong> <code>{c.key}</code></p>
-      ) : !n || n.state === "loading" ? (
-        <small className="hint">{t.saveSuggesting}</small>
-      ) : n.state === "error" ? (
-        <p className="error">{n.message}</p>
-      ) : (
-        <NamingChoice id={id} naming={n} catalog={catalog} entries={st.entries}
-          onLocked={() => void st.load(true)} onChoice={(x) => st.setChoice(id, x)} onLabel={(l) => st.setLabel(id, l)} />
+      <label className="check">
+        <input type="checkbox" checked={on} disabled={st.busy.includes(id)} onChange={(e) => st.setChecked(id, e.target.checked)} />
+        {c.resave ? t.saveFieldAgain : t.saveField}
+      </label>
+      {on && !st.locked && (
+        <div className="save-field-detail">
+          {!catalog ? (
+            <small className="hint">{t.saveLoading}</small>
+          ) : c.key ? (
+            <small className="hint">{where(c.key)}</small>
+          ) : !n || n.state === "loading" ? (
+            <small className="hint">{t.saveSuggesting}</small>
+          ) : n.state === "error" ? (
+            <small className="error">{n.message}</small>
+          ) : (
+            <NamingChoice id={id} naming={n} catalog={catalog} entries={st.entries}
+              onLocked={() => void st.load(true)} onChoice={(x) => st.setChoice(id, x)} onLabel={(l) => st.setLabel(id, l)} />
+          )}
+          {r.needs === "value" && <small className="error">{t.saveBadValue}</small>}
+          {r.existing && !c.resave && (
+            <label className="check">
+              <input type="checkbox" checked={st.replace.includes(id)} onChange={(e) => st.setReplace(id, e.target.checked)} />
+              {t.replaceValue}
+            </label>
+          )}
+          {st.errors[id] && <small className="error">{st.errors[id]}</small>}
+        </div>
       )}
-      {r.needs === "value" && <p className="error">{t.saveBadValue}</p>}
-      {r.existing && !c.resave && (
-        <label className="check">
-          <input type="checkbox" checked={st.replace.includes(id)} onChange={(e) => st.setReplace(id, e.target.checked)} />
-          {t.replaceValue}
-        </label>
-      )}
-      {st.errors[id] && <p className="error">{st.errors[id]}</p>}
-      <div className="actions">
-        <button className="primary" disabled={busy || !r.ready} onClick={() => void st.save(id)}>
-          {busy ? t.saveBusy : t.saveConfirm}
-        </button>
-        <button onClick={() => st.setOpen(id, false)}>{t.cancel}</button>
-      </div>
     </div>
   );
 }

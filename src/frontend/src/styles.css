@@ -219,13 +219,11 @@ button.demo-button { cursor: pointer; font: inherit; }
 .save-bar { flex-shrink: 0; max-height: 60%; overflow-y: auto; background: #fff; border-top: 1px solid #dde6f3; padding: 8px 0 0; display: flex; flex-direction: column; gap: 4px; }
 .save-bar .unlock { margin: 0; max-width: none; box-shadow: none; }
 .save-bar .fill-done { color: #1f6f3a; }
-.save-bar-row { display: flex; gap: 6px; align-items: center; }
-.save-bar-row .primary { flex: 1; }
 .save-ask { display: flex; flex-direction: column; gap: 2px; }
 .save-label { width: 100%; }
-.save-field { width: 100%; margin-top: 6px; padding: 8px 10px; border: 1px solid #c9d8f0; background: #f3f7fd; border-radius: 6px; display: flex; flex-direction: column; gap: 4px; }
-.save-field p { margin: 0; }
-.save-field .actions { display: flex; gap: 8px; }
+.save-field { width: 100%; display: flex; flex-direction: column; gap: 4px; }
+.save-field-detail { padding: 6px 10px; border-left: 3px solid #c9d8f0; background: #f3f7fd; border-radius: 4px; display: flex; flex-direction: column; gap: 4px; }
+.save-field-detail p { margin: 0; }
 .vault-entry-note { display: flex; flex-direction: column; gap: 2px; }
 .vault-entry-note .expiry.soon { color: #8a5a00; }
 .vault-entry-note .expiry.expired { color: #b42318; }

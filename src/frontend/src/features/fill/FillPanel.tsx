@@ -18,7 +18,7 @@ import { UnlockScreen } from "../vault/UnlockScreen";
 import { DataGroup, DataRow } from "./DataRow";
 import { filterLabel, templateParts } from "./template";
 import { FieldInput } from "./FieldInput";
-import { SaveBar, SaveFieldButton, SaveFieldPanel } from "./SaveToVault";
+import { SaveBar, SaveFieldCheck } from "./SaveToVault";
 
 const STATUS_LABEL: Record<FillFieldStatus, string> = {
   autofill: t.fillFromVault,
@@ -270,7 +270,6 @@ function FieldRow({
               {status === "withheld" ? "↺" : "✕"}
             </button>
           )}
-          {status === "answered" && <SaveFieldButton id={id} />}
           {pdfForm && (
             <button className="icon" title={t.fillGoTo} aria-label={t.fillGoTo} onClick={() => go(true)}>
               ↗
@@ -309,7 +308,7 @@ function FieldRow({
             {t.fillSkip}
           </label>
           {fill.typed[id] && !fill.answers[id] && <small className="hint">{t.fillTypedInForm}</small>}
-          {status === "answered" && <SaveFieldPanel id={id} />}
+          {status === "answered" && <SaveFieldCheck id={id} />}
         </div>
       )}
     </DataRow>
