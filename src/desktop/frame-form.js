@@ -11,13 +11,15 @@
   const SKIP_TYPES = new Set(["hidden", "submit", "button", "reset", "image", "file", "password"]);
   const TRUTHY = new Set(["true", "1", "yes", "y", "on", "sí", "si", "x", "checked"]);
   const CONTEXT_MAX = 200;
-  const HIGHLIGHT = { backgroundColor: "#fff7c2", outline: "2px solid #f0c000" };
+  const HIGHLIGHT = { backgroundColor: "#e8f6ec", outline: "2px solid #3c9a5f" };
+  const TODO_SHADOW = "0 0 0 2px #e07b00, 0 0 0 5px rgba(224,123,0,0.18)";
 
   let controls = new Map(); // field_id → { type, els, options }
   let byElement = new WeakMap(); // element → field_id (for the user's own input / focus events)
   let snapshot = []; // [{ el, target, value?, checked?, style }] since the last non-merge apply
   let events = []; // [{ event: "input" | "focus", fieldId }] until the app drains them
   let applying = false;
+  let marked = new Map(); // field_id → [{ target, before }]: the "still to fill" marks (markFields)
   let autoId = 0;
 
   const clean = (s) => (s || "").replace(/\s+/g, " ").trim();
@@ -300,6 +302,22 @@
     return true;
   }
 
+  // A persistent "still to fill" mark, as a box-shadow so it never fights the fill highlight or the
+  // focus outline. Replaces the previous set.
+  function markFields(ids) {
+    for (const marks of marked.values()) for (const m of marks) m.target.style.boxShadow = m.before;
+    marked = new Map();
+    for (const id of ids || []) {
+      const c = control(id);
+      if (!c) continue;
+      const targets = c.type === "radio" || c.type === "checkbox" ? c.els.map((el) => el.closest("label") || el) : [c.els[0]];
+      const marks = targets.map((target) => ({ target, before: target.style.boxShadow }));
+      for (const m of marks) m.target.style.boxShadow = TODO_SHADOW;
+      marked.set(id, marks);
+    }
+    return marked.size;
+  }
+
   // The user's own edits and focus, reported by field id only (values stay in the page).
   function track(type) {
     return (e) => {
@@ -322,5 +340,5 @@
     return out;
   }
 
-  window.__ainaDesktopForm = { collectFields, applyValues, undo, readValues, focusField, drain };
+  window.__ainaDesktopForm = { collectFields, applyValues, undo, readValues, focusField, markFields, drain };
 })();

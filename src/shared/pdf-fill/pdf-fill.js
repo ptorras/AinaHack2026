@@ -16,6 +16,7 @@
 //   form.pageOf(id)           1-based page number of a field (null if unknown)
 //   await form.focusField(id) scroll to the field, highlight it and put the cursor in it → found?
 //                             ({ focus: false }: scroll and highlight only, e.g. while typing in a panel)
+//   form.markFields(ids)      persistent "still to fill" mark on these fields (replaces the last set)
 //   await form.save()         → Uint8Array of the filled PDF
 //   form.destroy()
 //
@@ -67,6 +68,7 @@ export async function openPdfForm({ pdfjsLib, viewerLib, container, source, asse
   const storage = pdf.annotationStorage;
   let snapshot = null; // [{ key, value }] storage values before the last apply
   const filled = new Set();
+  let marked = new Set(); // fields still to fill (markFields): outlined until they get a value
 
   // ------------------------------------------------------------------ writing
 
@@ -106,6 +108,15 @@ export async function openPdfForm({ pdfjsLib, viewerLib, container, source, asse
       else if (f.type === "radio") el.checked = f.source === "acro" ? !!v : el.getAttribute("xfaOn") === v;
       else if ("value" in el) el.value = v ?? "";
       el.classList.toggle("aina-filled", filled.has(f.id));
+      el.classList.toggle("aina-todo", marked.has(f.id));
+    }
+  }
+
+  function markFields(ids) {
+    const before = marked;
+    marked = new Set((ids || []).filter((id) => byId.has(id)));
+    for (const id of new Set([...before, ...marked])) {
+      for (const [, el] of domFor(byId.get(id))) el.classList.toggle("aina-todo", marked.has(id));
     }
   }
 
@@ -263,6 +274,7 @@ export async function openPdfForm({ pdfjsLib, viewerLib, container, source, asse
     onUserFocus,
     pageOf,
     focusField,
+    markFields,
     save: () => pdf.saveDocument(),
     destroy: () => {
       viewer.setDocument(null);
