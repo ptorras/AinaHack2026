@@ -298,3 +298,10 @@ button.demo-button { cursor: pointer; font: inherit; }
 .document-older { margin-left: 18px; }
 .document-older .data-row { background: #fafafc; }
 .badge-version { background: #e8ebfb; color: #3b4bd8; }
+
+/* Read-only PDF preview in the document overlay (#147). */
+.pdf-preview { position: relative; display: flex; }
+.pdf-preview .pdf-host { flex: 1; min-height: 0; border: 0; border-radius: 0; background: #e9e9ee; }
+.pdf-preview .annotationLayer :is(input, textarea, select, button),
+.pdf-preview .xfaLayer :is(input, textarea, select, button) { pointer-events: none; }
+.pdf-preview-status { position: absolute; top: 12px; left: 0; right: 0; text-align: center; z-index: 1; }

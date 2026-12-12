@@ -8,6 +8,7 @@ import type { VaultDocumentMeta } from "../../api/types";
 import { t } from "../../i18n/ca";
 import { DataRow } from "../fill/DataRow";
 import { saveBlob } from "../workspace/saveFile";
+import { PdfPreview } from "./PdfPreview";
 
 const ACCEPT = "application/pdf,image/png,image/jpeg,image/webp,.docx,.doc,.odt,.xlsx,.xls,.ods,.pptx";
 
@@ -40,7 +41,7 @@ export function openDocument(d: VaultDocumentMeta): boolean {
 }
 
 /** A PDF or image over the page, which is blurred behind it. Closes with ×, Esc or a click
- * outside. The browser's own PDF viewer renders inside the frame. */
+ * outside. PDFs render with our pdf.js viewer (#147), which also shows XFA forms. */
 export function DocumentViewer({ doc, onClose, onLocked }: {
   doc: VaultDocumentMeta;
   onClose: () => void;
@@ -62,7 +63,7 @@ export function DocumentViewer({ doc, onClose, onLocked }: {
         </div>
         {doc.mime_type.startsWith("image/")
           ? <div className="viewer-body viewer-image"><img src={url} alt={documentTitle(doc)} /></div>
-          : <iframe className="viewer-body" src={url} title={documentTitle(doc)} />}
+          : <PdfPreview url={url} />}
       </div>
     </div>
   );
