@@ -46,6 +46,13 @@ function createWindow() {
 
 app.whenReady().then(() => {
   allowEmbedding(session.defaultSession);
+  // The chat's mic button (#32): only our own app gets the microphone, never an embedded site.
+  // Every other permission keeps Electron's default (granted).
+  session.defaultSession.setPermissionRequestHandler((wc, permission, callback, details) => {
+    if (permission !== "media") return callback(true);
+    const origin = new URL(details.requestingUrl || wc.getURL()).origin;
+    callback(origin === APP_ORIGIN && (details.mediaTypes || []).every((t) => t === "audio"));
+  });
   registerFrameBridge(APP_ORIGIN);
   createWindow();
   app.on("activate", () => BrowserWindow.getAllWindows().length === 0 && createWindow());
