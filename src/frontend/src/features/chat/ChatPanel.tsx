@@ -35,20 +35,32 @@ export function ChatPanel() {
     const content = draft.trim();
     if (!content) return;
     if (askField && askedField && state.fill) return sendFieldQuestion(content);
-    // Tag with the thread at send time: the reply belongs here even if its actions move the user.
-    const tag = { procedure_id: state.procedureId, step_id: state.stepId, thread };
-    state.addMessage({ role: "user", content, ...tag });
     setDraft("");
     setBusy(true);
     try {
-      const history = messages.map(({ role, content }) => ({ role, content }));
-      const res = await api.chat({ message: content, context: state.context(), history });
-      state.addMessage({ ...tag, ...res.message });
-      state.applyActions(res.ui_actions);
-    } catch (e) {
-      state.addMessage({ role: "assistant", content: `⚠️ ${String(e)}`, ...tag });
+      await ask(content, true);
     } finally {
       setBusy(false);
+    }
+  }
+
+  /**
+   * One /chat turn in the thread open now. If the agent moves the user to another thread
+   * (leave_scope, #20), the same question is asked again there, once, so they need not retype it.
+   */
+  async function ask(content: string, mayReroute: boolean) {
+    const s = useWorkspace.getState(); // fresh: a previous turn's actions may have moved the user
+    const tag = { procedure_id: s.procedureId, step_id: s.stepId, thread: threadKey(s) };
+    const history = threadMessages(s).map(({ role, content }) => ({ role, content }));
+    s.addMessage({ role: "user", content, ...tag });
+    try {
+      const res = await api.chat({ message: content, context: s.context(), history });
+      // Tag with the thread at send time: the reply belongs here even if its actions move the user.
+      s.addMessage({ ...res.message, ...tag });
+      s.applyActions(res.ui_actions);
+      if (mayReroute && res.ui_actions.some((a) => a.type === "leave_scope")) await ask(content, false);
+    } catch (e) {
+      s.addMessage({ role: "assistant", content: `⚠️ ${String(e)}`, ...tag });
     }
   }
 
