@@ -91,8 +91,12 @@ def embed_query(query: str, instruction: str) -> np.ndarray | None:
     query = query.strip()
     if not query or not available():
         return None
+    hits = _query_vector.cache_info().hits
     try:
-        return _query_vector(model(), instruction, query, get_settings().embedding_timeout)
+        vector = _query_vector(model(), instruction, query, get_settings().embedding_timeout)
+        if _query_vector.cache_info().hits > hits:
+            log.info("query embedding: cached, no API call")
+        return vector
     except EmbeddingError as e:
         mark_down(e)
         return None
