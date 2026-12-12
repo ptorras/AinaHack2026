@@ -6,7 +6,7 @@
 // cookies so the login session survives in the frame. Everything else keeps the site's own rules.
 const { app, BrowserWindow, session, shell } = require("electron");
 const path = require("path");
-const { allowEmbedding } = require("./embed");
+const { allowEmbedding, isEmbedHost } = require("./embed");
 const { registerFrameBridge } = require("./frame-bridge");
 
 const APP_URL = process.env.APP_URL || "http://localhost:5173";
@@ -36,8 +36,21 @@ function createWindow() {
       sandbox: true,
     },
   });
-  // Links that leave the app (target=_blank, "Obre en una pestanya nova") go to the default browser.
+  // Links that leave the app (target=_blank, "Obre en una pestanya nova"): official sites open in an
+  // app window, which shares this session (the login done in the frame, the idCAT certificate), so
+  // e.g. eSocial's own area with the saved drafts can be reached. Anything else goes to the default
+  // browser.
   win.webContents.setWindowOpenHandler(({ url }) => {
+    if (isEmbedHost(url)) {
+      return {
+        action: "allow",
+        overrideBrowserWindowOptions: {
+          width: 1200,
+          height: 860,
+          webPreferences: { contextIsolation: true, nodeIntegration: false, sandbox: true },
+        },
+      };
+    }
     if (!url.startsWith(APP_ORIGIN)) shell.openExternal(url);
     return { action: "deny" };
   });
