@@ -360,6 +360,20 @@ class VaultEntryWrite(BaseModel):
 class VaultEntryUpdate(BaseModel):
     value: str | None = None
     expires_at: date | None = None
+    # A new value can carry where it came from (#155: read from a stored document); leaving
+    # `source` out keeps the entry's provenance.
+    source: EntrySource | None = None
+    source_document_id: int | None = Field(None, description="Required when source = document")
+
+    @model_validator(mode="after")
+    def _document_source(self) -> VaultEntryUpdate:
+        if self.source is None and self.source_document_id is not None:
+            raise ValueError("source_document_id va amb source = document")
+        if self.source is not None and (self.source == "document") != (self.source_document_id is not None):
+            raise ValueError("source_document_id va amb source = document, i només amb aquest")
+        if self.source is not None and self.value is None:
+            raise ValueError("source només canvia amb un valor nou")
+        return self
 
 
 class RevealedValue(BaseModel):
@@ -729,3 +743,6 @@ class VaultDocumentMeta(BaseModel):
     # of one document, numbered by save order. Derived on every read, never stored.
     version: int = Field(1, description="1 = the first saved")
     versions: int = Field(1, description="How many versions the group has")
+    data_read_at: datetime | None = Field(
+        None, description="When its data was last read into the vault (#155); null if never"
+    )

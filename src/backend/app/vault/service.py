@@ -138,6 +138,15 @@ def _key_for(db: Session, entry: VaultEntryWrite) -> VaultKey:
         raise InvalidEntry(f"La clau {entry.key} no està definida: defineix-la primer") from None
 
 
+def _check_document(db: Session, document_id: int | None) -> None:
+    if document_id is None:
+        return
+    from app.vault import documents
+
+    if not documents.exists(db, document_id):
+        raise InvalidEntry(f"No hi ha cap document {document_id} al dipòsit")
+
+
 def create(entry: VaultEntryWrite) -> VaultKeyMeta:
     """Write a value under a defined key (or one defined inline). A key that was merged writes
     to the surviving key. The value type is the key's."""
@@ -150,11 +159,7 @@ def create(entry: VaultEntryWrite) -> VaultKeyMeta:
         if db.scalars(select(VaultEntry.id).where(VaultEntry.key == definition.key)).first() is not None:
             raise EntryExists(f"Ja hi ha una dada amb la clau {definition.key}")
         _check_value(db, definition.value_type, entry.value)
-        if entry.source_document_id is not None:
-            from app.vault import documents
-
-            if not documents.exists(db, entry.source_document_id):
-                raise InvalidEntry(f"No hi ha cap document {entry.source_document_id} al dipòsit")
+        _check_document(db, entry.source_document_id)
         now = _now()
         row = VaultEntry(
             key=definition.key,
@@ -180,6 +185,10 @@ def update(entry_id: int, patch: VaultEntryUpdate) -> VaultKeyMeta:
         if "value" in fields and patch.value is not None:
             _check_value(db, row.value_type, patch.value)
             row.value_ciphertext = _encrypt(key, row.key, patch.value)
+        if patch.source is not None:
+            _check_document(db, patch.source_document_id)
+            row.source = patch.source
+            row.source_document_id = patch.source_document_id
         if "expires_at" in fields:
             row.expires_at = patch.expires_at
         row.updated_at = _now()

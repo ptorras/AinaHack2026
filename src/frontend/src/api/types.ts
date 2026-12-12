@@ -177,6 +177,8 @@ export interface VaultDocumentMeta {
   /** #145: same kind, procedure and title = versions of one document, numbered by save order. */
   version: number;
   versions: number;
+  /** #155: when "Llegeix les dades" last saved its data to the vault; null if never. */
+  data_read_at?: string | null;
 }
 /** 409 body of POST /vault/documents: the same bytes are already stored. */
 export interface DuplicateDocument { detail: string; document: VaultDocumentMeta }
@@ -203,6 +205,9 @@ export interface VaultEntryWrite {
 export interface VaultEntryUpdate {
   value?: string | null;
   expires_at?: string | null;
+  /** With a new value: where it came from (#155). Left out, the entry keeps its provenance. */
+  source?: EntrySource;
+  source_document_id?: number | null;
 }
 
 // Vault key catalogue (#84, design/backend/vault-keys.md). Metadata only.

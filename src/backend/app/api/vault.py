@@ -164,6 +164,12 @@ def documents_get(document_id: int):
     return documents.get(document_id)
 
 
+@router.post("/documents/{document_id}/data-read", response_model=VaultDocumentMeta)
+def documents_data_read(document_id: int):
+    """#155: mark the document's data as read into the vault (sets `data_read_at`). 423 while locked."""
+    return documents.mark_data_read(document_id)
+
+
 def _file_response(meta: VaultDocumentMeta, data: bytes, disposition: str) -> Response:
     name = meta.download_name
     return Response(data, media_type=meta.mime_type, headers={

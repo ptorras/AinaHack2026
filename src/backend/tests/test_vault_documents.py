@@ -209,3 +209,33 @@ def test_versions_of_one_form():
 
         c.delete(f"/api/vault/documents/{v1['id']}")
         assert c.get(f"/api/vault/documents/{v2['id']}").json()["version"] == 1  # renumbered
+
+
+def test_a_new_value_can_record_the_document_it_was_read_from():
+    """#155: replacing a value with one read from a stored document moves its provenance."""
+    with unlocked_client() as c:
+        doc = upload(c).json()
+        entry = c.post("/api/vault/entries", json={"key": "identitat.nif", "value": "12345678Z"}).json()
+        patch = f"/api/vault/entries/{entry['id']}"
+        assert c.patch(patch, json={"value": "87654321X", "source": "document"}).status_code == 422
+        assert c.patch(patch, json={"source": "document", "source_document_id": doc["id"]}).status_code == 422
+        assert c.patch(patch, json={"value": "87654321X", "source": "document",
+                                    "source_document_id": 999}).status_code == 422
+        r = c.patch(patch, json={"value": "87654321X", "source": "document", "source_document_id": doc["id"]})
+        assert r.status_code == 200, r.text
+        assert (r.json()["source"], r.json()["source_document_id"]) == ("document", doc["id"])
+        # Without a source the provenance stays.
+        r = c.patch(patch, json={"value": "11111111H"})
+        assert (r.json()["source"], r.json()["source_document_id"]) == ("document", doc["id"])
+
+
+def test_a_document_can_be_marked_as_read_into_the_vault():
+    """#155: the list shows which documents' data was already read."""
+    with unlocked_client() as c:
+        doc = upload(c).json()
+        assert doc["data_read_at"] is None
+        r = c.post(f"/api/vault/documents/{doc['id']}/data-read")
+        assert r.status_code == 200 and r.json()["data_read_at"] is not None
+        (listed,) = c.get("/api/vault/documents").json()
+        assert listed["data_read_at"] == r.json()["data_read_at"]
+        assert c.post("/api/vault/documents/999/data-read").status_code == 404
