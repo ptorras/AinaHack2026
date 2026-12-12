@@ -161,6 +161,12 @@ button.demo-button { cursor: pointer; font: inherit; }
 .data-row-actions button.ask { font-weight: 700; color: #8a5a00; }
 .data-row-actions button.ask.on { background: #fff1d6; border-color: #f0c000; }
 .msg.pending { color: #777; font-style: italic; }
+/* Chat turn in progress (#112): animated dots while the agent works, a caret while text arrives. */
+.typing-dots::after { content: ""; display: inline-block; width: 1.2em; text-align: left; animation: typing-dots 1.2s steps(4, end) infinite; }
+@keyframes typing-dots { 0% { content: ""; } 25% { content: "."; } 50% { content: ".."; } 75%, 100% { content: "..."; } }
+.msg.streaming::after { content: "▍"; margin-left: 1px; color: #999; animation: caret-blink 1s steps(2, start) infinite; }
+@keyframes caret-blink { to { visibility: hidden; } }
+@media (prefers-reduced-motion: reduce) { .typing-dots::after { animation: none; content: "…"; } .msg.streaming::after { animation: none; } }
 .msg a { overflow-wrap: anywhere; }
 
 /* Vault: Nova dada (#87) */

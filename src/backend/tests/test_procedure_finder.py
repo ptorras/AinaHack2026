@@ -184,3 +184,59 @@ def test_an_early_answer_is_refused_once(fake_llm):
     # Insisting is accepted; the literal search's ids are valid answers.
     assert [p.id for p in result.procedures] == ["8624"] and len(fake.requests) == 2
     assert [s.query for s in result.searches] == ["títol de família nombrosa"]
+
+
+def test_the_users_own_words_reach_the_finder(fake_llm):
+    """#111: the chat's rewrite dropped "trans"; the literal message keeps it, and the literal
+    search with both finds the procedure the rewrite alone misses."""
+    fake = fake_llm(
+        reply(tool_call("search_procedures", query="nom sentit persones trans")),
+        reply(tool_call("answer", procedures=[{"id": "21484"}])),
+    )
+    message = "Soc una noia trans i vull canviar el nom a la targeta sanitaria"
+    result = find_procedure("Canviar el nom a la targeta sanitària", message=message)
+    assert result.searches[0].results[0] == "21484"
+    asked = fake.requests[0]["messages"][1]["content"]
+    assert message in asked and "Canviar el nom a la targeta sanitària" in asked
+    assert [p.id for p in result.procedures] == ["21484"]
+    # A message that adds nothing to the request is not repeated.
+    fake_llm(reply(tool_call("answer", procedures=[])), reply(tool_call("answer", procedures=[])))
+    again = find_procedure("títol de família nombrosa", message="Títol de família nombrosa")
+    assert [s.query for s in again.searches] == ["títol de família nombrosa"]
+
+
+def test_a_wrong_filter_does_not_hide_the_results(fake_llm):
+    fake_llm(
+        reply(tool_call("search_procedures", query="nom sentit persones trans", tipus="Registres")),
+        reply(tool_call("answer", procedures=[{"id": "21484"}])),
+    )
+    result = find_procedure("nom sentit")
+    assert result.searches[1].results[0] == "21484" and result.searches[1].tipus == "Registres"
+    assert [p.id for p in result.procedures] == ["21484"]
+
+
+def test_the_question_is_dropped_when_model_and_search_agree(fake_llm):
+    """#111: the model asked in most answers; it may ask only when its first pick is not the
+    literal search's first result."""
+    def run(first):
+        fake_llm(
+            reply(tool_call("search_procedures", query="títol família nombrosa")),
+            reply(tool_call("answer", procedures=[{"id": first}], question="Quin carnet vols?")),
+        )
+        return find_procedure("títol de família nombrosa")
+
+    agree = run("8624")
+    assert agree.searches[0].results[0] == "8624" and agree.question is None
+    disagree = run(agree.searches[1].results[1])
+    assert disagree.question == "Quin carnet vols?"
+
+
+def test_small_talk_gets_a_question_without_the_model(fake_llm):
+    fake = fake_llm()
+    for message in ("Hola", "Hola, bon dia!", "Moltes gràcies"):
+        result = find_procedure(message)
+        assert result.procedures == [] and result.question == procedure_finder.ASK_WHAT
+    assert fake.requests == []
+    # One content word is a request.
+    fake_llm(reply(tool_call("answer", procedures=[])), reply(tool_call("answer", procedures=[])))
+    assert find_procedure("Hola, vull una beca").searches
