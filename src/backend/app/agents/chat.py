@@ -45,8 +45,7 @@ MAX_FIELDS_LISTED = 40  # per status, in the fill scope block
 
 TOOLS_BY_SCOPE: dict[ChatScope, list[str]] = {
     ChatScope.DISCOVERY: [
-        "search_procedures",
-        "find_procedure",  # #93, once it is registered
+        "find_procedure",  # #93: iterative search; plain search_procedures is not offered
         "get_procedure",
         "ui_select_procedure",
         "ui_set_filters",
@@ -99,8 +98,8 @@ digues només on portes l'usuari; no demanis res més."""
 
 SCOPE_RULES = {
     ChatScope.DISCOVERY: """ÀMBIT: trobar el tràmit adequat.
-- Cerca amb search_procedures (pots reformular la cerca si els resultats no encaixen).
-- Si la petició és ambigua, fes una pregunta curta per aclarir-la.
+- Busca amb find_procedure, passant-li la petició de l'usuari amb les seves paraules.
+- Si find_procedure retorna una pregunta aclaridora, fes-la a l'usuari tal qual.
 - Quan l'usuari triï un tràmit, o n'hi hagi un de clarament adequat, obre'l amb \
 ui_select_procedure.""",
     ChatScope.PROCEDURE: """ÀMBIT: el tràmit obert. "Aquest tràmit" i "el pas sN" es refereixen a \

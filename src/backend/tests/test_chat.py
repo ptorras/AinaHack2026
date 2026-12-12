@@ -96,26 +96,28 @@ def test_each_scope_offers_only_its_tools(scope):
     assert names and names <= set(chat.TOOLS_BY_SCOPE[scope])
 
 
-def test_only_narrow_scopes_can_leave_and_only_discovery_searches():
+def test_only_narrow_scopes_can_leave_and_only_discovery_finds():
     assert "ui_leave_scope" not in chat.TOOLS_BY_SCOPE[ChatScope.DISCOVERY]
-    assert "search_procedures" in chat.TOOLS_BY_SCOPE[ChatScope.DISCOVERY]
+    assert "find_procedure" in chat.TOOLS_BY_SCOPE[ChatScope.DISCOVERY]
+    for scope in ChatScope:
+        assert "search_procedures" not in chat.TOOLS_BY_SCOPE[scope]
     for scope in (ChatScope.PROCEDURE, ChatScope.FILL):
         assert "ui_leave_scope" in chat.TOOLS_BY_SCOPE[scope]
-        assert "search_procedures" not in chat.TOOLS_BY_SCOPE[scope]
+        assert "find_procedure" not in chat.TOOLS_BY_SCOPE[scope]
 
 
-def test_beca_searches_then_selects_the_procedure(fake_llm, monkeypatch):
-    from app.catalogue import service
+def test_beca_finds_then_selects_the_procedure(fake_llm, monkeypatch):
+    from app.agents import procedure_finder
 
     searched = []
 
-    def search(query, filters, limit):
-        searched.append(query)
-        return [ProcedureSummary(id="beca-1", title="Beques universitàries")]
+    def find(request, reasoning=False):
+        searched.append(request)
+        return {"procedures": [ProcedureSummary(id="beca-1", title="Beques universitàries")]}
 
-    monkeypatch.setattr(service, "search_procedures", search)
+    monkeypatch.setattr(procedure_finder, "find_procedure", find)
     fake = fake_llm(
-        _msg(calls=[_call("search_procedures", {"query": "beca"})]),
+        _msg(calls=[_call("find_procedure", {"request": "beca"})]),
         _msg(calls=[_call("ui_select_procedure", {"procedure_id": "beca-1"}, 1)]),
         _msg("T'he obert les beques universitàries: https://exemple.cat"),
     )
@@ -141,7 +143,7 @@ def test_fill_scope_leaves_instead_of_searching(fake_llm):
     assert [(a.type, a.payload) for a in res.ui_actions] == [
         (UIActionType.LEAVE_SCOPE, {"to": "discovery"})
     ]
-    assert "search_procedures" not in fake.tool_names()
+    assert "find_procedure" not in fake.tool_names()
 
 
 def test_tools_outside_the_scope_are_refused(fake_llm):
