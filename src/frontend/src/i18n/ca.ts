@@ -227,5 +227,6 @@ export const t = {
   procBefore: "Tràmits que poden caldre abans",
   procAfter: "Tràmits que venen després",
   procSource: "font",
-  procNothingElse: "Aquest tràmit no té formularis descarregables ni enllaç de tramitació en línia al catàleg. Consulteu la pàgina oficial.",
+  procNothingElse: "Aquest tràmit no té formularis descarregables ni enllaç de tramitació en línia al catàleg. Consulteu",
+  procNothingElseLink: "la pàgina oficial",
 } as const;
