@@ -5,7 +5,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { openPdfForm, type PdfForm } from "../../../../shared/pdf-fill/pdf-fill";
 import { t } from "../../i18n/ca";
 import { useWorkspace } from "../../state/workspace";
-import type { FormRef } from "../../api/types";
+import type { DuplicateDocument, FormRef } from "../../api/types";
 import { useFillSync } from "./useFillSync";
 import { useFillSession } from "../fill/useFillSession";
 import { ApiError, api } from "../../api/client";
@@ -136,7 +136,10 @@ export function PdfFormViewer() {
       }
       setNote(t.pdfSavedToVault);
     } catch (e) {
-      if (e instanceof ApiError && e.locked) {
+      if (e instanceof ApiError && e.status === 409) {
+        const existing = (e.body as DuplicateDocument | null)?.document;
+        setNote(existing ? t.pdfAlreadyInVault(new Date(existing.created_at).toLocaleDateString("ca")) : e.message);
+      } else if (e instanceof ApiError && e.locked) {
         const status = await api.vault.status();
         setUnlockFor(() => () => void saveToVault());
         setUnlockInitialised(status.initialised);

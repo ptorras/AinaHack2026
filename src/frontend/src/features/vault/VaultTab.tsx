@@ -7,7 +7,7 @@ import { ApiError, api } from "../../api/client";
 import type { VaultDocumentMeta, VaultKeyDef, VaultKeyMeta, VaultStatus } from "../../api/types";
 import { t } from "../../i18n/ca";
 import { EntryDialog } from "./EntryDialog";
-import { DocumentList, UploadDialog, documentMatches } from "./DocumentsPanel";
+import { DocumentList, UploadDialog, groupDocuments, groupMatches } from "./DocumentsPanel";
 import { EntryTable, entryMatches } from "./EntryTable";
 import { MergeDialog } from "./MergeDialog";
 import { MissingKeys } from "./MissingKeys";
@@ -76,7 +76,9 @@ function VaultBrowser({ status, onLocked }: { status: VaultStatus; onLocked: () 
   const q = query.trim().toLowerCase();
   const shownEntries = useMemo(
     () => (entries ?? []).filter((e) => entryMatches(e, q, onlyExpiring)), [entries, q, onlyExpiring]);
-  const shownDocs = useMemo(() => docs.filter((d) => documentMatches(d, q)), [docs, q]);
+  // One row per document; its earlier versions fold underneath (#145).
+  const docGroups = useMemo(() => groupDocuments(docs), [docs]);
+  const shownDocs = useMemo(() => docGroups.filter((g) => groupMatches(g, q)), [docGroups, q]);
   const filtered = !!q || onlyExpiring;
   // Searching shows the results, wherever they are.
   useEffect(() => {
@@ -125,7 +127,7 @@ function VaultBrowser({ status, onLocked }: { status: VaultStatus; onLocked: () 
                 {t.dataTitle} <span className="data-group-count">{count(shownEntries.length, entries.length)}</span>
                 <button type="button" className="link vault-docs-below"
                   onClick={(e) => { e.preventDefault(); showDocuments(); }}>
-                  {t.documentsBelow(filtered ? shownDocs.length : docs.length)}
+                  {t.documentsBelow(filtered ? shownDocs.length : docGroups.length)}
                 </button>
               </summary>
               <EntryTable entries={shownEntries} filtered={filtered} onEdit={setEditing} onMerge={setMerging}
@@ -134,9 +136,9 @@ function VaultBrowser({ status, onLocked }: { status: VaultStatus; onLocked: () 
             </details>
             <details ref={docsRef} className="vault-section" open={docsOpen} onToggle={(e) => setDocsOpen(e.currentTarget.open)}>
               <summary>
-                {t.documentsTitle} <span className="data-group-count">{count(shownDocs.length, docs.length)}</span>
+                {t.documentsTitle} <span className="data-group-count">{count(shownDocs.length, docGroups.length)}</span>
               </summary>
-              <DocumentList docs={shownDocs} filtered={!!q} onLocked={onLocked} />
+              <DocumentList groups={shownDocs} filtered={!!q} onLocked={onLocked} />
             </details>
           </>
         )}
