@@ -92,3 +92,58 @@ def test_agent_tools():
     assert "error" in json.loads(call("get_procedure", {"procedure_id": "no-such-id"}).content)
     assert json.loads(call("get_flow", {"procedure_id": "8598"}).content)["nodes"]
     assert "error" in json.loads(call("get_flow", {"procedure_id": "no-such-id"}).content)
+
+
+# --- procedure view data (#23) -------------------------------------------------------------------
+
+
+def test_detail_has_official_page_online_links_and_forms():
+    detail = service.get_procedure("21389")
+    assert detail.url and detail.url.startswith("https://web.gencat.cat/")
+    assert detail.online_urls
+    pdfs = [f for f in detail.forms if f.format == "pdf"]
+    assert pdfs and all(f.url and f.title for f in pdfs)
+    # Online processing pages are links, not downloadable forms.
+    assert all(f.format in ("pdf", "docx", "xlsx") for f in detail.forms)
+
+
+def test_related_procedures_come_from_the_reliable_relations():
+    # Named in the procedure's own text, and in the catalogue: title and URL from the catalogue.
+    (r,) = [r for r in service.get_procedure("23261").related if r.id == "22211"]
+    assert r.kind == "before" and r.source == "text" and r.in_catalogue
+    assert r.title == service.get_procedure("22211").title and r.evidence
+    # Curated, outside the catalogue: the URL is the source that documents it.
+    tsi = {r.id: r for r in service.get_procedure("8144").related}
+    assert tsi["ext:inscripcio-naixement-registre-civil"].source == "curat"
+    assert not tsi["ext:inscripcio-naixement-registre-civil"].in_catalogue
+    # Every relation points somewhere and states why.
+    relations = json.loads((BUNDLE_DIR / "relacions_ca.json").read_text(encoding="utf-8"))
+    for pid, items in relations["relations"].items():
+        for item in items:
+            assert item["kind"] in ("before", "after") and item["evidence"], (pid, item)
+            assert item["kind"] == "before" or item["source"] == "curat", (pid, item)
+
+
+def test_forms_of_keeps_document_forms_once():
+    from app.catalogue.ingest import forms_of
+    from app.schemas import Channel, Modality, Step
+
+    pdf = Channel(kind="presencial", form_title="Sol·licitud", form_url="https://x.gencat.cat/a.pdf")
+    web = Channel(kind="internet", url="https://ovt.gencat.cat/tramit")
+    steps = [Step(id="1.1", title="Sol·licitar", channels=[pdf, web]), Step(id="1.2", title="Aportar", channels=[pdf])]
+    (form,) = forms_of([Modality(id="1", title="Sol·licitar", steps=steps)])
+    assert (form.title, form.format, form.modality) == ("Sol·licitud", "pdf", "Sol·licitar")
+
+
+def test_gencat_redirect_form_links_point_to_the_file():
+    from app.catalogue.ingest import direct_form_url
+
+    redirect = "https://web.gencat.cat/redirect?uri=/shared/OVT/Departaments/SLT/Documents/f.PDF"
+    assert direct_form_url(redirect) == "https://web.gencat.cat/shared/OVT/Departaments/SLT/Documents/f.PDF"
+    other = "https://agenciahabitatge.gencat.cat/SiteAssets/re-946.pdf"
+    assert direct_form_url(other) == other
+    assert direct_form_url("https://web.gencat.cat/redirect?uri=//evil.example/x.pdf").startswith(
+        "https://web.gencat.cat/redirect"
+    )
+    forms = service.get_procedure("21389").forms
+    assert forms and all("redirect?uri" not in f.url for f in forms)

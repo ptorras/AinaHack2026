@@ -6,6 +6,7 @@ import type {
   ChatMessage,
   FillContext,
   FillFieldStatus,
+  FillOverview,
   FillPlan,
   FormField,
   FormRef,
@@ -41,6 +42,9 @@ export interface FillSession {
   withheld: string[]; // vault fields the user excluded from the fill (#26): left empty, never re-asked
   filled: string[]; // vault fields written into the form after consent (#26); the values stay in pdf.js
   explanations: Record<string, string>; // plain-language help per field (#78), value-free
+  optional: string[]; // fields the overview flagged as likely optional / not applicable (#69)
+  guided: boolean; // the chat already posted the overview for this form (#69)
+  completed: boolean; // the chat already said the required fields are done (#69)
 }
 
 /**
@@ -49,6 +53,7 @@ export interface FillSession {
  */
 export interface ChatEntry extends ChatMessage {
   goto?: string[];
+  gotoGroups?: { title: string; ids: string[] }[]; // the fill overview: one button per group (#69)
   field_id?: string; // a turn of the "?" question block about this field (#80)
   id?: string; // set on messages that are updated in place (the automatic help while it loads)
   pending?: boolean; // still waiting for the answer
@@ -79,6 +84,17 @@ const ASKABLE: FillFieldStatus[] = ["missing_value", "unmapped", "skipped"];
 /** Fields the user can still be asked for. */
 export function pendingFields(s: FillSession): FormField[] {
   return s.fields.filter((f) => ASKABLE.includes(fieldStatus(s, f.field_id)));
+}
+
+/**
+ * The blanks the user still has to deal with for the form to be complete (#69): missing or unmapped
+ * fields that are not answered, not skipped and not flagged as likely optional.
+ */
+export function requiredLeft(s: FillSession): string[] {
+  const optional = new Set(s.optional);
+  return s.fields
+    .map((f) => f.field_id)
+    .filter((id) => !optional.has(id) && ["missing_value", "unmapped"].includes(fieldStatus(s, id)));
 }
 
 /** The value-free view sent to the agent. Never includes answers or typed values. */
@@ -131,6 +147,7 @@ interface WorkspaceState {
   openMapping: (m: FormMapping) => void;
   closeMapping: () => void;
   startFill: (form: FormRef, fields: FormField[], plan: FillPlan) => void;
+  guideFill: (ref: string, overview: FillOverview) => void;
   /** Answers from the chat card: values for some fields, others skipped. */
   answerFields: (values: Record<string, string>, skipped: string[]) => void;
   /** Values the user typed into the form itself (replaces the previous set for these fields). */
@@ -203,8 +220,23 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
         withheld: s.fill?.form.ref === form.ref ? s.fill.withheld : [],
         filled: s.fill?.form.ref === form.ref ? s.fill.filled : [],
         explanations: s.fill?.form.ref === form.ref ? s.fill.explanations : {},
+        optional: s.fill?.form.ref === form.ref ? s.fill.optional : [],
+        guided: s.fill?.form.ref === form.ref ? s.fill.guided : false,
+        completed: s.fill?.form.ref === form.ref ? s.fill.completed : false,
       },
     })),
+  guideFill: (ref, ov) => {
+    const s = get();
+    if (s.fill?.form.ref !== ref || s.fill.guided) return;
+    set({ fill: { ...s.fill, optional: ov.optional, guided: true } });
+    s.addMessage({
+      role: "assistant",
+      content: ov.message,
+      procedure_id: s.procedureId,
+      step_id: s.stepId,
+      gotoGroups: ov.groups.map((g) => ({ title: g.title, ids: g.field_ids })),
+    });
+  },
   answerFields: (values, skipped) =>
     set((s) => {
       if (!s.fill) return {};
@@ -347,6 +379,12 @@ export function threadKey(s: Pick<WorkspaceState, "fill" | "procedureId">): stri
   return "discovery";
 }
 
+/** Scope of a thread key, as named in the i18n labels: proc:<id> → procedure (#110). */
+export function threadScope(key: string): string {
+  const prefix = key.split(":")[0];
+  return prefix === "proc" ? "procedure" : prefix;
+}
+
 export function fieldThreadKey(s: Pick<WorkspaceState, "fill">, fieldId: string): string {
   return `field:${s.fill?.form.ref ?? ""}#${fieldId}`;
 }
@@ -356,3 +394,14 @@ export function threadMessages(s: Pick<WorkspaceState, "messages" | "fill" | "pr
   const key = threadKey(s);
   return s.messages.filter((m) => m.thread === key && !m.field_id);
 }
+
+// #69: once the overview is out, say so in the chat when the last required blank is dealt with,
+// whether it was answered in the panel, typed into the form or skipped. Once per form.
+useWorkspace.subscribe((s, prev) => {
+  const f = s.fill;
+  if (!f || f === prev.fill || !f.guided || f.completed) return;
+  if (!prev.fill || prev.fill.form.ref !== f.form.ref || !prev.fill.guided) return; // just guided
+  if (requiredLeft(f).length || !requiredLeft(prev.fill).length) return;
+  useWorkspace.setState({ fill: { ...f, completed: true } });
+  s.addMessage({ role: "assistant", content: t.fillComplete, procedure_id: s.procedureId, step_id: s.stepId });
+});

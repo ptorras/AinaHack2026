@@ -96,11 +96,39 @@ class Modality(BaseModel):
     steps: list[Step] = Field(default_factory=list)
 
 
+class ProcedureForm(BaseModel):
+    """A downloadable form of the procedure (#23), from its steps' channels."""
+
+    title: str
+    url: str
+    format: Literal["pdf", "docx", "xlsx"]
+    modality: str = Field("", description="Title of the modality whose steps link it")
+
+
+class RelatedProcedure(BaseModel):
+    """A procedure to do before or after this one (#23). Reliable relations only: curated ones
+    (checked on an official page) and, for "before", those this procedure's text names."""
+
+    id: str = Field(..., description="Catalogue id, or ext:<slug> for one outside the catalogue")
+    title: str
+    url: str | None = Field(None, description="Official page; for ext: ones, the curated source")
+    kind: Literal["before", "after"]
+    source: Literal["curat", "text"]
+    evidence: str = Field("", description="Quoted text or curated note that states the relation")
+    in_catalogue: bool = False
+
+
 class ProcedureDetail(ProcedureSummary):
     description: str = ""
     audience: str = ""
     source_urls: list[str] = Field(default_factory=list)
     modalities: list[Modality] = Field(default_factory=list)
+    url: str | None = Field(None, description="Official procedure page")
+    online_urls: list[str] = Field(
+        default_factory=list, description="Online processing links (urls_tramitacio)"
+    )
+    forms: list[ProcedureForm] = Field(default_factory=list)
+    related: list[RelatedProcedure] = Field(default_factory=list)
 
 
 class RequirementKind(StrEnum):
@@ -449,6 +477,29 @@ class FieldAnswer(BaseModel):
     error: str | None = None
 
 
+class FillOverviewRequest(BaseModel):
+    """`/forms/overview` (#69): the open form's value-free state, to guide the user through it."""
+
+    fill: FillContext
+    procedure_title: str | None = None
+
+
+class FillGroup(BaseModel):
+    title: str
+    why: str = ""
+    field_ids: list[str]
+
+
+class FillOverview(BaseModel):
+    """The chat's opening guide for a form: what is left, grouped. Never asks for values."""
+
+    message: str = Field(..., description="Catalan text for the chat, built by the backend")
+    groups: list[FillGroup] = Field(default_factory=list)
+    optional: list[str] = Field(
+        default_factory=list, description="field_ids that look optional or not applicable"
+    )
+
+
 class MissingValueRequest(BaseModel):
     """Payload of the `request_missing_value` UI action: the fields to highlight in the fill panel.
     Built by the backend from `WorkspaceContext.fill`, so the agent cannot invent fields."""
@@ -566,6 +617,12 @@ class ChatMessage(BaseModel):
     step_id: str | None = None
     thread: str | None = Field(
         None, description="Frontend thread key (discovery, proc:<id>, fill:<ref>); not used here"
+    )
+    procedures: list[FoundProcedure] = Field(
+        default_factory=list,
+        description="Procedures an assistant reply found, in order, with their official URL (#110). "
+        "Shown as links under the reply and sent back in the history, so a follow-up such as "
+        "'obre el primer' can be resolved",
     )
 
 

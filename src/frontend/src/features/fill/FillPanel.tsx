@@ -11,7 +11,7 @@ import { api } from "../../api/client";
 import { ApiError } from "../../api/client";
 import type { FillFieldStatus, FormField, FormRef, VaultKeyMeta } from "../../api/types";
 import { t } from "../../i18n/ca";
-import { fieldStatus, useWorkspace, type FillSession } from "../../state/workspace";
+import { fieldStatus, fillContext, useWorkspace, type FillSession } from "../../state/workspace";
 import type { PdfForm } from "../../../../shared/pdf-fill/pdf-fill";
 import { UnlockScreen } from "../vault/UnlockScreen";
 import { DataGroup, DataRow } from "./DataRow";
@@ -84,6 +84,7 @@ export function FillPanel({
       .then((p) => {
         if (cancelled) return;
         startFill(form, fields, p);
+        guide();
         // Explanations may have arrived first: apply them once the session exists.
         setExplaining(true);
         return help.then(({ explanations }) => !cancelled && setExplanations(explanations));
@@ -94,6 +95,15 @@ export function FillPanel({
       cancelled = true;
     };
   }, [form.ref, fields]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // The chat's opening guide to the blanks (#69), once per form. Value-free: statuses only.
+  function guide() {
+    const s = useWorkspace.getState();
+    if (!s.fill || s.fill.form.ref !== form.ref || s.fill.guided) return;
+    shared(`overview|${form.ref}|${fields.length}`, () =>
+      api.forms.overview({ fill: fillContext(s.fill!), procedure_title: title }),
+    ).then((ov) => useWorkspace.getState().guideFill(form.ref, ov), () => {}); // the panel works without it
+  }
 
   // Key metadata (label, description, expiry; never values) for the vault rows. Fails quietly
   // while the vault is locked: the rows then show only the key name.
@@ -223,9 +233,14 @@ function FieldRow({
         )
       }
       badges={
-        <span className={`map-status ${filled ? "map-answered" : STATUS_CLASS[status]}`}>
-          {filled ? t.fillFilled : STATUS_LABEL[status]}
-        </span>
+        <>
+          <span className={`map-status ${filled ? "map-answered" : STATUS_CLASS[status]}`}>
+            {filled ? t.fillFilled : STATUS_LABEL[status]}
+          </span>
+          {fill.optional.includes(id) && (status === "missing_value" || status === "unmapped") && (
+            <span className="map-status map-skipped">{t.fillMaybeOptional}</span>
+          )}
+        </>
       }
       actions={
         <>

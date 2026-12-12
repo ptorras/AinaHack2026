@@ -74,11 +74,33 @@ export interface Modality {
   steps: Step[];
 }
 
+export interface ProcedureForm {
+  title: string;
+  url: string;
+  format: "pdf" | "docx" | "xlsx";
+  modality: string;
+}
+
+/** A procedure to do before or after (#23); ext:<slug> ids are outside the catalogue. */
+export interface RelatedProcedure {
+  id: string;
+  title: string;
+  url: string | null; // official page; for ext: ones, the curated source
+  kind: "before" | "after";
+  source: "curat" | "text";
+  evidence: string;
+  in_catalogue: boolean;
+}
+
 export interface ProcedureDetail extends ProcedureSummary {
   description: string;
   audience: string;
   source_urls: string[];
   modalities: Modality[];
+  url: string | null;
+  online_urls: string[];
+  forms: ProcedureForm[];
+  related: RelatedProcedure[];
 }
 
 export type RequirementKind = "form" | "document" | "in_person" | "payment" | "info";
@@ -230,6 +252,10 @@ export interface FillContext { form: FormRef; fields: FillFieldState[]; focus_fi
 /** /forms/explain (#78): plain-language Catalan help per field. Value-free. */
 export interface ExplainRequest { form: FormRef; fields: FormField[]; procedure_title?: string | null }
 export interface FieldExplanations { explanations: Record<string, string> }
+/** /forms/overview (#69): the chat's opening guide to a form's blanks. Value-free. */
+export interface FillOverviewRequest { fill: FillContext; procedure_title?: string | null }
+export interface FillGroup { title: string; why: string; field_ids: string[] }
+export interface FillOverview { message: string; groups: FillGroup[]; optional: string[] }
 /** /forms/ask (#80): a question about one field. The backend redacts personal data first. */
 export interface FieldTurn { role: "user" | "assistant"; content: string }
 export interface FieldQuestion {
@@ -291,6 +317,7 @@ export interface ChatMessage {
   procedure_id?: string | null;
   step_id?: string | null;
   thread?: string | null; // discovery | proc:<id> | fill:<ref> | field:<ref>#<field_id>
+  procedures?: FoundProcedure[]; // procedures an assistant reply found (#110); sent back in history
 }
 
 export interface ChatRequest { message: string; context: WorkspaceContext; history: ChatMessage[] }
