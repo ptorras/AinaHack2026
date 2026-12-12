@@ -28,7 +28,7 @@ if ! git merge -q --no-edit origin/main >/dev/null 2>&1; then
 fi
 
 (cd src/frontend && npm install --silent >/dev/null 2>&1)
-(cd src/backend && uv sync -q >/dev/null 2>&1)
+(cd src/backend && uv sync -q --inexact >/dev/null 2>&1)  # --inexact: keep installed extras (pii)
 git checkout -q -- src/frontend/package-lock.json 2>/dev/null  # npm install may rewrite it
 make test >"$LOG.test" 2>&1 || { echo "PR#$N TESTS FAIL ($LOG.test)"; grep -E "FAILED|Error" "$LOG.test" | head; exit 3; }
 echo "PR#$N test: $(grep -E "passed|failed" "$LOG.test" | tail -1)"
