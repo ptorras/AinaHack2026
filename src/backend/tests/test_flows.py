@@ -57,6 +57,16 @@ def test_requirements_come_from_the_channels():
     assert [r.id for r in nodes[0].requirements] == ["1.1.1", "1.1.2"]
 
 
+def test_gencat_redirect_form_links_point_to_the_file():
+    """The step's button opens the same file as the forms summary: the redirect wrapper now lands
+    on the search page, not the PDF."""
+    detail = PROCEDURE.model_copy(deep=True)
+    detail.modalities[0].steps[0].channels[1].form_url = (
+        "https://web.gencat.cat/redirect?uri=/shared/OVT/Documents/f.pdf")
+    paper = raw_flow(detail, "1").nodes[0].requirements[1]
+    assert (paper.form_url, paper.form_format) == ("https://web.gencat.cat/shared/OVT/Documents/f.pdf", "pdf")
+
+
 def test_modality_without_steps_and_unknown_modality():
     assert raw_flow(PROCEDURE, "2").nodes == []
     with pytest.raises(LookupError):

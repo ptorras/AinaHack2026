@@ -19,6 +19,7 @@ A node is FORM if it has a form, IN_PERSON if all its channels are in person, IN
 import re
 from pathlib import Path
 
+from app.catalogue.ingest import direct_form_url
 from app.schemas import (
     Channel,
     FlowNode,
@@ -71,7 +72,7 @@ def _requirement(step: Step, n: int, channel: Channel) -> Requirement:
             kind=RequirementKind.FORM,
             title=channel.form_title or "Formulari",
             description=channel.description,
-            form_url=channel.form_url,
+            form_url=direct_form_url(channel.form_url),
             form_format=guess_form_format(channel.form_url),
             submit_to=label,
         )
