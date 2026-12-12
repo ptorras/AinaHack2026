@@ -3,7 +3,8 @@
 import { useEffect, useRef, useState } from "react";
 import { api } from "../../api/client";
 import { t } from "../../i18n/ca";
-import { fieldThreadKey, threadKey, threadMessages, useWorkspace } from "../../state/workspace";
+import type { FoundProcedure } from "../../api/types";
+import { fieldThreadKey, threadKey, threadMessages, threadScope, useWorkspace } from "../../state/workspace";
 import { DemoCards } from "../demo/DemoCards";
 import { demoAnswer, demoQuestion, type DemoMessage } from "../demo/demoAnswer";
 
@@ -16,7 +17,7 @@ export function ChatPanel() {
   // Scoped threads (#20): the main chat shows, and sends, only the open thread. In a "?" block
   // (#80) only that field's turns are shown.
   const thread = threadKey(state);
-  const scope = thread.split(":")[0];
+  const scope = threadScope(thread);
   const messages = askField ? state.messages.filter((m) => m.field_id === askField) : threadMessages(state);
   const list = useRef<HTMLDivElement>(null);
   const atBottom = useRef(true); // was the user at the bottom before the latest render?
@@ -51,7 +52,8 @@ export function ChatPanel() {
   async function ask(content: string, mayReroute: boolean) {
     const s = useWorkspace.getState(); // fresh: a previous turn's actions may have moved the user
     const tag = { procedure_id: s.procedureId, step_id: s.stepId, thread: threadKey(s) };
-    const history = threadMessages(s).map(({ role, content }) => ({ role, content }));
+    // The procedures listed under earlier replies go back too, so "obre el primer" resolves (#110).
+    const history = threadMessages(s).map(({ role, content, procedures }) => ({ role, content, procedures }));
     s.addMessage({ role: "user", content, ...tag });
     // The reply is one message updated in place (#112): what the agent is doing while it works,
     // then the answer as it streams in. Tagged with the thread at send time: the reply belongs
@@ -171,6 +173,9 @@ export function ChatPanel() {
         {messages.map((m, i) => (
           <div key={m.id ?? i} className={`msg msg-${m.role}${m.pending ? " pending" : ""}${m.streaming ? " streaming" : ""}`}>
             {m.pending ? <span className="typing-dots">{m.content.replace(/…$/, "")}</span> : <Linkified text={m.content} />}
+            {m.procedures && m.procedures.length > 0 && (
+              <ProcedureLinks procedures={m.procedures} onOpen={(id) => state.applyActions([{ type: "select_procedure", payload: { procedure_id: id } }])} />
+            )}
             {(m as DemoMessage).demo && <DemoCards procedures={(m as DemoMessage).demo!} />}
             {m.goto && m.goto.length > 0 && (
               <div>
@@ -188,9 +193,26 @@ export function ChatPanel() {
   );
 }
 
+/** Procedures an agent reply found (#110): numbered as the reply refers to them, each with its
+ * official page and a button that opens it in the workspace. */
+function ProcedureLinks({ procedures, onOpen }: { procedures: FoundProcedure[]; onOpen: (id: string) => void }) {
+  return (
+    <ol className="msg-procedures">
+      {procedures.map((p) => (
+        <li key={p.id}>
+          {p.url ? <a href={p.url} target="_blank" rel="noopener noreferrer">{p.title}</a> : p.title}{" "}
+          <button className="open" onClick={() => onOpen(p.id)}>{t.chatOpenProcedure}</button>
+        </li>
+      ))}
+    </ol>
+  );
+}
+
 // Official links in answers (forms, models, procedure pages) should open directly: clickable URLs,
-// in a new tab. Trailing punctuation stays outside the link.
+// in a new tab. Trailing punctuation stays outside the link. **Bold** is shown as bold, since the
+// model sometimes writes markdown despite the prompt (#110).
 const URL_RE = /(https?:\/\/[^\s<>"]+[^\s<>".,;:!?)»])/g;
+const BOLD_RE = /\*\*([^*\n]+)\*\*/g;
 
 function Linkified({ text }: { text: string }) {
   const parts = text.split(URL_RE);
@@ -200,7 +222,7 @@ function Linkified({ text }: { text: string }) {
         i % 2 === 1 ? (
           <a key={i} href={part} target="_blank" rel="noopener noreferrer">{part}</a>
         ) : (
-          part
+          part.split(BOLD_RE).map((piece, j) => (j % 2 === 1 ? <strong key={`${i}-${j}`}>{piece}</strong> : piece))
         ),
       )}
     </>
