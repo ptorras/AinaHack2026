@@ -2,7 +2,7 @@ import { t } from "./i18n/ca";
 import { useWorkspace } from "./state/workspace";
 import { WorkspaceTab } from "./features/workspace/WorkspaceTab";
 import { VaultTab } from "./features/vault/VaultTab";
-import { ChatPanel } from "./features/chat/ChatPanel";
+import { SidePanel } from "./features/side/SidePanel";
 
 export default function App() {
   const tab = useWorkspace((s) => s.tab);
@@ -30,8 +30,8 @@ export default function App() {
           </section>
         )}
       </main>
-      <aside className="chat">
-        <ChatPanel />
+      <aside className="side-col">
+        <SidePanel />
       </aside>
     </div>
   );

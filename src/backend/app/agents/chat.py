@@ -14,9 +14,10 @@ When a request belongs to another scope the agent says so in one line and calls 
 it never acts outside its scope.
 
 Procedures found (#110): the procedures that `find_procedure` returns in a turn go out with the reply
-(`ChatMessage.procedures`, id, title and official URL, in order). The panel shows them as links and
-sends them back in the history, where they are written into the assistant turn for the model, so a
-follow-up such as "obre el primer" refers to known ids. `ui_select_procedure` only accepts a
+(`ChatMessage.procedures`, id, title and official URL, in order). The reply text lists them (#111);
+the panel adds an "Obre el N" button for each (#121) and sends them back in the history, where they
+are written into the assistant turn for the model, so a follow-up such as "obre el primer" refers to
+known ids. `ui_select_procedure` only accepts a
 procedure that a tool returned in this turn or that an earlier reply of the thread listed.
 
 Model notes (spike #8): use `llm.chat_model()` with reasoning on (default). Put the workspace state
@@ -96,8 +97,9 @@ FINAL_NUDGE = (
 
 RULES = """Ets l'assistent d'una aplicació que ajuda la ciutadania a fer tràmits de la \
 Generalitat de Catalunya.
-- Respon en la llengua de l'usuari (català per defecte), amb frases curtes i clares, en text \
-pla (sense markdown).
+- Respon en la llengua de l'usuari (català per defecte), en text pla (sense markdown). Sigues \
+breu: com a molt 3 frases curtes. L'aplicació ja mostra botons per obrir tràmits i camps; no els \
+expliquis pas a pas.
 - Basa't només en el que retornen les eines; cita la URL oficial quan parlis d'un tràmit. \
 No t'inventis terminis, taxes ni requisits.
 - No demanis mai dades personals al xat (DNI, adreça, IBAN...). Si l'usuari n'escriu, digues-li \
@@ -350,6 +352,8 @@ def events(request: ChatRequest, stream: bool = True) -> Iterator[dict[str, Any]
             # and added questions of its own.
             listed = _render_found(found)
             if listed:
+                # The panel numbers its open buttons as the text numbers the procedures (#121).
+                procedures[:] = _found_procedures(found)
                 yield reply(listed, actions)
                 return
         if any(a.type == UIActionType.LEAVE_SCOPE for a in actions):

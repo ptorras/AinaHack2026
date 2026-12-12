@@ -76,9 +76,10 @@ def test_groups_pending_fields_and_flags_optional(fake):
         ("Banc", ["iban"]),
     ]
     assert ov.optional == ["fax"]
-    assert "Falten 4 camps en 2 blocs" in ov.message
-    assert "• Adreça (3 camps): On rebràs les cartes." in ov.message
-    assert "Potser no cal que omplis: Fax" in ov.message
+    assert ov.groups[0].why == "On rebràs les cartes."
+    # One line: the groups and the optional fields are shown as cards, not repeated in the text.
+    assert ov.message.startswith("Falten 4 camps en 2 blocs") and "\n" not in ov.message
+    assert "Adreça" not in ov.message and "Fax" not in ov.message
     sent = f.requests[0]["messages"][1]["content"]
     assert "Ajuts" in sent and f.requests[0]["reasoning_effort"] == "none"
     # Only the blanks go to the model: filled, answered and skipped fields stay out.

@@ -2,8 +2,9 @@
 .DEFAULT_GOAL := help
 BACKEND := src/backend
 FRONTEND := src/frontend
+DESKTOP := src/desktop
 
-.PHONY: help setup dev dev-mock backend frontend mock-form ingest embed-catalogue eval-search eval-finder vault-snapshot test lint land build clean
+.PHONY: help setup dev dev-mock backend frontend desktop mock-form ingest embed-catalogue eval-search eval-finder vault-snapshot test lint land build clean
 
 help: ## Show this help
 	@grep -E '^[a-z-]+:.*## ' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*## "}; {printf "  \033[36m%-10s\033[0m %s\n", $$1, $$2}'
@@ -13,6 +14,7 @@ setup: ## Install backend and frontend dependencies, create .env files
 	@test -f $(FRONTEND)/.env || cp $(FRONTEND)/.env.example $(FRONTEND)/.env
 	cd $(BACKEND) && uv sync
 	cd $(FRONTEND) && npm ci
+	cd $(DESKTOP) && npm install --no-audit --no-fund
 
 dev: ## Run backend (:8000) and frontend (:5173) together; SNAPSHOT=demo resets the vault first
 	SNAPSHOT=$(SNAPSHOT) scripts/dev.sh
@@ -25,6 +27,9 @@ backend: ## Run only the backend with auto-reload
 
 frontend: ## Run only the frontend dev server
 	cd $(FRONTEND) && npm run dev
+
+desktop: ## Open the app in the Electron shell (run `make dev` first); official tràmit sites can load inside it
+	cd $(DESKTOP) && (test -d node_modules/electron/dist || npm install --no-audit --no-fund) && npm start
 
 mock-form: ## Serve the extension mock form on :8080
 	python3 -m http.server -d src/extension/mock-form 8080
