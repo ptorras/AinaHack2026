@@ -357,7 +357,9 @@ function ConsentBar({
         />
       </div>
     );
-  if (!approved.length && !done) return null;
+  // The success note only while its fields are still filled: an undo of the fill hides it.
+  const shownDone = done && session.filled.length ? done : null;
+  if (!approved.length && !shownDone) return null;
   return (
     <div className="fill-consent">
       {approved.length > 0 ? (
@@ -373,10 +375,10 @@ function ConsentBar({
           )}
         </>
       ) : null}
-      {done && (
+      {shownDone && (
         <p className="fill-done">
-          ✓ {t.fillConsentDone(done.filled)}
-          {done.failed > 0 && <small className="hint"> {t.fillConsentFailed(done.failed)}</small>}
+          ✓ {t.fillConsentDone(shownDone.filled)}
+          {shownDone.failed > 0 && <small className="hint"> {t.fillConsentFailed(shownDone.failed)}</small>}
         </p>
       )}
       {error && <p className="error">{error}</p>}
