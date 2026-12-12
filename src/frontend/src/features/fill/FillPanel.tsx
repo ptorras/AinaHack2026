@@ -8,7 +8,7 @@ import { api } from "../../api/client";
 import type { FillFieldStatus, FormField, FormRef, VaultKeyMeta } from "../../api/types";
 import { t } from "../../i18n/ca";
 import { fieldStatus, pendingFields, useWorkspace } from "../../state/workspace";
-import type { PdfForm } from "../../../../shared/pdf-fill/pdf-fill";
+import type { FormHost } from "../../../../shared/form-host";
 import { RevealCell } from "../vault/EntryTable";
 import { DataGroup, DataRow } from "./DataRow";
 import { FieldInput } from "./FieldInput";
@@ -43,12 +43,12 @@ export function FillPanel({
   title,
   form,
   fields,
-  pdfForm,
+  host,
 }: {
   title: string;
   form: FormRef;
   fields: FormField[];
-  pdfForm?: PdfForm | null;
+  host?: FormHost | null;
 }) {
   const fill = useWorkspace((s) => s.fill);
   const startFill = useWorkspace((s) => s.startFill);
@@ -105,12 +105,12 @@ export function FillPanel({
     for (const f of fields) {
       // Keep answered fields visible in "per omplir" so the user sees what they just did.
       if (show && !show.has(f.field_id) && fieldStatus(session, f.field_id) !== "answered") continue;
-      const page = pdfForm?.pageOf(f.field_id);
+      const page = host?.pageOf?.(f.field_id);
       const g = page ? t.fillPage(page) : f.context.split(" · ")[0] || t.fillFields;
       byGroup.set(g, [...(byGroup.get(g) ?? []), f]);
     }
     return [...byGroup.entries()];
-  }, [session, fields, onlyPending, pdfForm]);
+  }, [session, fields, onlyPending, host]);
 
   if (!fields.length) return <p className="hint">{t.mapNoFields}</p>;
   if (error) return <p className="error">{t.mapError}: {error}</p>;
@@ -149,7 +149,7 @@ export function FillPanel({
             <FieldRow
               key={f.field_id}
               field={f}
-              pdfForm={pdfForm ?? null}
+              host={host ?? null}
               keyMeta={keys}
               active={activeField === f.field_id}
               highlighted={highlighted.includes(f.field_id)}
@@ -164,14 +164,14 @@ export function FillPanel({
 
 function FieldRow({
   field,
-  pdfForm,
+  host,
   keyMeta,
   active,
   highlighted,
   rowRef,
 }: {
   field: FormField;
-  pdfForm: PdfForm | null;
+  host: FormHost | null;
   keyMeta: Map<string, VaultKeyMeta> | null;
   active: boolean;
   highlighted: boolean;
@@ -189,7 +189,7 @@ function FieldRow({
 
   const go = (focus: boolean) => {
     setActiveField(id);
-    pdfForm?.focusField(id, { focus });
+    void host?.focusField(id, { focus });
   };
   const meta = vaultKeyFor(vaultKey, keyMeta);
 
@@ -211,7 +211,7 @@ function FieldRow({
       badges={<span className={`map-status ${STATUS_CLASS[status]}`}>{STATUS_LABEL[status]}</span>}
       actions={
         <>
-          {pdfForm && (
+          {host && (
             <button className="icon" title={t.fillGoTo} aria-label={t.fillGoTo} onClick={() => go(true)}>
               ↗
             </button>

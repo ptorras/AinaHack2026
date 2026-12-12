@@ -167,3 +167,16 @@ button.demo-button { cursor: pointer; font: inherit; }
 .modal fieldset.keep { border: 1px solid #e3e3e3; border-radius: 8px; display: flex; flex-direction: column; gap: 6px; }
 .missing-keys { margin-top: 16px; }
 .missing-keys summary { cursor: pointer; font-weight: 600; padding: 4px 0; }
+
+/* Embedded assistant (#104): extension side panel, Word task pane */
+.embed { height: 100vh; display: flex; flex-direction: column; }
+.embed-head { display: flex; align-items: center; gap: 6px; padding: 8px 10px; border-bottom: 1px solid #e3e6ea; }
+.embed-title { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.embed-tabs { display: flex; border-bottom: 1px solid #e3e6ea; }
+.embed-tabs button { flex: 1; border: 0; border-radius: 0; background: none; padding: 8px; }
+.embed-tabs button[aria-selected="true"] { border-bottom: 2px solid #2b5fab; font-weight: 600; }
+.embed-body { flex: 1; overflow: auto; padding: 8px 10px; }
+.embed-chat, .embed-chat .chat-panel { height: 100%; }
+.embed .fill-panel { max-width: none; }
+.embed .data-row { scroll-margin-top: 40px; } /* keep the row's title clear of the sticky group header */
+.embed .demo-trigger { display: none; } /* the temporary demo answer belongs to the Workspace */

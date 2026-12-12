@@ -1,0 +1,81 @@
+<!DOCTYPE html>
+<html lang="ca">
+<head>
+  <meta charset="utf-8">
+  <title>Prova de l'assistent incrustat (#104)</title>
+  <style>
+    body { margin: 0; font-family: system-ui, sans-serif; display: flex; height: 100vh; }
+    main { flex: 1; padding: 24px; overflow: auto; }
+    label { display: block; margin: 12px 0 4px; font-weight: 600; }
+    input, select, textarea { font: inherit; padding: 6px; width: 320px; }
+    .aina-focus { outline: 3px solid #f0b400; outline-offset: 2px; }
+    iframe { width: 380px; border: 0; border-left: 1px solid #ddd; }
+    small { color: #666; }
+  </style>
+</head>
+<body>
+  <!-- A stand-in for a web form and for the extension's side panel (#105): this page is the
+       "parent" host of /embed?host=parent, speaking the bridge protocol in src/shared/form-host.d.ts. -->
+  <main>
+    <h1>Sol·licitud d'ajut (prova)</h1>
+    <small>Pàgina de prova: el panell de la dreta és l'assistent incrustat, com a l'extensió.</small>
+    <form onsubmit="return false">
+      <label for="nom">Nom</label><input id="nom" name="nom">
+      <label for="nif">NIF / NIE</label><input id="nif" name="nif">
+      <label for="iban">IBAN del compte on vols rebre l'ajut</label><input id="iban" name="iban">
+      <label for="municipi">Municipi del domicili fiscal</label><input id="municipi" name="municipi">
+      <label for="tipus">Tipus d'entitat</label>
+      <select id="tipus" name="tipus"><option></option><option>Cooperativa</option><option>Societat laboral</option><option>Autònom</option></select>
+      <label for="obs">Descripció de l'activitat</label><textarea id="obs" name="obs" rows="3"></textarea>
+    </form>
+  </main>
+  <iframe id="aina" src="/embed?host=parent" title="Assistent"></iframe>
+<script>
+const frame = document.getElementById("aina");
+const fields = () => [...document.querySelectorAll("form input, form select, form textarea")];
+const labelOf = (el) => document.querySelector(`label[for="${el.id}"]`)?.textContent.trim() ?? el.name;
+let undoStack = null;
+const host = {
+  info: () => ({ title: document.title, kind: "web", ref: location.href }),
+  collectFields: () => fields().map((el) => ({
+    field_id: el.id, label: labelOf(el), context: "Sol·licitud d'ajut",
+    field_type: el.tagName === "SELECT" ? "select" : "text",
+    options: el.tagName === "SELECT" ? [...el.options].map((o) => o.text).filter(Boolean) : null,
+  })),
+  applyValues(values) {
+    const res = { applied: [], missing: [], invalid: [] };
+    undoStack = Object.fromEntries(fields().map((el) => [el.id, el.value]));
+    for (const [id, v] of Object.entries(values)) {
+      const el = document.getElementById(id);
+      if (!el) { res.missing.push(id); continue; }
+      el.value = v; el.dispatchEvent(new Event("change", { bubbles: true })); res.applied.push(id);
+    }
+    return res;
+  },
+  undo() { if (!undoStack) return { restored: 0 }; for (const [id, v] of Object.entries(undoStack)) document.getElementById(id).value = v; const n = Object.keys(undoStack).length; undoStack = null; return { restored: n }; },
+  readValues: (ids) => Object.fromEntries(fields().filter((el) => (!ids || ids.includes(el.id)) && el.value).map((el) => [el.id, el.value])),
+  focusField(id, opts) {
+    const el = document.getElementById(id); if (!el) return false;
+    el.scrollIntoView({ block: "center", behavior: "smooth" });
+    document.querySelectorAll(".aina-focus").forEach((x) => x.classList.remove("aina-focus"));
+    el.classList.add("aina-focus"); if (opts && opts.focus) el.focus(); return true;
+  },
+};
+const toEmbed = (m) => frame.contentWindow.postMessage(m, location.origin);
+window.addEventListener("message", async (e) => {
+  if (e.source !== frame.contentWindow || e.origin !== location.origin) return;
+  const m = e.data;
+  if (m?.aina === "embed-ready") return toEmbed({ aina: "host-hello" });
+  if (m?.aina !== "host-call") return;
+  try { toEmbed({ aina: "host-result", id: m.id, ok: true, data: await host[m.method](...m.args) }); }
+  catch (err) { toEmbed({ aina: "host-result", id: m.id, ok: false, error: String(err) }); }
+});
+// Hand edits and focus on the page → the assistant (input is debounced on its side).
+for (const el of fields()) {
+  el.addEventListener("input", () => toEmbed({ aina: "host-event", event: "input", fieldId: el.id }));
+  el.addEventListener("change", (ev) => ev.isTrusted && toEmbed({ aina: "host-event", event: "input", fieldId: el.id }));
+  el.addEventListener("focus", () => toEmbed({ aina: "host-event", event: "focus", fieldId: el.id }));
+}
+</script>
+</body>
+</html>

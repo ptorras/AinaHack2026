@@ -154,7 +154,7 @@ export function PdfFormViewer() {
         <div ref={host} className="pdf-host" />
         {panelOpen && formRef && (
           <aside className="fill-side">
-            <FillPanel title={pdf.title} form={formRef} fields={fields} pdfForm={pdfForm} />
+            <FillPanel title={pdf.title} form={formRef} fields={fields} host={pdfForm} />
           </aside>
         )}
       </div>
