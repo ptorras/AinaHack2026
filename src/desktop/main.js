@@ -4,7 +4,7 @@
 // framed (X-Frame-Options / CSP frame-ancestors). Here we own the browser, so for those hosts only,
 // and only when they load as a frame inside our app, we drop the framing headers and relax their
 // cookies so the login session survives in the frame. Everything else keeps the site's own rules.
-const { app, BrowserWindow, session, shell } = require("electron");
+const { app, BrowserWindow, Menu, MenuItem, session, shell } = require("electron");
 const path = require("path");
 const { allowEmbedding, isEmbedHost } = require("./embed");
 const { registerFrameBridge } = require("./frame-bridge");
@@ -67,10 +67,40 @@ async function wipeProfile(ses) {
   console.log("[fresh] browser profile cleared");
 }
 
+// A window of its own on an official site, on the app's session (its logins, the idCAT certificate).
+function openSiteWindow(url) {
+  const win = new BrowserWindow({
+    width: 1200,
+    height: 860,
+    webPreferences: { contextIsolation: true, nodeIntegration: false, sandbox: true },
+  });
+  win.loadURL(url);
+}
+
+// Debug menu in the menu bar (not in the page, so it never shows in a recording): opens eSocial's
+// login, e.g. to reach the drafts it keeps for the signed-in person.
+function addDebugMenu() {
+  const menu = Menu.getApplicationMenu() || new Menu();
+  menu.append(
+    new MenuItem({
+      label: "Debug",
+      submenu: [
+        {
+          label: "Obre eSocial (login)",
+          accelerator: "CmdOrCtrl+Shift+E",
+          click: () => openSiteWindow("https://ciutada.esocial.gencat.cat/login"),
+        },
+      ],
+    }),
+  );
+  Menu.setApplicationMenu(menu);
+}
+
 app.whenReady().then(async () => {
   if (process.env.AINA_FRESH) await wipeProfile(session.defaultSession);
   allowEmbedding(session.defaultSession);
   registerFrameBridge(APP_ORIGIN);
+  addDebugMenu();
   createWindow();
   app.on("activate", () => BrowserWindow.getAllWindows().length === 0 && createWindow());
 });
