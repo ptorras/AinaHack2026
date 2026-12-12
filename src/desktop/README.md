@@ -17,9 +17,20 @@ Then: 🧪 Demo → Petició genèrica → **Formulari en línia dins l'app** �
 
 Electron (Chromium) reads personal certificates from the **macOS Keychain**, not from Firefox. To use the idCAT certificate, export it once from Firefox and import it into the Keychain:
 
-1. Firefox → Settings → Privacy & Security → Certificates → View Certificates → Your Certificates → select the idCAT one → **Backup…** → save a `.p12` with a password.
-2. Double-click the `.p12` → add it to the **login** keychain (enter the password).
-3. Delete the `.p12` file afterwards.
+1. Firefox → Settings → Privacy & Security → Certificates → View Certificates → Your Certificates → select the idCAT one → **Backup…** → save `~/Desktop/idcat.p12` with a password.
+2. Firefox encrypts the file with AES-256, which Keychain can't read ("No s'han pogut descodificar les dades proporcionades" / "Unable to decode the provided data"). Re-pack it as 3DES (asks for the Firefox password, then a new one; the plain copy lives only in a private temp folder for a moment):
+
+   ```bash
+   cd ~/Desktop
+   ( umask 077; D=$(mktemp -d)
+     openssl pkcs12 -in idcat.p12 -noenc -out "$D/id.pem" &&
+     openssl pkcs12 -export -in "$D/id.pem" -out idcat-mac.p12 \
+       -certpbe PBE-SHA1-3DES -keypbe PBE-SHA1-3DES -macalg sha1
+     rm -rf "$D" )
+   ```
+
+3. Import into the **login** keychain (not iCloud, which can't hold certificates): `security import idcat-mac.p12 -k ~/Library/Keychains/login.keychain-db`
+4. Check: `security find-identity -v -p ssl-client` lists it. Then `rm idcat.p12 idcat-mac.p12` and restart `make desktop`.
 
 When a site asks for a certificate, `main.js` picks the one issued by the AOC (idCAT) and logs the list in the terminal. The app never reads or stores the certificate itself; Chromium presents it during the TLS handshake. idCAT Mòbil and Cl@ve need no setup.
 
