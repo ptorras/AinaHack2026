@@ -34,8 +34,8 @@ frontend: ## Run only the frontend dev server
 desktop: ## Open the app in the Electron shell (run `make dev` first); official tràmit sites can load inside it; FRESH=1 clears its cookies and storage first
 	cd $(DESKTOP) && (test -d node_modules/electron/dist || npm install --no-audit --no-fund) && AINA_FRESH=$(FRESH) npm start
 
-desktop-full: ## Backend + frontend + Electron shell in one go; closing the window stops everything (SNAPSHOT=demo, FRESH=1 work)
-	SNAPSHOT=$(SNAPSHOT) AINA_FRESH=$(FRESH) scripts/dev.sh --desktop
+desktop-full: ## Backend + frontend + Electron shell + Word add-in server (:5174) in one go; closing the window stops everything (SNAPSHOT=demo, FRESH=1 work)
+	SNAPSHOT=$(SNAPSHOT) AINA_FRESH=$(FRESH) scripts/dev.sh --desktop --word
 
 word-cert: ## Create and trust the HTTPS certificate for the Word add-in (once; asks for your password)
 	scripts/word-cert.sh --trust

@@ -5,6 +5,8 @@
 #   scripts/dev.sh --mock     also serve the extension mock form on :8080
 #   scripts/dev.sh --desktop  also open the app in the Electron shell once the frontend is up;
 #                             closing its window stops everything
+#   scripts/dev.sh --word     also serve the app over HTTPS on :5174 for the Word add-in (#106);
+#                             skipped with a hint if `make word-cert` hasn't made the certificate
 #   SNAPSHOT=demo scripts/dev.sh   reset the vault to fixtures/vault/demo.json first
 # The backend runs with DEV_MODE=true (/api/dev/* helpers, e.g. switching vault snapshots).
 set -euo pipefail
@@ -14,6 +16,7 @@ ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 BACKEND_PORT="${BACKEND_PORT:-8000}"
 FRONTEND_PORT="${FRONTEND_PORT:-5173}"
 MOCK_PORT="${MOCK_PORT:-8080}"
+WORD_PORT="${WORD_PORT:-5174}"
 
 pids=()
 cleanup() {
@@ -38,20 +41,28 @@ run() {
   pids+=($!)
 }
 
-for port in "$BACKEND_PORT" "$FRONTEND_PORT"; do
-  if lsof -iTCP:"$port" -sTCP:LISTEN >/dev/null 2>&1; then
-    echo "Port $port is already in use. Stop the other process or set BACKEND_PORT/FRONTEND_PORT." >&2
-    exit 1
-  fi
-done
-
-mock=0 desktop=0
+mock=0 desktop=0 word=0
 for arg in "$@"; do
   case "$arg" in
     --mock) mock=1 ;;
     --desktop) desktop=1 ;;
+    --word) word=1 ;;
     *) echo "Unknown option: $arg" >&2; exit 1 ;;
   esac
+done
+
+if [[ "$word" == 1 && ! -f "$ROOT/src/word-addin/certs/localhost.crt" ]]; then
+  echo "Word add-in: no HTTPS certificate, so :$WORD_PORT is not served. Run 'make word-cert' once." >&2
+  word=0
+fi
+
+ports=("$BACKEND_PORT" "$FRONTEND_PORT")
+[[ "$word" == 1 ]] && ports+=("$WORD_PORT")
+for port in "${ports[@]}"; do
+  if lsof -iTCP:"$port" -sTCP:LISTEN >/dev/null 2>&1; then
+    echo "Port $port is already in use. Stop the other process or set BACKEND_PORT/FRONTEND_PORT/WORD_PORT." >&2
+    exit 1
+  fi
 done
 
 [ -d "$ROOT/src/backend/.venv" ] && [ -d "$ROOT/src/frontend/node_modules" ] || {
@@ -67,7 +78,13 @@ if [[ "$mock" == 1 ]]; then
   run mock 33 python3 -m http.server -d "$ROOT/src/extension/mock-form" "$MOCK_PORT"
 fi
 
+if [[ "$word" == 1 ]]; then
+  # The same app over HTTPS: Word's task pane loads https://localhost:$WORD_PORT/?host=word.
+  run word 34 bash -c "cd '$ROOT/src/frontend' && VITE_HTTPS=1 VITE_API_URL=http://localhost:$BACKEND_PORT exec npx vite --port $WORD_PORT --strictPort --bypass-lock"
+fi
+
 echo "UI: http://localhost:$FRONTEND_PORT   API docs: http://localhost:$BACKEND_PORT/docs"
+[[ "$word" == 1 ]] && echo "Word add-in: https://localhost:$WORD_PORT/?host=word (in Word: Inici → Aina)"
 
 if [[ "$desktop" == 1 ]]; then
   [ -d "$ROOT/src/desktop/node_modules/electron/dist" ] ||
