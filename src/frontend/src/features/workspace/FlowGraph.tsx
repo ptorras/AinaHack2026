@@ -80,7 +80,8 @@ export function FlowGraph({ detail, flows, hovered }: { detail: ProcedureDetail;
           at += ROW_H;
         }
         f.nodes.forEach((n, i) => {
-          const id = `step:${f.modality_id}:${n.step_id}`;
+          // The position is part of the id: a modality can list two steps with the same step_id.
+          const id = `step:${f.modality_id}:${i}:${n.step_id}`;
           nodes.push({
             id,
             type: "step",
@@ -127,7 +128,7 @@ export function FlowGraph({ detail, flows, hovered }: { detail: ProcedureDetail;
     if (node.type === "head") {
       selectProcedure(detail.id, node.id.slice(5));
     } else if (node.type === "step") {
-      const [, mid, ...rest] = node.id.split(":");
+      const [, mid, , ...rest] = node.id.split(":");
       const sid = rest.join(":");
       if (mid !== current.modality_id) selectProcedure(detail.id, mid);
       selectStep(sid); // its card below opens and comes into view
