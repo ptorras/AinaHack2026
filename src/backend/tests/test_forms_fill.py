@@ -198,3 +198,13 @@ def test_fill_never_echoes_values(client, secrets, pdf_bytes, caplog):
     leaked = [*SECRETS.values(), ANSWER, bad_radio]
     for text in [*bodies, *(rec.getMessage() for rec in caplog.records)]:
         assert not any(v in text for v in leaked), text
+
+
+def test_fetch_client_uses_os_trust_store():
+    """#192: hosts like agenciahabitatge.gencat.cat omit their intermediate certificate; only the
+    OS trust store (as in browsers) completes the chain, certifi alone fails every download."""
+    import truststore
+
+    with forms._client() as c:
+        ctx = c._transport._pool._ssl_context  # httpx internals: the context the pool verifies with
+    assert isinstance(ctx, truststore.SSLContext)
