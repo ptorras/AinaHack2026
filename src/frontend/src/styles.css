@@ -298,3 +298,17 @@ button.demo-button { cursor: pointer; font: inherit; }
 .document-older { margin-left: 18px; }
 .document-older .data-row { background: #fafafc; }
 .badge-version { background: #e8ebfb; color: #3b4bd8; }
+/* Word add-in (#106): the app in Word's narrow task pane. Word is the form viewer. */
+.word-app { font-size: 14px; }
+.word-app .tabs { padding: 4px 8px; }
+.word-app .tabs button { padding: 6px 10px; }
+.word-doc { padding: 8px 10px 4px; border-bottom: 1px solid #ddd; background: #f7f7fb; display: flex; flex-direction: column; gap: 6px; }
+.word-doc .pdf-title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; flex: 1; }
+.word-doc p { margin: 0; }
+.word-actions button { padding: 4px 8px; font-size: .9em; }
+.word-body { flex: 1; min-height: 0; display: flex; }
+.word-body[hidden] { display: none; }
+.word-app .tab-body { padding: 10px; }
+.word-app .proc-head h2 { font-size: 1.1rem; }
+.word-app .proc-list li { flex-wrap: wrap; }
+.word-app table { display: block; overflow-x: auto; }
