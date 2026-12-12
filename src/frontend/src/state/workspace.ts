@@ -16,6 +16,8 @@ import type {
   WorkspaceContext,
 } from "../api/types";
 import type { PdfForm } from "../../../shared/pdf-fill/pdf-fill";
+import { onVaultChange } from "../api/client";
+import { templateParts } from "../features/fill/template";
 import { t } from "../i18n/ca";
 
 /** A PDF shown in the Workspace viewer: a URL the browser can fetch, or a local file. */
@@ -83,6 +85,33 @@ export function baseStatuses(fields: FormField[], plan: FillPlan): Record<string
       !keyed.has(f.field_id) ? "unmapped" : missing.has(f.field_id) ? "missing_value" : "autofill",
     ]),
   );
+}
+
+/**
+ * The plan's `missing` and `missing_keys` again, for the keys that hold a value now (mirrors
+ * propose_fill_plan in agents/mapping.py). Null when nothing changed.
+ */
+export function replan(s: FillSession, present: Set<string>): FillPlan | null {
+  const missing: string[] = [];
+  const missingKeys: Record<string, string[]> = {};
+  const items = new Map(s.plan.items.map((i) => [i.field_id, i]));
+  for (const f of s.fields) {
+    const item = items.get(f.field_id);
+    if (!item) {
+      missing.push(f.field_id);
+      continue;
+    }
+    const slots = templateParts(item.template ?? `{${item.vault_key}}`).flatMap((p) =>
+      "key" in p && p.key !== "today" ? [p] : [],
+    );
+    const absent = [...new Set(slots.map((p) => p.key).filter((k) => !present.has(k)))];
+    if (absent.length) missingKeys[f.field_id] = absent;
+    if (slots.some((p) => !p.optional && !present.has(p.key))) missing.push(f.field_id);
+  }
+  const same =
+    JSON.stringify([...missing].sort()) === JSON.stringify([...s.plan.missing].sort()) &&
+    JSON.stringify(missingKeys) === JSON.stringify(s.plan.missing_keys ?? {});
+  return same ? null : { ...s.plan, missing, missing_keys: missingKeys };
 }
 
 export function fieldStatus(s: FillSession, fieldId: string): FillFieldStatus {
@@ -189,7 +218,12 @@ interface WorkspaceState {
   /** Vault fields written into the form after consent (#26); `replace` after an undo. */
   setFilled: (fieldIds: string[], replace?: boolean) => void;
   /** Answered fields now stored in the vault (#72). */
-  setSaved: (fieldIds: string[]) => void;
+  setSaved: (fieldIds: string[], keys?: Record<string, string>) => void;
+  /** Bumped on every vault write (api/client onVaultChange): views of the vault refresh on it. */
+  vaultVersion: number;
+  /** The vault changed: recompute which plan fields the vault can fill, from the keys that hold a
+   * value now. Statuses, the consent bar and the agent's context follow. */
+  syncFillWithVault: (present: string[]) => void;
   setExplanations: (e: Record<string, string>) => void;
   setSideView: (view: SideView) => void;
   setFieldsTab: (tab: FieldsTab) => void;
@@ -344,7 +378,25 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
     set((s) =>
       s.fill ? { fill: { ...s.fill, filled: [...new Set([...(replace ? [] : s.fill.filled), ...ids])] } } : {},
     ),
-  setSaved: (ids) => set((s) => (s.fill ? { fill: { ...s.fill, saved: [...new Set([...s.fill.saved, ...ids])] } } : {})),
+  setSaved: (ids, keys = {}) =>
+    set((s) => {
+      if (!s.fill) return {};
+      // An unmapped field saved under a key is now mapped to it: its row shows the key.
+      const mapped = new Set(s.fill.plan.items.map((i) => i.field_id));
+      const added = Object.entries(keys)
+        .filter(([id]) => !mapped.has(id))
+        .map(([field_id, key]) => ({ field_id, vault_key: key, template: `{${key}}`, keys: [key], confidence: 1 }));
+      const plan = added.length ? { ...s.fill.plan, items: [...s.fill.plan.items, ...added] } : s.fill.plan;
+      return { fill: { ...s.fill, plan, saved: [...new Set([...s.fill.saved, ...ids])] } };
+    }),
+  vaultVersion: 0,
+  syncFillWithVault: (present) =>
+    set((s) => {
+      if (!s.fill) return {};
+      const plan = replan(s.fill, new Set(present));
+      if (!plan) return {};
+      return { fill: { ...s.fill, plan, base: baseStatuses(s.fill.fields, plan) } };
+    }),
   setExplanations: (e) => set((s) => (s.fill ? { fill: { ...s.fill, explanations: { ...s.fill.explanations, ...e } } } : {})),
   setSideView: (sideView) => set({ sideView }),
   setFieldsTab: (fieldsTab) => set({ fieldsTab, highlighted: [] }),
@@ -474,3 +526,6 @@ useWorkspace.subscribe((s, prev) => {
   useWorkspace.setState({ fill: { ...f, completed: true } });
   s.addMessage({ role: "assistant", content: t.fillComplete, procedure_id: s.procedureId, step_id: s.stepId });
 });
+
+// Every vault write, from any view, bumps vaultVersion (#72).
+onVaultChange(() => useWorkspace.setState((s) => ({ vaultVersion: s.vaultVersion + 1 })));

@@ -52,9 +52,11 @@ export function FillPanel() {
 
   // Key metadata (label, description, expiry; never values) for the vault rows. Fails quietly
   // while the vault is locked: the rows then show only the key name.
+  // Reloaded on any vault change (#72), so labels and expiries follow edits made elsewhere.
+  const vaultVersion = useWorkspace((s) => s.vaultVersion);
   useEffect(() => {
     api.vault.keys().then((ks) => setKeys(new Map(ks.map((k) => [k.key, k]))), () => setKeys(null));
-  }, [session?.plan, unlocks]);
+  }, [session?.plan, unlocks, vaultVersion]);
 
   const visible = useWorkspace((s) => s.sideView === "fields");
   // A new tab starts at its top, with its pill in view. Runs before the effect below, which then

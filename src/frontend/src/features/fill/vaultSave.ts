@@ -290,7 +290,7 @@ export const useVaultSave = create<VaultSaveState>((set, get) => {
           ? await api.vault.update(r.existing.id, { value: r.value! })
           : await api.vault.create({ key, value: r.value!, source: "form" });
         set((s) => ({ entries: new Map(s.entries).set(meta.key, meta), open: s.open.filter((x) => x !== id) }));
-        useWorkspace.getState().setSaved([id]);
+        useWorkspace.getState().setSaved([id], c.key ? {} : { [id]: key });
         // Learn the field's wording for this key, so the next mapping is an exact match. Best
         // effort: the value is already saved.
         const exact = n?.state === "ready" && n.suggestion.decided_by === "exact" && n.suggestion.key === key;
@@ -338,4 +338,22 @@ useWorkspace.subscribe((s, prev) => {
   const ref = s.fill?.form.ref ?? null;
   if (ref !== (prev.fill?.form.ref ?? null) && ref !== useVaultSave.getState().ref)
     useVaultSave.setState({ ref, catalog: null, naming: {}, open: [], replace: [], busy: [], errors: {}, locked: null });
+});
+
+// The vault changed (a save here, an edit in the Vault tab, a snapshot): refresh which keys hold a
+// value, so every row that uses a changed key updates, and the cached catalogue. Metadata only.
+// Writes in a burst (value, then alias) are coalesced.
+let syncTimer: ReturnType<typeof setTimeout> | null = null;
+useWorkspace.subscribe((s, prev) => {
+  if (s.vaultVersion === prev.vaultVersion) return;
+  if (syncTimer) clearTimeout(syncTimer);
+  syncTimer = setTimeout(() => {
+    syncTimer = null;
+    if (useWorkspace.getState().fill)
+      api.vault.keys().then(
+        (metas) => useWorkspace.getState().syncFillWithVault(metas.filter((m) => m.has_value).map((m) => m.key)),
+        () => undefined, // locked: the rows keep their last known state
+      );
+    if (useVaultSave.getState().catalog) void useVaultSave.getState().load(true);
+  }, 150);
 });

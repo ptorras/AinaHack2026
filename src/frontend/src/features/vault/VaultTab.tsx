@@ -2,7 +2,8 @@
 // user clicks "reveal" (api.vault.reveal, audited). Any 423 from the API sends the user back to
 // the unlock screen; a timer re-checks status when the idle auto-lock deadline passes.
 import { useCallback, useEffect, useState } from "react";
-import { api } from "../../api/client";
+import { useWorkspace } from "../../state/workspace";
+import { ApiError, api } from "../../api/client";
 import type { VaultKeyDef, VaultKeyMeta, VaultStatus } from "../../api/types";
 import { t } from "../../i18n/ca";
 import { EntryDialog } from "./EntryDialog";
@@ -19,7 +20,9 @@ export function VaultTab() {
   const refreshStatus = useCallback(() => {
     api.vault.status().then((s) => { setStatus(s); setError(null); }, setError);
   }, []);
-  useEffect(refreshStatus, [refreshStatus]);
+  // Also on any vault change: an unlock or lock from the fill panel shows here too (#72).
+  const vaultVersion = useWorkspace((s) => s.vaultVersion);
+  useEffect(refreshStatus, [refreshStatus, vaultVersion]);
 
   // Re-check when the auto-lock deadline passes (the server may have extended it meanwhile).
   useEffect(() => {
@@ -49,12 +52,16 @@ function VaultBrowser({ status, onLocked }: { status: VaultStatus; onLocked: () 
   const [error, setError] = useState<unknown>(null);
 
   const reload = useCallback(() => {
-    api.vault.keys().then(setEntries, setError);
-    api.vault.catalog().then(setCatalog, setError);
-  }, []);
+    // Locked meanwhile (e.g. from the fill panel): back to the unlock screen, not an error.
+    const failed = (e: unknown) => (e instanceof ApiError && e.locked ? onLocked() : setError(e));
+    api.vault.keys().then(setEntries, failed);
+    api.vault.catalog().then(setCatalog, failed);
+  }, [onLocked]);
+  // Any vault write reloads the list, including saves from the fill panel beside it (#72).
+  const vaultVersion = useWorkspace((s) => s.vaultVersion);
   useEffect(() => {
     reload();
-  }, [reload]);
+  }, [reload, vaultVersion]);
 
   async function lock() {
     await api.vault.lock().catch(() => undefined);
