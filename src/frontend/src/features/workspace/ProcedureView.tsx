@@ -1,16 +1,19 @@
-// Procedure view (#23 📐 DECISION): what the user can act on, not a diagram. The official page and
-// the online processing links, the procedure's forms (a PDF opens in the workspace viewer with the
-// fill panel), and reliable related procedures to do before or after this one.
+// Procedure view (#23): what the user can act on. The official page and the online processing links,
+// the steps as a flow graph when there are several (#133: modalities as branches, each step opens
+// its form or link), the procedure's forms (a PDF opens in the workspace viewer with the fill
+// panel), and reliable related procedures to do before or after this one.
 import { useEffect, useState, type ReactNode } from "react";
 import { api } from "../../api/client";
-import type { ProcedureDetail, ProcedureForm, RelatedProcedure } from "../../api/types";
+import type { ProcedureDetail, ProcedureFlow, ProcedureForm, RelatedProcedure } from "../../api/types";
 import { t } from "../../i18n/ca";
 import { useWorkspace } from "../../state/workspace";
+import { FlowGraph, hasGraph } from "./FlowGraph";
 
 export function ProcedureView({ procedureId }: { procedureId: string }) {
   const selectProcedure = useWorkspace((s) => s.selectProcedure);
   const openPdf = useWorkspace((s) => s.openPdf);
   const [detail, setDetail] = useState<ProcedureDetail | null>(null);
+  const [flows, setFlows] = useState<ProcedureFlow[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [opening, setOpening] = useState<string | null>(null); // url of the form being fetched
   const [failed, setFailed] = useState<string | null>(null); // url of a form that could not be opened
@@ -19,7 +22,10 @@ export function ProcedureView({ procedureId }: { procedureId: string }) {
     setDetail(null);
     setError(null);
     setFailed(null);
+    setFlows(null);
     api.procedures.get(procedureId).then(setDetail, (e) => setError(String(e)));
+    // The graph is extra: without flows the view still shows its lists.
+    api.procedures.flows(procedureId).then(setFlows, () => setFlows([]));
   }, [procedureId]);
 
   /** The backend downloads the PDF (gencat.cat only) and serves its copy to the viewer. Some
@@ -70,6 +76,9 @@ export function ProcedureView({ procedureId }: { procedureId: string }) {
               </p>
             )}
           </header>
+
+          {flows === null && <p className="muted small">{t.flowLoading}</p>}
+          {flows && hasGraph(flows) && <FlowGraph key={procedureId} detail={detail} flows={flows} />}
 
           {detail.forms.length > 0 && (
             <section className="proc-section">

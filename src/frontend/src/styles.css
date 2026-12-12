@@ -236,3 +236,33 @@ button.demo-button { cursor: pointer; font: inherit; }
 .web-frame-note { color: #666; }
 .web-frame-view { flex: 1; min-width: 0; min-height: 60vh; border: 1px solid #ddd; border-radius: 8px; background: #fff; }
 .side-fields .fill-panel-head { position: sticky; top: 0; z-index: 1; background: #fff; padding-bottom: 6px; }
+
+/* Flow graph (#133) */
+.flow-canvas { height: 380px; border: 1px solid #ddd; border-radius: 8px; background: #fafafc; }
+.flow-node { width: 190px; min-height: 44px; padding: 6px 10px; border-radius: 8px; border: 1px solid #c9ccd6; background: #fff; display: flex; flex-direction: column; gap: 2px; font-size: 12px; line-height: 1.25; box-shadow: 0 1px 2px rgba(0,0,0,0.06); }
+.flow-node .flow-text { display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
+.flow-node small { color: #666; }
+.flow-node.selected { outline: 3px solid #2f6fdd; outline-offset: 1px; }
+.flow-node.actionable { cursor: pointer; }
+.flow-node.actionable:hover { border-color: #2f6fdd; }
+.flow-start { background: #1f2a44; color: #fff; border-color: #1f2a44; width: 210px; }
+.flow-start small { color: #cfd6e6; }
+.flow-start strong { display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
+.flow-modality { flex-direction: row; align-items: center; gap: 6px; background: #eef2fb; border-color: #c9d8f0; cursor: pointer; min-height: 36px; }
+.flow-modality .flow-text { flex: 1; -webkit-line-clamp: 2; }
+.flow-modality small { background: #fff; border-radius: 10px; padding: 0 6px; }
+.flow-toggle { color: #2f6fdd; }
+.flow-kind { text-transform: uppercase; letter-spacing: 0.04em; font-size: 10px; }
+.flow-form { border-left: 4px solid #2f6fdd; }
+.flow-payment { border-left: 4px solid #b7791f; }
+.flow-in_person { border-left: 4px solid #8a5a00; background: #fffaf0; }
+.flow-document { border-left: 4px solid #6b46c1; }
+.flow-info { border-left: 4px solid #9aa0ad; }
+.flow-related { background: #f6f6f8; border-style: dashed; }
+.flow-badges { display: flex; gap: 4px; flex-wrap: wrap; }
+.flow-badge { font-size: 10px; font-weight: 600; border-radius: 4px; padding: 0 5px; color: #fff; background: #555; }
+.flow-badge-web { background: #2f6fdd; }
+.flow-badge-pdf { background: #b42318; }
+.flow-badge-docx { background: #1f5fae; }
+.flow-badge-xlsx { background: #1f6f3a; }
+.flow-detail { margin-top: 8px; padding: 8px 10px; border: 1px solid #c9d8f0; background: #f3f7fd; border-radius: 8px; display: flex; flex-direction: column; gap: 4px; }

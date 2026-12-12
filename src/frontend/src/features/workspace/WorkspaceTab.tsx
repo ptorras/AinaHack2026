@@ -1,5 +1,5 @@
 import { useEffect } from "react";
-import { WebFrame } from "../demo/WebFrame";
+import { WebFrame } from "./WebFrame";
 import { useWorkspace } from "../../state/workspace";
 import { FormMappingView } from "../fill/FormMappingView";
 import { PdfFormViewer } from "./PdfFormViewer";
@@ -14,10 +14,13 @@ export function WorkspaceTab() {
   const mapping = useWorkspace((s) => s.mapping);
   const closeMapping = useWorkspace((s) => s.closeMapping);
 
-  // ?pdf=/demo/form.pdf opens the viewer directly (demos and manual testing).
+  // ?pdf=/demo/form.pdf opens the viewer directly, ?procedure=10124 a procedure (demos and testing).
   useEffect(() => {
-    const url = new URLSearchParams(location.search).get("pdf");
+    const params = new URLSearchParams(location.search);
+    const url = params.get("pdf");
     if (url) openPdf({ url, title: decodeURIComponent(url.split("/").pop() || "form.pdf") });
+    const procedure = params.get("procedure");
+    if (procedure) useWorkspace.getState().selectProcedure(procedure);
   }, [openPdf]);
 
   if (web) return <WebFrame {...web} />;

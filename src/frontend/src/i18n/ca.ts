@@ -229,4 +229,18 @@ export const t = {
   procSource: "font",
   procNothingElse: "Aquest tràmit no té formularis descarregables ni enllaç de tramitació en línia al catàleg. Consulteu",
   procNothingElseLink: "la pàgina oficial",
+  // Flow graph (#133)
+  flowTitle: "Passos del tràmit",
+  flowHint: "Clica un pas per obrir el que necessita. Arrossega per moure't i fes servir la roda per fer zoom.",
+  flowModalities: (n: number) => `${n} maneres de fer-lo: clica'n una per veure'n els passos`,
+  flowBefore: "Abans",
+  flowAfter: "Després",
+  flowStep: (n: number) => `Pas ${n}`,
+  flowStepEmpty: "Aquest pas no té cap formulari ni enllaç: només és informatiu.",
+  flowSelected: "Pas seleccionat",
+  flowOpenHere: "Obre aquí",
+  flowOpenTab: "Obre en una pestanya",
+  flowOpenPdf: "Obre al visor",
+  flowKind: { form: "Formulari", document: "Document", in_person: "Presencial", payment: "Pagament", info: "Informació" },
+  flowLoading: "Carregant els passos…",
 } as const;
