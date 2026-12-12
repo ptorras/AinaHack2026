@@ -25,6 +25,15 @@ export type WebSource = { url: string; title: string };
 
 type Tab = WorkspaceContext["tab"];
 
+/** What the side panel shows: the chat, or the fields of the open form. */
+export type SideView = "chat" | "fields";
+/** Tab of the fields view: one overview section (its index), what is left, or every field. */
+export type FieldsTab = number | "pending" | "all";
+/** A block of the fill overview (#69): fields that belong together, and why the form asks them. */
+export interface FillSection { title: string; why: string; ids: string[] }
+/** Loading the open form's fill session (mapping + explanations), shown by the fields view. */
+export interface FillLoad { ref: string; title: string; mapping: boolean; explaining: boolean; error: string | null }
+
 /** A non-PDF form whose fields were inspected by the backend, shown as a field → key plan (#64). */
 export interface FormMapping { title: string; form: FormRef; fields: FormField[] }
 
@@ -45,6 +54,7 @@ export interface FillSession {
   filled: string[]; // vault fields written into the form after consent (#26); the values stay in pdf.js
   explanations: Record<string, string>; // plain-language help per field (#78), value-free
   optional: string[]; // fields the overview flagged as likely optional / not applicable (#69)
+  sections: FillSection[]; // the overview's blocks (#69), the fields view's section tabs (#126)
   guided: boolean; // the chat already posted the overview for this form (#69)
   completed: boolean; // the chat already said the required fields are done (#69)
 }
@@ -55,7 +65,7 @@ export interface FillSession {
  */
 export interface ChatEntry extends ChatMessage {
   goto?: string[];
-  gotoGroups?: { title: string; ids: string[] }[]; // the fill overview: one button per group (#69)
+  gotoGroups?: FillSection[]; // the fill overview: one card per block (#69, #126)
   field_id?: string; // a turn of the "?" question block about this field (#80)
   id?: string; // set on messages that are updated in place (the automatic help while it loads)
   pending?: boolean; // still waiting for the answer
@@ -99,6 +109,12 @@ export function requiredLeft(s: FillSession): string[] {
     .filter((id) => !optional.has(id) && ["missing_value", "unmapped"].includes(fieldStatus(s, id)));
 }
 
+/** Fields of a section dealt with (anything but missing or unmapped), out of its total. */
+export function sectionProgress(s: FillSession, ids: string[]): { done: number; total: number } {
+  const done = ids.filter((id) => !["missing_value", "unmapped"].includes(fieldStatus(s, id))).length;
+  return { done, total: ids.length };
+}
+
 /** The value-free view sent to the agent. Never includes answers or typed values. */
 export function fillContext(s: FillSession, focus: string | null = null): FillContext {
   const key = new Map(s.plan.items.map((i) => [i.field_id, i.vault_key]));
@@ -131,7 +147,9 @@ interface WorkspaceState {
   pdfForm: PdfForm | null; // its live form: collectFields / applyValues / undo, for the fill dialog (#26)
   mapping: FormMapping | null; // DOCX (or other server-inspected) form shown as a mapping plan
   fill: FillSession | null; // the form being filled: plan, statuses and in-memory answers (#71)
-  panelOpen: boolean; // fill panel beside the form (#79)
+  fillLoad: FillLoad | null; // the open form's session while it loads, or why it failed
+  sideView: SideView; // the side panel: chat or the form's fields (#126)
+  fieldsTab: FieldsTab;
   activeField: string | null; // field selected in the panel or focused in the PDF
   highlighted: string[]; // fields the agent asked about ("Ves al camp")
   askField: string | null; // field of the open "?" question block in the chat (#80)
@@ -153,6 +171,7 @@ interface WorkspaceState {
   closeMapping: () => void;
   startFill: (form: FormRef, fields: FormField[], plan: FillPlan) => void;
   guideFill: (ref: string, overview: FillOverview) => void;
+  setFillLoad: (load: FillLoad | null) => void;
   /** Answers from the chat card: values for some fields, others skipped. */
   answerFields: (values: Record<string, string>, skipped: string[]) => void;
   /** Values the user typed into the form itself (replaces the previous set for these fields). */
@@ -165,17 +184,27 @@ interface WorkspaceState {
   /** Vault fields written into the form after consent (#26); `replace` after an undo. */
   setFilled: (fieldIds: string[], replace?: boolean) => void;
   setExplanations: (e: Record<string, string>) => void;
-  setPanelOpen: (open: boolean) => void;
+  setSideView: (view: SideView) => void;
+  setFieldsTab: (tab: FieldsTab) => void;
   setActiveField: (fieldId: string | null) => void;
-  /** Open the panel on these fields (the agent's request, #69): highlight them, select the first. */
+  /** Show these fields in the side panel (a section card or the agent's request, #69): their
+   * section's tab, or "pending", with the fields highlighted and the first one selected. */
   showFields: (fieldIds: string[]) => void;
-  /** Open the "?" question block about a field (#80); null closes it. */
+  /** Open the "?" question block about a field (#80) in the chat; null closes it. */
   askAbout: (fieldId: string | null) => void;
   context: () => WorkspaceContext;
   applyActions: (actions: UIAction[]) => void;
 }
 
-const NO_FILL = { fill: null, panelOpen: false, activeField: null, highlighted: [] as string[], askField: null };
+const NO_FILL = {
+  fill: null,
+  fillLoad: null,
+  sideView: "chat" as SideView,
+  fieldsTab: "pending" as FieldsTab,
+  activeField: null,
+  highlighted: [] as string[],
+  askField: null,
+};
 
 export const useWorkspace = create<WorkspaceState>((set, get) => ({
   tab: "workspace",
@@ -190,11 +219,7 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
   web: null,
   pdfForm: null,
   mapping: null,
-  fill: null,
-  panelOpen: false,
-  activeField: null,
-  highlighted: [],
-  askField: null,
+  ...NO_FILL,
 
   setTab: (tab) => set({ tab }),
   selectProcedure: (procedureId, modalityId = null) =>
@@ -212,7 +237,7 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
   closeWeb: () => set({ web: null }),
   closePdf: () => set({ pdf: null, pdfForm: null, ...NO_FILL }),
   setPdfForm: (pdfForm) => set({ pdfForm }),
-  openMapping: (mapping) => set({ mapping, web: null, pdf: null, pdfForm: null, ...NO_FILL, panelOpen: true, tab: "workspace" }),
+  openMapping: (mapping) => set({ mapping, web: null, pdf: null, pdfForm: null, ...NO_FILL, tab: "workspace" }),
   closeMapping: () => set({ mapping: null, ...NO_FILL }),
   startFill: (form, fields, plan) =>
     set((s) => ({
@@ -229,6 +254,7 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
         filled: s.fill?.form.ref === form.ref ? s.fill.filled : [],
         explanations: s.fill?.form.ref === form.ref ? s.fill.explanations : {},
         optional: s.fill?.form.ref === form.ref ? s.fill.optional : [],
+        sections: s.fill?.form.ref === form.ref ? s.fill.sections : [],
         guided: s.fill?.form.ref === form.ref ? s.fill.guided : false,
         completed: s.fill?.form.ref === form.ref ? s.fill.completed : false,
       },
@@ -236,15 +262,17 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
   guideFill: (ref, ov) => {
     const s = get();
     if (s.fill?.form.ref !== ref || s.fill.guided) return;
-    set({ fill: { ...s.fill, optional: ov.optional, guided: true } });
+    const sections = ov.groups.map((g) => ({ title: g.title, why: g.why, ids: g.field_ids }));
+    set({ fill: { ...s.fill, optional: ov.optional, sections, guided: true } });
     s.addMessage({
       role: "assistant",
       content: ov.message,
       procedure_id: s.procedureId,
       step_id: s.stepId,
-      gotoGroups: ov.groups.map((g) => ({ title: g.title, ids: g.field_ids })),
+      gotoGroups: sections,
     });
   },
+  setFillLoad: (fillLoad) => set({ fillLoad }),
   answerFields: (values, skipped) =>
     set((s) => {
       if (!s.fill) return {};
@@ -306,14 +334,26 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
       s.fill ? { fill: { ...s.fill, filled: [...new Set([...(replace ? [] : s.fill.filled), ...ids])] } } : {},
     ),
   setExplanations: (e) => set((s) => (s.fill ? { fill: { ...s.fill, explanations: { ...s.fill.explanations, ...e } } } : {})),
-  setPanelOpen: (panelOpen) => set({ panelOpen }),
+  setSideView: (sideView) => set({ sideView }),
+  setFieldsTab: (fieldsTab) => set({ fieldsTab, highlighted: [] }),
   setActiveField: (activeField) => set({ activeField }),
-  showFields: (ids) => set({ panelOpen: true, highlighted: ids, activeField: ids[0] ?? null, tab: "workspace" }),
+  showFields: (ids) => {
+    const sections = get().fill?.sections ?? [];
+    const i = sections.findIndex((sec) => ids.length > 0 && ids.every((id) => sec.ids.includes(id)));
+    set({
+      sideView: "fields",
+      fieldsTab: i >= 0 ? i : "pending",
+      // A whole section needs no highlight: the tab already says which fields these are.
+      highlighted: i >= 0 && sections[i].ids.length === ids.length ? [] : ids,
+      activeField: ids[0] ?? null,
+      tab: "workspace",
+    });
+  },
   askAbout: (id) => {
     const s = get();
     if (!id || !s.fill) return set({ askField: null });
     // The chat panel asks the AI for the first help when the block opens (#80).
-    set({ askField: id, activeField: id });
+    set({ askField: id, activeField: id, sideView: "chat" });
   },
 
   context: () => {

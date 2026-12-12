@@ -122,7 +122,6 @@ export const t = {
   pdfError: "No s'ha pogut obrir el PDF",
   pdfOpenInViewer: "Obre al visor",
   mapAnalyse: "Emplena amb les meves dades",
-  mapHide: "Amaga el panell",
   mapRunning: "L'agent està relacionant els camps amb el teu dipòsit…",
   mapSummary: (fields: number, mapped: number, missing: number) =>
     `${fields} camps · ${mapped} amb clau del dipòsit · ${missing} sense dada`,
@@ -144,6 +143,20 @@ export const t = {
   fillAll: (n: number) => `Tots (${n})`,
   fillExplaining: "Preparant una explicació de cada camp…",
   fillNothingPending: "No queda res per omplir. 🎉",
+  // Side panel (#126)
+  sideChat: "Xat",
+  sideFields: "Camps",
+  sideShowFields: "Mostra els camps",
+  mapFieldsInPanel: (n: number) => `Aquest document té ${n} ${n === 1 ? "camp" : "camps"}. Els trobaràs al panell lateral.`,
+  backToChat: "← Torna al xat",
+  backToFields: "← Camps",
+  sectionFill: "Omple →",
+  sectionReview: "Revisa",
+  sectionDone: "Secció completa.",
+  sectionNext: (title: string) => `Següent: ${title} →`,
+  sectionAllSeen: "Has passat per tots els blocs. Mira a «Per omplir» si en queda algun.",
+  overviewOptional: (names: string[]) =>
+    `Potser no cal: ${names.slice(0, 4).join(", ")}${names.length > 4 ? ` i ${names.length - 4} més` : ""}.`,
   fillComplete:
     "Ja tens tots els camps necessaris. Revisa el formulari i, quan estigui bé, descarrega'l o envia'l.",
   fillMaybeOptional: "potser opcional",

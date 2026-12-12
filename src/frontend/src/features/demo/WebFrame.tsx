@@ -1,14 +1,14 @@
 // Official tràmit pages inside the app (#116). In a plain browser GenCat and VÀLid refuse to be
 // framed (CSP frame-ancestors, X-Frame-Options); the desktop app (src/desktop, Electron) lifts that
 // for those hosts, and also lets the Workspace read and fill the page's form like the PDF viewer:
-// "Emplena amb les meves dades" collects the fields and opens the fill panel beside the page.
+// "Emplena amb les meves dades" collects the fields and shows them in the side panel (#126).
 // The frame's content is cross-origin: the app only reaches it through window.ainaDesktop.
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { t } from "../../i18n/ca";
 import { useWorkspace } from "../../state/workspace";
 import type { WebSource } from "../../state/workspace";
 import type { PdfFormField } from "../../../../shared/pdf-fill/pdf-fill";
-import { FillPanel } from "../fill/FillPanel";
+import { useFillSession } from "../fill/useFillSession";
 import { useFillSync } from "../workspace/useFillSync";
 import { desktop, openWebFrameForm, type WebFrameForm } from "./webFrameForm";
 
@@ -24,8 +24,7 @@ const TEXT = {
 export function WebFrame({ url, title }: WebSource) {
   const closeWeb = useWorkspace((s) => s.closeWeb);
   const setPdfForm = useWorkspace((s) => s.setPdfForm);
-  const panelOpen = useWorkspace((s) => s.panelOpen);
-  const setPanelOpen = useWorkspace((s) => s.setPanelOpen);
+  const setSideView = useWorkspace((s) => s.setSideView);
   const [form, setForm] = useState<WebFrameForm | null>(null);
   const [fields, setFields] = useState<PdfFormField[]>([]);
   const [busy, setBusy] = useState(false);
@@ -34,6 +33,9 @@ export function WebFrame({ url, title }: WebSource) {
   const current = useRef<WebFrameForm | null>(null);
 
   useFillSync(form);
+  // The session is keyed by the page's address, so each step of the site is its own form.
+  const formRef = useMemo(() => (form ? { kind: "web" as const, ref: form.url || url } : null), [form, url]);
+  useFillSession(title, formRef, fields);
 
   async function detect(openPanel: boolean, message: string | null = null) {
     setBusy(true);
@@ -47,7 +49,7 @@ export function WebFrame({ url, title }: WebSource) {
       setFields(opened.fields);
       setPdfForm(opened.form);
       if (!opened.fields.length) setNote(TEXT.noFields);
-      if (openPanel && opened.fields.length) setPanelOpen(true);
+      if (openPanel && opened.fields.length) setSideView("fields");
     } catch (e) {
       setError(String((e as Error).message ?? e));
     } finally {
@@ -74,13 +76,9 @@ export function WebFrame({ url, title }: WebSource) {
   }
 
   function analyse() {
-    if (panelOpen) return setPanelOpen(false);
-    if (form && fields.length) return setPanelOpen(true);
+    if (form && fields.length) return setSideView("fields");
     void detect(true);
   }
-
-  // The panel's session is keyed by the page's address, so each step of the site is its own form.
-  const formRef = { kind: "web" as const, ref: form?.url || url };
 
   return (
     <div className="web-frame">
@@ -93,8 +91,8 @@ export function WebFrame({ url, title }: WebSource) {
         <span className="spacer" />
         {desktop && (
           <>
-            <button className={panelOpen ? "" : "primary"} disabled={busy} onClick={analyse}>
-              {panelOpen ? t.mapHide : t.mapAnalyse}
+            <button className="primary" disabled={busy} onClick={analyse}>
+              {t.mapAnalyse}
             </button>
             {form && (
               <button disabled={busy} onClick={() => void detect(false)}>
@@ -117,11 +115,6 @@ export function WebFrame({ url, title }: WebSource) {
       {error && <p className="error">{error}</p>}
       <div className="pdf-body">
         <iframe className="web-frame-view" src={url} title={title} />
-        {panelOpen && form && fields.length > 0 && (
-          <aside className="fill-side">
-            <FillPanel title={title} form={formRef} fields={fields} pdfForm={form} />
-          </aside>
-        )}
       </div>
     </div>
   );

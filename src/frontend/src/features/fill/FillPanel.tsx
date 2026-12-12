@@ -1,7 +1,8 @@
-// Fill panel (#76 design, #79, #26): the form's fields as a list of "your data", beside the form.
-// Each row: what the field asks (plain language, #78), where the value comes from (the vault entry
-// it would use, or "dada nova"), and an inline input for what is missing. Clicking a row takes you
-// to the field in the PDF (#77).
+// Fields view of the side panel (#76 design, #79, #26, #126): the open form's fields as a list of
+// "your data". Each row: what the field asks (plain language, #78), where the value comes from (the
+// vault entry it would use, or "dada nova"), and an inline input for what is missing. Clicking a row
+// takes you to the field in the form (#77). Tabs: one per overview section (#69), what is left, or
+// everything; a finished section offers the next one.
 // Vault values are never shown before consent (showing them would already release them, #26):
 // the user reviews which entries go where, excludes what they don't want, and "Omple amb aquestes
 // dades" sends only the ticked fields to /forms/consent → /forms/fill-values → pdf.js. The values
@@ -9,24 +10,13 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { api } from "../../api/client";
 import { ApiError } from "../../api/client";
-import type { FillFieldStatus, FormField, FormRef, VaultKeyMeta } from "../../api/types";
+import type { FillFieldStatus, FormField, VaultKeyMeta } from "../../api/types";
 import { t } from "../../i18n/ca";
-import { fieldStatus, fillContext, useWorkspace, type FillSession } from "../../state/workspace";
+import { fieldStatus, requiredLeft, sectionProgress, useWorkspace, type FillSession } from "../../state/workspace";
 import type { PdfForm } from "../../../../shared/pdf-fill/pdf-fill";
 import { UnlockScreen } from "../vault/UnlockScreen";
 import { DataGroup, DataRow } from "./DataRow";
 import { FieldInput } from "./FieldInput";
-
-// In-flight requests by key: the same request made twice while pending is sent once.
-const inflight = new Map<string, Promise<unknown>>();
-function shared<T>(key: string, make: () => Promise<T>): Promise<T> {
-  let p = inflight.get(key) as Promise<T> | undefined;
-  if (!p) {
-    p = make().finally(() => setTimeout(() => inflight.delete(key), 1000));
-    inflight.set(key, p);
-  }
-  return p;
-}
 
 const STATUS_LABEL: Record<FillFieldStatus, string> = {
   autofill: t.fillFromVault,
@@ -45,65 +35,18 @@ const STATUS_CLASS: Record<FillFieldStatus, string> = {
   withheld: "map-skipped",
 };
 
-export function FillPanel({
-  title,
-  form,
-  fields,
-  pdfForm,
-}: {
-  title: string;
-  form: FormRef;
-  fields: FormField[];
-  pdfForm?: PdfForm | null;
-}) {
-  const fill = useWorkspace((s) => s.fill);
-  const startFill = useWorkspace((s) => s.startFill);
-  const setExplanations = useWorkspace((s) => s.setExplanations);
+export function FillPanel() {
+  const session = useWorkspace((s) => s.fill);
+  const load = useWorkspace((s) => s.fillLoad);
+  const pdfForm = useWorkspace((s) => s.pdfForm);
+  const tab = useWorkspace((s) => s.fieldsTab);
+  const setTab = useWorkspace((s) => s.setFieldsTab);
   const activeField = useWorkspace((s) => s.activeField);
   const highlighted = useWorkspace((s) => s.highlighted);
-  const [error, setError] = useState<string | null>(null);
-  const [explaining, setExplaining] = useState(false);
-  const [onlyPending, setOnlyPending] = useState(true);
   const [keys, setKeys] = useState<Map<string, VaultKeyMeta> | null>(null);
   const [unlocks, setUnlocks] = useState(0); // bumps after an unlock, to reload the key metadata
   const rows = useRef(new Map<string, HTMLDivElement>());
-
-  const session = fill?.form.ref === form.ref ? fill : null;
-
-  // Map the fields to vault keys (#21) and ask for plain-language help (#78) at the same time:
-  // the explanations don't depend on the plan. Requests are shared while in flight, so React's
-  // dev double-mount (StrictMode) or a quick re-render doesn't send each LLM call twice.
-  useEffect(() => {
-    let cancelled = false;
-    setError(null);
-    if (!fields.length) return;
-    const key = `${form.ref}|${fields.length}`;
-    const plan = shared(`map|${key}`, () => api.forms.map(form, fields));
-    const help = shared(`explain|${key}`, () => api.forms.explain({ form, fields, procedure_title: title }));
-    plan
-      .then((p) => {
-        if (cancelled) return;
-        startFill(form, fields, p);
-        guide();
-        // Explanations may have arrived first: apply them once the session exists.
-        setExplaining(true);
-        return help.then(({ explanations }) => !cancelled && setExplanations(explanations));
-      })
-      .catch((e) => !cancelled && setError(String(e.message ?? e)))
-      .finally(() => !cancelled && setExplaining(false));
-    return () => {
-      cancelled = true;
-    };
-  }, [form.ref, fields]); // eslint-disable-line react-hooks/exhaustive-deps
-
-  // The chat's opening guide to the blanks (#69), once per form. Value-free: statuses only.
-  function guide() {
-    const s = useWorkspace.getState();
-    if (!s.fill || s.fill.form.ref !== form.ref || s.fill.guided) return;
-    shared(`overview|${form.ref}|${fields.length}`, () =>
-      api.forms.overview({ fill: fillContext(s.fill!), procedure_title: title }),
-    ).then((ov) => useWorkspace.getState().guideFill(form.ref, ov), () => {}); // the panel works without it
-  }
+  const list = useRef<HTMLDivElement>(null);
 
   // Key metadata (label, description, expiry; never values) for the vault rows. Fails quietly
   // while the vault is locked: the rows then show only the key name.
@@ -111,56 +54,76 @@ export function FillPanel({
     api.vault.keys().then((ks) => setKeys(new Map(ks.map((k) => [k.key, k]))), () => setKeys(null));
   }, [session?.plan, unlocks]);
 
-  // Follow the selection (a click here, a focus in the PDF, or the agent's "Ves al camp").
+  // Follow the selection (a click here, a focus in the form, or the agent's "Ves al camp").
   useEffect(() => {
     if (activeField) rows.current.get(activeField)?.scrollIntoView({ block: "nearest", behavior: "smooth" });
   }, [activeField]);
 
+  // A new tab starts at its top.
+  useEffect(() => list.current?.scrollTo({ top: 0 }), [tab]);
+
+  const sections = session?.sections ?? [];
+  const section = typeof tab === "number" ? sections[tab] : undefined;
+
   const groups = useMemo(() => {
     if (!session) return [];
+    if (section) {
+      const ids = new Set(section.ids);
+      return [[section.title, session.fields.filter((f) => ids.has(f.field_id))]] as [string, FormField[]][];
+    }
     const byGroup = new Map<string, FormField[]>();
-    for (const f of fields) {
-      // "Per omplir": everything not yet in the PDF, i.e. all but the vault fields already filled.
+    for (const f of session.fields) {
+      // "Per omplir": everything not yet in the form, i.e. all but the vault fields already filled.
       // Answered fields stay visible so the user sees what they just did.
-      if (onlyPending && session.filled.includes(f.field_id)) continue;
+      if (tab === "pending" && session.filled.includes(f.field_id)) continue;
       const page = pdfForm?.pageOf(f.field_id);
       const g = page ? t.fillPage(page) : f.context.split(" · ")[0] || t.fillFields;
       byGroup.set(g, [...(byGroup.get(g) ?? []), f]);
     }
     return [...byGroup.entries()];
-  }, [session, fields, onlyPending, pdfForm]);
+  }, [session, section, tab, pdfForm]);
 
-  if (!fields.length) return <p className="hint">{t.mapNoFields}</p>;
-  if (error) return <p className="error">{t.mapError}: {error}</p>;
-  if (!session) return <p className="hint">{t.mapRunning}</p>;
+  if (load?.error) return <p className="error">{t.mapError}: {load.error}</p>;
+  if (!session) return <p className="hint">{load ? t.mapRunning : t.mapNoFields}</p>;
 
   const counts = { vault: 0, todo: 0, answered: 0 };
-  for (const f of fields) {
+  for (const f of session.fields) {
     const st = fieldStatus(session, f.field_id);
     if (st === "autofill") counts.vault++;
     else if (st === "answered") counts.answered++;
     else if (st !== "withheld") counts.todo++;
   }
+  const pendingCount = session.fields.filter((f) => !session.filled.includes(f.field_id)).length;
 
   return (
-    <div className="fill-panel">
+    <div className="fill-panel" ref={list}>
       <div className="fill-panel-head">
         <div className="fill-counts">
           <span className="map-status map-ready">{t.fillFromVault} {counts.vault}</span>
           <span className="map-status map-missing">{t.fillToFill} {counts.todo}</span>
           <span className="map-status map-answered">{t.fillAnswered} {counts.answered}</span>
         </div>
-        <div className="fill-filter" role="tablist">
-          <button role="tab" aria-selected={onlyPending} onClick={() => setOnlyPending(true)}>
-            {t.fillOnlyPending}
+        <div className="fields-tabs" role="tablist">
+          {sections.map((sec, i) => {
+            const p = sectionProgress(session, sec.ids);
+            return (
+              <button key={sec.title} role="tab" aria-selected={tab === i} onClick={() => setTab(i)} title={sec.why}>
+                {p.done === p.total && "✓ "}
+                {sec.title} <small>{p.done}/{p.total}</small>
+              </button>
+            );
+          })}
+          <button role="tab" aria-selected={tab === "pending"} onClick={() => setTab("pending")}>
+            {t.fillOnlyPending} <small>{pendingCount}</small>
           </button>
-          <button role="tab" aria-selected={!onlyPending} onClick={() => setOnlyPending(false)}>
-            {t.fillAll(fields.length)}
+          <button role="tab" aria-selected={tab === "all"} onClick={() => setTab("all")}>
+            {t.fillAll(session.fields.length)}
           </button>
         </div>
-        <small className="hint">{explaining ? t.fillExplaining : t.mapPrivacy}</small>
+        {section?.why && <p className="section-why">{section.why}</p>}
+        {load?.explaining && <small className="hint">{t.fillExplaining}</small>}
       </div>
-      <ConsentBar session={session} pdfForm={pdfForm ?? null} onUnlocked={() => setUnlocks((n) => n + 1)} />
+      <ConsentBar session={session} pdfForm={pdfForm} onUnlocked={() => setUnlocks((n) => n + 1)} />
       {groups.length === 0 && <p className="hint">{t.fillNothingPending}</p>}
       {groups.map(([group, gFields]) => (
         <DataGroup key={group} title={group} count={gFields.length}>
@@ -168,7 +131,7 @@ export function FillPanel({
             <FieldRow
               key={f.field_id}
               field={f}
-              pdfForm={pdfForm ?? null}
+              pdfForm={pdfForm}
               keyMeta={keys}
               active={activeField === f.field_id}
               highlighted={highlighted.includes(f.field_id)}
@@ -177,6 +140,37 @@ export function FillPanel({
           ))}
         </DataGroup>
       ))}
+      {typeof tab === "number" && section && <SectionFooter session={session} index={tab} />}
+      <small className="hint">{t.mapPrivacy}</small>
+    </div>
+  );
+}
+
+/** Under a finished section: the next one with fields left, or the whole form is done. */
+function SectionFooter({ session, index }: { session: FillSession; index: number }) {
+  const showFields = useWorkspace((s) => s.showFields);
+  const setSideView = useWorkspace((s) => s.setSideView);
+  const { sections } = session;
+  const left = (i: number) => {
+    const p = sectionProgress(session, sections[i].ids);
+    return p.done < p.total;
+  };
+  if (left(index)) return null;
+  const order = [...sections.keys()].map((k) => (index + 1 + k) % sections.length);
+  const next = order.find((i) => i !== index && left(i));
+  return (
+    <div className="section-done">
+      <p>✓ {t.sectionDone}</p>
+      {next !== undefined ? (
+        <button className="primary" onClick={() => showFields(sections[next].ids)}>
+          {t.sectionNext(sections[next].title)}
+        </button>
+      ) : (
+        <>
+          <p className="hint">{requiredLeft(session).length ? t.sectionAllSeen : t.fillComplete}</p>
+          <button onClick={() => setSideView("chat")}>{t.backToChat}</button>
+        </>
+      )}
     </div>
   );
 }
