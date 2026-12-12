@@ -31,7 +31,6 @@ type Tab = WorkspaceContext["tab"];
 /** What the side panel shows: the chat, or the fields of the open form. */
 export type SideView = "chat" | "fields";
 /** Tab of the fields view: one overview section (its index), what is left, or every field. */
-export type FieldsTab = number | "pending" | "all";
 /** A block of the fill overview (#69): fields that belong together, and why the form asks them. */
 export interface FillSection { title: string; why: string; ids: string[] }
 /** Loading the open form's fill session (mapping + explanations), shown by the fields view. */
@@ -62,6 +61,7 @@ export interface FillSession {
   completed: boolean; // the chat already said the required fields are done (#69)
   saved: string[]; // answered fields whose current value is saved to the vault (#72)
   savedKeys: Record<string, string>; // field → key it was saved to: an edit is saved there again
+  vaultDismissed: boolean; // the user said "Ara no" to the vault prompt (#166)
 }
 
 /**
@@ -147,6 +147,24 @@ export function requiredLeft(s: FillSession): string[] {
     .filter((id) => !optional.has(id) && ["missing_value", "unmapped"].includes(fieldStatus(s, id)));
 }
 
+/**
+ * The fields the user still has to fill by hand, in the order the guide walks them (#166): the
+ * overview's sections first, in their order, then the rest in form order. Vault fields are not here
+ * (the vault prompt fills them); likely-optional ones are, after the required ones of each block.
+ */
+export function todoFields(s: FillSession): string[] {
+  const open = new Set(s.fields.map((f) => f.field_id).filter((id) => ["missing_value", "unmapped"].includes(fieldStatus(s, id))));
+  const order = [...new Set([...s.sections.flatMap((sec) => sec.ids), ...s.fields.map((f) => f.field_id)])];
+  const optional = new Set(s.optional);
+  const todo = order.filter((id) => open.has(id));
+  return [...todo.filter((id) => !optional.has(id)), ...todo.filter((id) => optional.has(id))];
+}
+
+/** Vault fields not written into the form yet (and not excluded): what the vault prompt offers. */
+export function vaultPending(s: FillSession): string[] {
+  return s.fields.map((f) => f.field_id).filter((id) => fieldStatus(s, id) === "autofill" && !s.filled.includes(id));
+}
+
 /** Fields of a section dealt with (anything but missing or unmapped), out of its total. */
 export function sectionProgress(s: FillSession, ids: string[]): { done: number; total: number } {
   const done = ids.filter((id) => !["missing_value", "unmapped"].includes(fieldStatus(s, id))).length;
@@ -190,7 +208,6 @@ interface WorkspaceState {
   fillLoad: FillLoad | null; // the open form's session while it loads, or why it failed
   guiding: string | null; // ref of the form whose chat overview is being prepared (#126)
   sideView: SideView; // the side panel: chat or the form's fields (#126)
-  fieldsTab: FieldsTab;
   activeField: string | null; // field selected in the panel or focused in the PDF
   highlighted: string[]; // fields the agent asked about ("Ves al camp")
   askField: string | null; // field of the open "?" question block in the chat (#80)
@@ -236,11 +253,12 @@ interface WorkspaceState {
   syncFillWithVault: (present: string[]) => void;
   setExplanations: (e: Record<string, string>) => void;
   setSideView: (view: SideView) => void;
-  setFieldsTab: (tab: FieldsTab) => void;
-  /** Select a field; if the fields tab does not show it, switch to its section (or Per omplir / Tots). */
+  /** "Ara no" on the vault prompt (true), or bring it back (false). */
+  dismissVault: (dismissed: boolean) => void;
+  /** Select a field (a row click, a focus in the form, the guide); the panel scrolls to its row. */
   setActiveField: (fieldId: string | null) => void;
-  /** Show these fields in the side panel (a section card or the agent's request, #69): their
-   * section's tab, or "pending", with the fields highlighted and the first one selected. */
+  /** Show these fields in the side panel (a section card or the agent's request, #69), the first
+   * one selected; fields that are not a whole section are highlighted too. */
   showFields: (fieldIds: string[]) => void;
   /** Open the "?" question block about a field (#80) in the chat; null closes it. */
   askAbout: (fieldId: string | null) => void;
@@ -252,7 +270,6 @@ const NO_FILL = {
   fill: null,
   fillLoad: null,
   sideView: "chat" as SideView,
-  fieldsTab: "pending" as FieldsTab,
   guiding: null as string | null,
   activeField: null,
   highlighted: [] as string[],
@@ -320,6 +337,7 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
         completed: s.fill?.form.ref === form.ref ? s.fill.completed : false,
         saved: s.fill?.form.ref === form.ref ? s.fill.saved : [],
         savedKeys: s.fill?.form.ref === form.ref ? s.fill.savedKeys : {},
+        vaultDismissed: s.fill?.form.ref === form.ref ? s.fill.vaultDismissed : false,
       },
     })),
   guideFill: (ref, ov) => {
@@ -445,25 +463,15 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
     }),
   setExplanations: (e) => set((s) => (s.fill ? { fill: { ...s.fill, explanations: { ...s.fill.explanations, ...e } } } : {})),
   setSideView: (sideView) => set({ sideView }),
-  setFieldsTab: (fieldsTab) => set({ fieldsTab, highlighted: [] }),
-  setActiveField: (activeField) =>
-    set((s) => {
-      const f = s.fill;
-      if (!activeField || !f) return { activeField };
-      const tab = s.fieldsTab;
-      const shown = typeof tab === "number" ? !!f.sections[tab]?.ids.includes(activeField) : tab === "all" || !f.filled.includes(activeField);
-      if (shown) return { activeField };
-      const i = f.sections.findIndex((sec) => sec.ids.includes(activeField));
-      return { activeField, fieldsTab: i >= 0 ? i : f.filled.includes(activeField) ? "all" : "pending", highlighted: [] };
-    }),
+  dismissVault: (vaultDismissed) => set((s) => (s.fill ? { fill: { ...s.fill, vaultDismissed } } : {})),
+  setActiveField: (activeField) => set({ activeField }),
   showFields: (ids) => {
     const sections = get().fill?.sections ?? [];
-    const i = sections.findIndex((sec) => ids.length > 0 && ids.every((id) => sec.ids.includes(id)));
+    const whole = sections.some((sec) => ids.length > 0 && sec.ids.length === ids.length && ids.every((id) => sec.ids.includes(id)));
     set({
       sideView: "fields",
-      fieldsTab: i >= 0 ? i : "pending",
-      // A whole section needs no highlight: the tab already says which fields these are.
-      highlighted: i >= 0 && sections[i].ids.length === ids.length ? [] : ids,
+      // A whole section needs no highlight: its header already says which fields these are.
+      highlighted: whole ? [] : ids,
       activeField: ids[0] ?? null,
       tab: "workspace",
     });

@@ -1,11 +1,12 @@
 // Keeps the open PDF and the fill store (#71) in step, on the trusted side only:
 // - answers given in the chat card are written into the PDF as they arrive, and removed answers
 //   (skipped, or deleted) are emptied there;
-// - values the user types into the PDF by hand are recorded as answers too.
+// - values the user types into the PDF by hand are recorded as answers too;
+// - the fields still to fill are outlined in the form (#166), and lose the mark once dealt with.
 // Neither ever reaches the agent: it only sees the resulting statuses (D7).
 import { useEffect, useRef } from "react";
 import type { PdfForm } from "../../../../shared/pdf-fill/pdf-fill";
-import { useWorkspace } from "../../state/workspace";
+import { todoFields, useWorkspace } from "../../state/workspace";
 
 export function useFillSync(pdfForm: PdfForm | null) {
   const answers = useWorkspace((s) => s.fill?.answers);
@@ -46,6 +47,15 @@ export function useFillSync(pdfForm: PdfForm | null) {
       if (clear.length) pdfForm.applyValues(Object.fromEntries(clear.map((id) => [id, ""])), { merge: true });
     });
   }, [pdfForm]);
+
+  // Outline the fields still to fill (#166). Only sent when the set changes: for a web form each call
+  // crosses to the site's frame.
+  const todoKey = useWorkspace((s) => (s.fill ? todoFields(s.fill).join("\n") : ""));
+  useEffect(() => {
+    if (!pdfForm) return;
+    pdfForm.markFields(todoKey ? todoKey.split("\n") : []);
+    return () => pdfForm.markFields([]);
+  }, [pdfForm, todoKey]);
 
   // The agent's "Ves al camp" (#69/#79): show the first highlighted field in the PDF.
   const highlighted = useWorkspace((s) => s.highlighted);
