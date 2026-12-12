@@ -58,6 +58,7 @@ Some fields need several vault values, part of one, or a reformatted value: "Cog
 | Date | `date:FMT` (only `%d %m %Y %y`), `day`, `month`, `year` (zero-padded), `age`, `is_adult` (`true`/`false`). Values are ISO `YYYY-MM-DD` or `DD/MM/YYYY`. |
 | Map | `map:A=X,B=Y`: the value (case- and accent-insensitive) → a form option. `doc_type`: the NIF's shape → `DNI` or `NIE`. |
 | IBAN | `iban:country\|check\|entity\|office\|dc\|account`: one part of a Spanish IBAN (`ES` + 22 digits). |
+| Floor and door | `pis_porta:pis\|porta`: `adreca.pis_porta` split at the first space or comma (`3r 2a` → `3r`, `2a`). A value with one part is the floor only (#173). |
 
 The filter list is fixed. The backend never runs code from a template, and an unknown key or filter rejects it: the mapping drops it, and consent refuses it (it is re-validated there, since the plan comes back from the client).
 
