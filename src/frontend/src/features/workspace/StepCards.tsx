@@ -470,6 +470,14 @@ function StepDetails({ node, step, open, locked }: { node: FlowNode; step: Step 
 
 // ------------------------------------------------------------------------------------- forms
 
+/** Demo forms shipped with the app (public/demo), shown among their tràmit's forms and always
+ * openable, even out of term. TEC038 is the Word form with content controls the add-in fills
+ * (#106): the catalogue's live .docx links all use legacy form fields. */
+const DEMO_FORMS: Record<string, ProcedureForm[]> = {
+  "7929": [{ title: "Memòria descriptiva M1 (TEC038)", url: "/demo/TEC038_memoriaM1_2026.docx", format: "docx", modality: "" }],
+};
+const isDemo = (f: ProcedureForm) => f.url.startsWith("/demo/");
+
 /** The procedure's forms (PDF, Word, spreadsheets) as cards with the same buttons, folded: each
  * step already offers its own forms, this is the summary of all of them. */
 export function FormCards({ detail }: { detail: ProcedureDetail }) {
@@ -477,14 +485,15 @@ export function FormCards({ detail }: { detail: ProcedureDetail }) {
   const open = useOpeners(detail.id);
   const locked = !detail.in_term;
   const modalities = Object.fromEntries(detail.modalities.map((m) => [m.id, m.title]));
-  if (detail.forms.length === 0) return null;
+  const forms = [...(DEMO_FORMS[detail.id] ?? []), ...detail.forms];
+  if (forms.length === 0) return null;
   return (
-    <details className="proc-section proc-fold">
+    <details className="proc-section proc-fold" open={forms.some(isDemo) || undefined}>
       <summary>
-        <h3>{t.procForms(detail.forms.length)}</h3>
+        <h3>{t.procForms(forms.length)}</h3>
       </summary>
       <ul className="step-cards">
-        {detail.forms.map((f, i) => {
+        {forms.map((f, i) => {
           const action = formAction(f, open);
           const where = modalities[f.modality];
           return (
@@ -496,7 +505,7 @@ export function FormCards({ detail }: { detail: ProcedureDetail }) {
               summary={[t.cardFormat[f.format], where].filter(Boolean).join(" · ")}
               actions={[action]}
               open={open}
-              locked={locked}
+              locked={locked && !isDemo(f)}
               helpLabel={t.cardHelpForm}
               onHelp={() => askChat(t.cardAskForm(detail.title, f.title))}
               details={null}
