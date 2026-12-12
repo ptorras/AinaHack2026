@@ -9,6 +9,7 @@ from app.agents.tools import call, current_context
 from app.schemas import (
     ChatRequest,
     FillContext,
+    FillFieldState,
     FillFieldStatus,
     FillOverviewRequest,
     FillPlan,
@@ -131,3 +132,25 @@ def test_stray_values_are_dropped_from_context():
     }
     dumped = json.dumps(WorkspaceContext.model_validate(raw).model_dump(mode="json"))
     assert "12345678Z" not in dumped
+
+
+def test_withheld_fields_are_never_asked_again():
+    """#26: a vault field the user excluded from the fill stays empty; the agent can't re-ask it."""
+    fields = [
+        FormField(field_id="nif", label="NIF"),
+        FormField(field_id="plate", label="Matrícula"),
+    ]
+    ctx = WorkspaceContext(
+        fill=FillContext(
+            form=FormRef(kind="pdf", ref="f1"),
+            fields=[
+                FillFieldState(
+                    **fields[0].model_dump(), status="withheld", vault_key="identitat.nif"
+                ),
+                FillFieldState(**fields[1].model_dump(), status="unmapped"),
+            ],
+        )
+    )
+    assert [f.field_id for f in ctx.fill.pending()] == ["plate"]
+    r = call("request_missing_values", {"field_ids": ["nif"]}, context=ctx)
+    assert r.ui_action is None

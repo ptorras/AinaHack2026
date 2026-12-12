@@ -19,7 +19,16 @@ export default function App() {
             {t.tabVault}
           </button>
         </nav>
-        <section className="tab-body">{tab === "workspace" ? <WorkspaceTab /> : <VaultTab />}</section>
+        {/* The workspace stays mounted while the vault tab is open: the filled values live only in
+            the open pdf.js document (#26), and unmounting it would drop them. */}
+        <section className="tab-body" hidden={tab !== "workspace"}>
+          <WorkspaceTab />
+        </section>
+        {tab === "vault" && (
+          <section className="tab-body">
+            <VaultTab />
+          </section>
+        )}
       </main>
       <aside className="chat">
         <ChatPanel />

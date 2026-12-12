@@ -35,14 +35,16 @@ export function useFillSync(pdfForm: PdfForm | null) {
   // A field focused in the PDF selects its row in the fill panel (#79).
   useEffect(() => pdfForm?.onUserFocus((id) => useWorkspace.getState().setActiveField(id)), [pdfForm]);
 
-  // Record hand edits of fields the vault cannot fill (autofill fields are the vault's job).
+  // Record hand edits of fields the vault does not fill: no value, or excluded by the user (#26).
   useEffect(() => {
     if (!pdfForm) return;
     const pending = new Set<string>();
     let timer: ReturnType<typeof setTimeout> | undefined;
     const flush = () => {
       const { fill, setTyped } = useWorkspace.getState();
-      const ids = [...pending].filter((id) => fill && fill.base[id] && fill.base[id] !== "autofill");
+      const ids = [...pending].filter(
+        (id) => fill && fill.base[id] && (fill.base[id] !== "autofill" || fill.withheld.includes(id)),
+      );
       pending.clear();
       if (!ids.length) return;
       const values = pdfForm.readValues(ids);
