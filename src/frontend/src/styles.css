@@ -149,3 +149,21 @@ button.demo-button { cursor: pointer; font: inherit; }
 .data-row-actions button.ask.on { background: #fff1d6; border-color: #f0c000; }
 .msg.pending { color: #777; font-style: italic; }
 .msg a { overflow-wrap: anywhere; }
+
+/* Vault: Nova dada (#87) */
+.segmented { display: flex; gap: 0; }
+.segmented button { border-radius: 0; flex: 1; }
+.segmented button:first-child { border-radius: 6px 0 0 6px; }
+.segmented button:last-child { border-radius: 0 6px 6px 0; }
+.segmented button.active { background: #e8f0fe; border-color: #1a73e8; font-weight: 600; }
+.suggestion { border: 1px solid #e3e3e3; border-radius: 8px; padding: 8px 10px; background: #fafafa; display: flex; flex-direction: column; gap: 6px; }
+.suggestion p { margin: 0; }
+.suggestion .choice { display: flex; flex-direction: column; gap: 2px; }
+.suggestion .choice .hint { margin-left: 22px; }
+.modal label.check { flex-direction: row; }
+.proposal { display: flex; flex-direction: column; gap: 6px; }
+.proposal .row { display: flex; gap: 8px; }
+.proposal .row label { flex: 1; min-width: 0; }
+.modal fieldset.keep { border: 1px solid #e3e3e3; border-radius: 8px; display: flex; flex-direction: column; gap: 6px; }
+.missing-keys { margin-top: 16px; }
+.missing-keys summary { cursor: pointer; font-weight: 600; padding: 4px 0; }

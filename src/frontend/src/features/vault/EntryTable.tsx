@@ -7,34 +7,14 @@ import type { EntrySource, VaultKeyMeta } from "../../api/types";
 import { t } from "../../i18n/ca";
 import { DataGroup, DataRow } from "../fill/DataRow";
 import { expiryState } from "./expiry";
+import { byNamespace, namespaceOf } from "./namespaces";
 
 const REVEAL_MS = 10_000;
 
-// Namespace of a key ("identity.nif" → "identity"), shown in Catalan. Both the current English
-// seed ids and the Catalan ones proposed in #60 are covered.
-const NAMESPACES: Record<string, string> = {
-  identity: "Identitat", identitat: "Identitat",
-  contact: "Contacte", contacte: "Contacte",
-  address: "Adreça", adreca: "Adreça",
-  family: "Família", familia: "Família",
-  work: "Feina", feina: "Feina",
-  education: "Formació", formacio: "Formació",
-  health: "Salut", salut: "Salut",
-  social_security: "Seguretat Social", seguretat_social: "Seguretat Social",
-  tax: "Fiscal", fiscal: "Fiscal",
-  bank: "Banc", banc: "Banc",
-  vehicle: "Vehicle",
-  housing: "Habitatge", habitatge: "Habitatge",
-  documents: "Documents",
-};
-const namespaceOf = (key: string) => {
-  const ns = key.split(".")[0];
-  return NAMESPACES[ns] ?? (key.includes(".") ? ns : t.vaultOther);
-};
-
-export function EntryTable({ entries, onEdit, onChanged, onLocked }: {
+export function EntryTable({ entries, onEdit, onMerge, onChanged, onLocked }: {
   entries: VaultKeyMeta[];
   onEdit: (e: VaultKeyMeta) => void;
+  onMerge: (e: VaultKeyMeta) => void;
   onChanged: () => void;
   onLocked: () => void;
 }) {
@@ -46,12 +26,7 @@ export function EntryTable({ entries, onEdit, onChanged, onLocked }: {
     const filtered = entries.filter((e) =>
       (!onlyExpiring || expiryState(e.expires_at) !== null) &&
       (!q || [e.key, e.label, e.description, sourceLabel(e.source), namespaceOf(e.key)].some((f) => f.toLowerCase().includes(q))));
-    const byNs = new Map<string, VaultKeyMeta[]>();
-    for (const e of filtered.sort((a, b) => (a.label || a.key).localeCompare(b.label || b.key, "ca"))) {
-      const ns = namespaceOf(e.key);
-      byNs.set(ns, [...(byNs.get(ns) ?? []), e]);
-    }
-    return [...byNs.entries()].sort(([a], [b]) => a.localeCompare(b, "ca"));
+    return byNamespace(filtered, (e) => e.key, (e) => e.label || e.key);
   }, [entries, query, onlyExpiring]);
 
   async function remove(e: VaultKeyMeta) {
@@ -93,6 +68,7 @@ export function EntryTable({ entries, onEdit, onChanged, onLocked }: {
                 actions={
                   <>
                     <button onClick={() => onEdit(e)}>{t.edit}</button>
+                    <button onClick={() => onMerge(e)} title={t.mergeTooltip}>{t.merge}</button>
                     <button className="danger" onClick={() => remove(e)}>{t.remove}</button>
                   </>
                 }
