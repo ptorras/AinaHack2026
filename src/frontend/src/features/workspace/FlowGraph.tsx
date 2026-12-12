@@ -6,8 +6,8 @@
 // dot per thing it opens (the cards' button colours); a click opens its card, and the card under
 // the pointer lights up its node. Shown only when there are branches: a single modality is a
 // straight line, and the numbered cards already show it.
-import { useMemo } from "react";
-import { Handle, MarkerType, Position, ReactFlow, type Edge, type Node, type NodeProps } from "@xyflow/react";
+import { useEffect, useMemo } from "react";
+import { Handle, MarkerType, Position, ReactFlow, useNodesState, type Edge, type Node, type NodeProps } from "@xyflow/react";
 import "@xyflow/react/dist/style.css";
 import type { ProcedureDetail, ProcedureFlow, RelatedProcedure } from "../../api/types";
 import { t } from "../../i18n/ca";
@@ -39,8 +39,8 @@ export function FlowGraph({ detail, flows, hovered }: { detail: ProcedureDetail;
   const titles = useMemo(() => Object.fromEntries(detail.modalities.map((m) => [m.id, m.title])), [detail.modalities]);
   const current = flows.find((f) => f.modality_id === modalityId) ?? flows[0];
   const heads = flows.length > 1; // several ways of doing it: each column starts with its name
-  const before = detail.related.filter((r) => r.kind === "before");
-  const after = detail.related.filter((r) => r.kind === "after");
+  const before = useMemo(() => detail.related.filter((r) => r.kind === "before"), [detail.related]);
+  const after = useMemo(() => detail.related.filter((r) => r.kind === "after"), [detail.related]);
 
   const { nodes, edges, height } = useMemo(() => {
     const nodes: GraphNode[] = [];
@@ -112,6 +112,17 @@ export function FlowGraph({ detail, flows, hovered }: { detail: ProcedureDetail;
     return { nodes, edges, height: y + 24 };
   }, [flows, heads, before, after, titles, stepId, current, hovered]); // eslint-disable-line react-hooks/exhaustive-deps
 
+  // React Flow measures each node once and shows it only when measured. New node objects (a
+  // selection, a hovered card) would drop the measures and leave the graph blank, so the measures
+  // live here and carry over to the rebuilt nodes.
+  const [shown, setShown, onNodesChange] = useNodesState<GraphNode>(nodes);
+  useEffect(() => {
+    setShown((prev) => {
+      const measured = new Map(prev.map((n) => [n.id, n.measured]));
+      return nodes.map((n) => ({ ...n, measured: measured.get(n.id) }) as GraphNode);
+    });
+  }, [nodes]);
+
   function onNodeClick(_: unknown, node: GraphNode) {
     if (node.type === "head") {
       selectProcedure(detail.id, node.id.slice(5));
@@ -133,7 +144,8 @@ export function FlowGraph({ detail, flows, hovered }: { detail: ProcedureDetail;
       {/* As tall as the graph and at full size: the page scrolls as usual, no zoom or panning needed. */}
       <div className="flow-canvas" style={{ height }}>
         <ReactFlow<GraphNode>
-          nodes={nodes}
+          nodes={shown}
+          onNodesChange={onNodesChange}
           edges={edges}
           nodeTypes={NODE_TYPES}
           onNodeClick={onNodeClick}
