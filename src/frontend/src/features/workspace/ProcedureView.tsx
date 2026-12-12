@@ -6,6 +6,7 @@ import { api } from "../../api/client";
 import type { ProcedureDetail, ProcedureForm, RelatedProcedure } from "../../api/types";
 import { t } from "../../i18n/ca";
 import { useWorkspace } from "../../state/workspace";
+import { useSessions } from "../../state/sessions";
 
 export function ProcedureView({ procedureId }: { procedureId: string }) {
   const selectProcedure = useWorkspace((s) => s.selectProcedure);
@@ -19,7 +20,10 @@ export function ProcedureView({ procedureId }: { procedureId: string }) {
     setDetail(null);
     setError(null);
     setFailed(null);
-    api.procedures.get(procedureId).then(setDetail, (e) => setError(String(e)));
+    api.procedures.get(procedureId).then((d) => {
+      setDetail(d);
+      useSessions.getState().nameActive(d.title); // the tràmit tab takes its name (#142)
+    }, (e) => setError(String(e)));
   }, [procedureId]);
 
   /** The backend downloads the PDF (gencat.cat only) and serves its copy to the viewer. Some
