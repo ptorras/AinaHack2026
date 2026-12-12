@@ -105,53 +105,56 @@ export function FillPanel() {
   }
   const pendingCount = session.fields.filter((f) => !session.filled.includes(f.field_id)).length;
 
+  // The list scrolls; the save bar is its footer, always in view below it (#72).
   return (
-    <div className="fill-panel" ref={list}>
-      <div className="fill-panel-head">
-        <div className="fill-counts">
-          <span className="map-status map-ready">{t.fillFromVault} {counts.vault}</span>
-          <span className="map-status map-missing">{t.fillToFill} {counts.todo}</span>
-          <span className="map-status map-answered">{t.fillAnswered} {counts.answered}</span>
+    <div className="fill-panel-wrap">
+      <div className="fill-panel" ref={list}>
+        <div className="fill-panel-head">
+          <div className="fill-counts">
+            <span className="map-status map-ready">{t.fillFromVault} {counts.vault}</span>
+            <span className="map-status map-missing">{t.fillToFill} {counts.todo}</span>
+            <span className="map-status map-answered">{t.fillAnswered} {counts.answered}</span>
+          </div>
+          <div className="fields-tabs" role="tablist">
+            {sections.map((sec, i) => {
+              const p = sectionProgress(session, sec.ids);
+              return (
+                <button key={sec.title} role="tab" aria-selected={tab === i} onClick={() => setTab(i)} title={sec.why}>
+                  {p.done === p.total && "✓ "}
+                  {sec.title} <small>{p.done}/{p.total}</small>
+                </button>
+              );
+            })}
+            <button role="tab" aria-selected={tab === "pending"} onClick={() => setTab("pending")}>
+              {t.fillOnlyPending} <small>{pendingCount}</small>
+            </button>
+            <button role="tab" aria-selected={tab === "all"} onClick={() => setTab("all")}>
+              {t.fillAll(session.fields.length)}
+            </button>
+          </div>
+          {section?.why && <p className="section-why">{section.why}</p>}
+          {load?.explaining && <small className="hint">{t.fillExplaining}</small>}
         </div>
-        <div className="fields-tabs" role="tablist">
-          {sections.map((sec, i) => {
-            const p = sectionProgress(session, sec.ids);
-            return (
-              <button key={sec.title} role="tab" aria-selected={tab === i} onClick={() => setTab(i)} title={sec.why}>
-                {p.done === p.total && "✓ "}
-                {sec.title} <small>{p.done}/{p.total}</small>
-              </button>
-            );
-          })}
-          <button role="tab" aria-selected={tab === "pending"} onClick={() => setTab("pending")}>
-            {t.fillOnlyPending} <small>{pendingCount}</small>
-          </button>
-          <button role="tab" aria-selected={tab === "all"} onClick={() => setTab("all")}>
-            {t.fillAll(session.fields.length)}
-          </button>
-        </div>
-        {section?.why && <p className="section-why">{section.why}</p>}
-        {load?.explaining && <small className="hint">{t.fillExplaining}</small>}
+        <ConsentBar session={session} pdfForm={pdfForm} onUnlocked={() => setUnlocks((n) => n + 1)} />
+        {groups.length === 0 && <p className="hint">{t.fillNothingPending}</p>}
+        {groups.map(([group, gFields]) => (
+          <DataGroup key={group} title={group} count={gFields.length}>
+            {gFields.map((f) => (
+              <FieldRow
+                key={f.field_id}
+                field={f}
+                pdfForm={pdfForm}
+                keyMeta={keys}
+                active={activeField === f.field_id}
+                highlighted={highlighted.includes(f.field_id)}
+                rowRef={(el) => (el ? rows.current.set(f.field_id, el) : rows.current.delete(f.field_id))}
+              />
+            ))}
+          </DataGroup>
+        ))}
+        {typeof tab === "number" && section && <SectionFooter session={session} index={tab} />}
+        <small className="hint">{t.mapPrivacy}</small>
       </div>
-      <ConsentBar session={session} pdfForm={pdfForm} onUnlocked={() => setUnlocks((n) => n + 1)} />
-      {groups.length === 0 && <p className="hint">{t.fillNothingPending}</p>}
-      {groups.map(([group, gFields]) => (
-        <DataGroup key={group} title={group} count={gFields.length}>
-          {gFields.map((f) => (
-            <FieldRow
-              key={f.field_id}
-              field={f}
-              pdfForm={pdfForm}
-              keyMeta={keys}
-              active={activeField === f.field_id}
-              highlighted={highlighted.includes(f.field_id)}
-              rowRef={(el) => (el ? rows.current.set(f.field_id, el) : rows.current.delete(f.field_id))}
-            />
-          ))}
-        </DataGroup>
-      ))}
-      {typeof tab === "number" && section && <SectionFooter session={session} index={tab} />}
-      <small className="hint">{t.mapPrivacy}</small>
       <SaveBar />
     </div>
   );
