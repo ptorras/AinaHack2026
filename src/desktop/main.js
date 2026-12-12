@@ -6,6 +6,7 @@
 // cookies so the login session survives in the frame. Everything else keeps the site's own rules.
 const { app, BrowserWindow, session, shell } = require("electron");
 const path = require("path");
+const fs = require("fs");
 const { allowEmbedding } = require("./embed");
 const { registerFrameBridge } = require("./frame-bridge");
 
@@ -44,8 +45,31 @@ function createWindow() {
   win.loadURL(APP_URL);
 }
 
+// "Obre a Word" (#106): the app's own tagged Word forms are saved to Downloads and opened in Word
+// right away, where the add-in carries on with the tràmit. Other downloads keep the usual dialog.
+function openWordDownloads(ses) {
+  ses.on("will-download", (_event, item) => {
+    let url;
+    try {
+      url = new URL(item.getURL());
+    } catch {
+      return;
+    }
+    if (url.origin !== APP_ORIGIN || !/^\/api\/forms\/files\/[^/]+\/word$/.test(url.pathname)) return;
+    const dir = app.getPath("downloads");
+    const { name, ext } = path.parse(path.basename(item.getFilename()) || "formulari.docx");
+    let target = path.join(dir, `${name}${ext}`);
+    for (let n = 2; fs.existsSync(target); n++) target = path.join(dir, `${name} (${n})${ext}`);
+    item.setSavePath(target);
+    item.once("done", (_e, state) => {
+      if (state === "completed") shell.openPath(target).then((err) => err && console.warn(`[word] ${err}`));
+    });
+  });
+}
+
 app.whenReady().then(() => {
   allowEmbedding(session.defaultSession);
+  openWordDownloads(session.defaultSession);
   registerFrameBridge(APP_ORIGIN);
   createWindow();
   app.on("activate", () => BrowserWindow.getAllWindows().length === 0 && createWindow());

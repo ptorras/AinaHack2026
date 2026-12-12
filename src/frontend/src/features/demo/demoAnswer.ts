@@ -10,7 +10,8 @@ export interface DemoForm {
   note: string;
   // viewer: open in the Workspace PDF viewer. analyse: upload, inspect and show the field → key plan (#64).
   // embed: try to show the page inside the app, in the Workspace web view (#116).
-  open: { label: string; href: string; viewer?: boolean; analyse?: boolean; embed?: boolean }[];
+  // word: download it for Word, where the add-in carries on (#106).
+  open: { label: string; href: string; viewer?: boolean; analyse?: boolean; embed?: boolean; word?: boolean }[];
   source?: string;
 }
 
@@ -74,6 +75,7 @@ export const demoProcedures: DemoProcedure[] = [
       title: "Memòria del festival o mostra (Word)",
       note: "Document Word amb 25 controls de contingut que s'han d'emplenar.",
       open: [
+        { label: "Obre a Word", href: "/demo/TEC038_memoriaM1_2026.docx", word: true },
         { label: "Descarrega el Word", href: "/demo/TEC038_memoriaM1_2026.docx" },
         { label: "Analitza els camps", href: "/demo/TEC038_memoriaM1_2026.docx", analyse: true },
       ],

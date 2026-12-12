@@ -4,6 +4,7 @@ import { api } from "../../api/client";
 import { t } from "../../i18n/ca";
 import { useWorkspace } from "../../state/workspace";
 import type { DemoProcedure } from "./demoAnswer";
+import { downloadForWord } from "../word/openInWord";
 
 const KIND_LABEL = { web: "Web", pdf: "PDF", docx: "Word" } as const;
 
@@ -24,6 +25,15 @@ export function DemoCards({ procedures }: { procedures: DemoProcedure[] }) {
   const openMapping = useWorkspace((s) => s.openMapping);
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [note, setNote] = useState<string | null>(null);
+
+  function word(href: string, title: string) {
+    setBusy(`${href}#word`);
+    setError(null);
+    downloadForWord(href, title, null)
+      .then((name) => setNote(t.wordDownloaded(name)), (e) => setError(String(e.message ?? e)))
+      .finally(() => setBusy(null));
+  }
 
   function run(href: string) {
     setBusy(href);
@@ -50,7 +60,12 @@ export function DemoCards({ procedures }: { procedures: DemoProcedure[] }) {
             <small>{p.form.note}</small>
             <div className="demo-actions">
               {p.form.open.map((o) =>
-                o.analyse ? (
+                o.word ? (
+                  <button key={`${o.href}#word`} className="demo-button" disabled={busy !== null} onClick={() => word(o.href, p.form.title)}
+                    title={t.procOpenWordHint}>
+                    {busy === `${o.href}#word` ? t.procOpening : o.label}
+                  </button>
+                ) : o.analyse ? (
                   <button key={`${o.href}#analyse`} className="demo-button" disabled={busy !== null} onClick={() => run(o.href)}>
                     {busy === o.href ? t.mapAnalysing : o.label}
                   </button>
@@ -78,7 +93,8 @@ export function DemoCards({ procedures }: { procedures: DemoProcedure[] }) {
                 </a>
               )}
             </div>
-            {error && busy === null && p.form.open.some((o) => o.analyse) && <small className="error">{error}</small>}
+            {error && busy === null && p.form.open.some((o) => o.analyse || o.word) && <small className="error">{error}</small>}
+            {note && p.form.open.some((o) => o.word) && <small className="hint">{note}</small>}
           </div>
         </div>
       ))}

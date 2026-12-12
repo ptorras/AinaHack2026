@@ -9,6 +9,7 @@ import { t } from "../../i18n/ca";
 import { useWorkspace } from "../../state/workspace";
 import { useSessions } from "../../state/sessions";
 import { FlowGraph, graphable } from "./FlowGraph";
+import { downloadForWord } from "../word/openInWord";
 
 export function ProcedureView({ procedureId }: { procedureId: string }) {
   const selectProcedure = useWorkspace((s) => s.selectProcedure);
@@ -18,6 +19,7 @@ export function ProcedureView({ procedureId }: { procedureId: string }) {
   const [error, setError] = useState<string | null>(null);
   const [opening, setOpening] = useState<string | null>(null); // url of the form being fetched
   const [failed, setFailed] = useState<string | null>(null); // url of a form that could not be opened
+  const [wordNote, setWordNote] = useState<string | null>(null); // the Word form just downloaded
 
   useEffect(() => {
     setDetail(null);
@@ -41,6 +43,20 @@ export function ProcedureView({ procedureId }: { procedureId: string }) {
     try {
       const ref = await api.forms.fetch(form.url);
       openPdf({ url: `/api/forms/files/${ref.ref}`, title: form.title });
+    } catch {
+      setFailed(form.url);
+    } finally {
+      setOpening(null);
+    }
+  }
+
+  /** A Word form goes to Word, tagged with this tràmit, where the add-in carries on (#106). */
+  async function openWord(form: ProcedureForm) {
+    setOpening(form.url);
+    setFailed(null);
+    setWordNote(null);
+    try {
+      setWordNote(t.wordDownloaded(await downloadForWord(form.url, form.title, procedureId)));
     } catch {
       setFailed(form.url);
     } finally {
@@ -111,12 +127,17 @@ export function ProcedureView({ procedureId }: { procedureId: string }) {
                       <button disabled={opening !== null} onClick={() => openForm(f)}>
                         {opening === f.url ? t.procOpening : t.procOpenForm}
                       </button>
+                    ) : f.format === "docx" ? (
+                      <button disabled={opening !== null} onClick={() => openWord(f)} title={t.procOpenWordHint}>
+                        {opening === f.url ? t.procOpening : t.procOpenWord}
+                      </button>
                     ) : (
                       <a href={f.url} target="_blank" rel="noopener noreferrer">{t.procDownload}</a>
                     )}
                   </li>
                 ))}
               </ul>
+              {wordNote && <p className="hint">{wordNote}</p>}
             </section>
           )}
 

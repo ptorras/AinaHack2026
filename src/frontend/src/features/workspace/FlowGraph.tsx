@@ -11,6 +11,7 @@ import "@xyflow/react/dist/style.css";
 import { api } from "../../api/client";
 import type { FlowNode, ProcedureDetail, ProcedureFlow, RelatedProcedure, Requirement } from "../../api/types";
 import { t } from "../../i18n/ca";
+import { downloadForWord } from "../word/openInWord";
 import { useWorkspace } from "../../state/workspace";
 
 const COL_W = 240; // column pitch
@@ -21,6 +22,7 @@ type Action = { label: string; run: () => void };
 interface Openers {
   web(url: string, title: string): void;
   pdf(url: string, title: string): void;
+  word(url: string, title: string): void;
   tab(url: string): void;
 }
 
@@ -35,6 +37,7 @@ function actionOf(req: Requirement, open: Openers): Action | null {
   if (!url) return null;
   if (req.kind === "form" && req.form_format === "web") return { label: t.flowOpenHere, run: () => open.web(url, req.title) };
   if (req.kind === "form" && req.form_format === "pdf") return { label: t.flowOpenPdf, run: () => open.pdf(url, req.title) };
+  if (req.kind === "form" && req.form_format === "docx") return { label: t.procOpenWord, run: () => open.word(url, req.title) };
   return { label: t.flowOpenTab, run: () => open.tab(url) };
 }
 
@@ -85,8 +88,16 @@ export function FlowGraph({ detail, flows }: { detail: ProcedureDetail; flows: P
           .catch(() => setError(url))
           .finally(() => setBusy(null));
       },
+      // A Word form goes to Word with this tràmit (#106); the add-in carries on there.
+      word: (url, title) => {
+        setBusy(url);
+        setError(null);
+        downloadForWord(url, title, detail.id)
+          .catch(() => setError(url))
+          .finally(() => setBusy(null));
+      },
     }),
-    [openWeb, openPdf],
+    [openWeb, openPdf, detail.id],
   );
 
   const titles = useMemo(() => Object.fromEntries(detail.modalities.map((m) => [m.id, m.title])), [detail.modalities]);
