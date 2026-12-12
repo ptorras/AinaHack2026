@@ -57,6 +57,7 @@ export interface FillSession {
   sections: FillSection[]; // the overview's blocks (#69), the fields view's section tabs (#126)
   guided: boolean; // the chat already posted the overview for this form (#69)
   completed: boolean; // the chat already said the required fields are done (#69)
+  saved: string[]; // answered fields the user saved to the vault (#72): not offered again
 }
 
 /**
@@ -187,6 +188,8 @@ interface WorkspaceState {
   setWithheld: (fieldId: string, withheld: boolean) => void;
   /** Vault fields written into the form after consent (#26); `replace` after an undo. */
   setFilled: (fieldIds: string[], replace?: boolean) => void;
+  /** Answered fields now stored in the vault (#72). */
+  setSaved: (fieldIds: string[]) => void;
   setExplanations: (e: Record<string, string>) => void;
   setSideView: (view: SideView) => void;
   setFieldsTab: (tab: FieldsTab) => void;
@@ -263,6 +266,7 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
         sections: s.fill?.form.ref === form.ref ? s.fill.sections : [],
         guided: s.fill?.form.ref === form.ref ? s.fill.guided : false,
         completed: s.fill?.form.ref === form.ref ? s.fill.completed : false,
+        saved: s.fill?.form.ref === form.ref ? s.fill.saved : [],
       },
     })),
   guideFill: (ref, ov) => {
@@ -340,6 +344,7 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
     set((s) =>
       s.fill ? { fill: { ...s.fill, filled: [...new Set([...(replace ? [] : s.fill.filled), ...ids])] } } : {},
     ),
+  setSaved: (ids) => set((s) => (s.fill ? { fill: { ...s.fill, saved: [...new Set([...s.fill.saved, ...ids])] } } : {})),
   setExplanations: (e) => set((s) => (s.fill ? { fill: { ...s.fill, explanations: { ...s.fill.explanations, ...e } } } : {})),
   setSideView: (sideView) => set({ sideView }),
   setFieldsTab: (fieldsTab) => set({ fieldsTab, highlighted: [] }),
