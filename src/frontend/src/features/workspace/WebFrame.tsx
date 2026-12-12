@@ -10,7 +10,7 @@ import type { WebSource } from "../../state/workspace";
 import type { PdfFormField } from "../../../../shared/pdf-fill/pdf-fill";
 import { useFillSession } from "../fill/useFillSession";
 import { useFillSync } from "./useFillSync";
-import { desktop, openWebFrameForm, type WebFrameForm } from "./webFrameForm";
+import { desktop, openWebFrameForm, stepRef, type WebFrameForm } from "./webFrameForm";
 import { VaultPrompt } from "../fill/VaultPrompt";
 
 const TEXT = {
@@ -30,11 +30,13 @@ export function WebFrame({ url, title }: WebSource) {
   const [busy, setBusy] = useState(false);
   const [note, setNote] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [ref, setRef] = useState<string | null>(null);
   const current = useRef<WebFrameForm | null>(null);
+  const steps = useRef(new Map<string, Set<string>>());
 
   useFillSync(form);
-  // The session is keyed by the page's address, so each step of the site is its own form.
-  const formRef = useMemo(() => (form ? { kind: "web" as const, ref: form.url || url } : null), [form, url]);
+  // The session is keyed by the page's address and step, so each step of the site is its own form.
+  const formRef = useMemo(() => (ref ? { kind: "web" as const, ref } : null), [ref]);
   useFillSession(title, formRef, fields);
 
   async function detect(openPanel: boolean, message: string | null = null) {
@@ -46,6 +48,7 @@ export function WebFrame({ url, title }: WebSource) {
       await current.current?.destroy();
       current.current = opened.form;
       setForm(opened.form);
+      if (opened.fields.length) setRef(stepRef(steps.current, opened.form.url || url, opened.fields));
       setFields(opened.fields);
       setPdfForm(opened.form);
       if (!opened.fields.length) setNote(TEXT.noFields);
@@ -57,13 +60,15 @@ export function WebFrame({ url, title }: WebSource) {
     }
   }
 
-  // The site went to its next step (login done, next page of the form): collect again.
+  // The site went to its next step (login done, next page of the form, a step swapped in place):
+  // collect again.
   useEffect(() => form?.onPageChange(() => void detect(false, TEXT.pageChanged)), [form]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Leaving the web view stops polling the frame and clears the form handle.
   useEffect(
     () => () => {
       void current.current?.destroy();
+      steps.current = new Map();
       useWorkspace.getState().setPdfForm(null);
     },
     [url],
@@ -75,8 +80,8 @@ export function WebFrame({ url, title }: WebSource) {
     setNote(restored ? t.pdfUndone(restored) : t.pdfNothingToUndo);
   }
 
+  // Always collect again: the page may be on another step than the one last collected (#194).
   function analyse() {
-    if (form && fields.length) return setSideView("fields");
     void detect(true);
   }
 
