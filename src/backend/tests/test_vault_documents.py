@@ -135,6 +135,9 @@ def test_migrates_a_database_from_before_documents(tmp_path):
                           "entry_id INTEGER NOT NULL, action VARCHAR NOT NULL, purpose TEXT NOT NULL)"))
         conn.execute(text("CREATE INDEX ix_vault_audit_entry_id ON vault_audit (entry_id)"))
         conn.execute(text("INSERT INTO vault_audit VALUES (1, '2026-01-01 00:00:00', 7, 'reveal', 'x')"))
+        # #67 before #145: no content_mac.
+        conn.execute(text("CREATE TABLE vault_documents (id INTEGER PRIMARY KEY, uuid VARCHAR, kind VARCHAR, "
+                          "mime_type VARCHAR, size INTEGER, title TEXT, procedure_id VARCHAR, created_at DATETIME)"))
     AppBase.metadata.create_all(engine)  # as init_db: adds vault_documents, leaves the rest
     migrate(engine)
     migrate(engine)  # idempotent
@@ -144,7 +147,8 @@ def test_migrates_a_database_from_before_documents(tmp_path):
         db.add(AuditLog(at=row.at, document_id=1, action="download", purpose=""))
         db.commit()
         cols = {r[1] for r in db.execute(text("PRAGMA table_info(vault_entries)"))}
-    assert "source_document_id" in cols
+        doc_cols = {r[1] for r in db.execute(text("PRAGMA table_info(vault_documents)"))}
+    assert "source_document_id" in cols and "content_mac" in doc_cols
 
 
 DOCX = "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
@@ -164,3 +168,44 @@ def test_office_documents_and_inline_view():
         assert c.post("/api/vault/documents", files={"file": ("x.exe", b"MZ", "application/octet-stream")}).status_code == 422
     with AppSession() as db:
         assert [a.action for a in db.scalars(select(AuditLog))] == ["view"]
+
+
+# --- versions and duplicates (#145) -------------------------------------------------------------
+
+
+def test_identical_bytes_are_stored_once():
+    with unlocked_client() as c:
+        first = upload(c, kind="filled_form", title="Sol·licitud de beca", procedure_id="p1").json()
+        r = upload(c, kind="filled_form", title="Sol·licitud de beca", procedure_id="p1")
+        assert r.status_code == 409 and r.json()["document"]["id"] == first["id"]
+        assert upload(c, title="Una altra cosa").status_code == 409  # same bytes, whatever the title
+        assert len(c.get("/api/vault/documents").json()) == 1
+    assert len(list(documents.files_dir().iterdir())) == 1
+
+
+def test_fingerprint_is_keyed():
+    with unlocked_client() as c:
+        upload(c)
+    with AppSession() as db:
+        (row,) = db.scalars(select(documents.VaultDocument)).all()
+    import hashlib
+
+    assert row.content_mac and row.content_mac != hashlib.sha256(PDF).hexdigest()
+
+
+def test_versions_of_one_form():
+    form = {"kind": "filled_form", "title": "Sol·licitud de beca", "procedure_id": "p1"}
+    with unlocked_client() as c:
+        v1 = upload(c, PDF, **form).json()
+        v2 = upload(c, PDF + b"v2", **form).json()
+        other_procedure = upload(c, PDF + b"x", **{**form, "procedure_id": "p2"}).json()
+        untitled = [upload(c, PDF + bytes([i]), kind="filled_form").json() for i in range(2)]
+        assert (v1["version"], v1["versions"]) == (1, 1)
+        assert (v2["version"], v2["versions"]) == (2, 2)
+        listed = {d["id"]: (d["version"], d["versions"]) for d in c.get("/api/vault/documents").json()}
+        assert listed[v1["id"]] == (1, 2) and listed[v2["id"]] == (2, 2)
+        assert listed[other_procedure["id"]] == (1, 1)
+        assert all(listed[u["id"]] == (1, 1) for u in untitled)  # no title: never grouped
+
+        c.delete(f"/api/vault/documents/{v1['id']}")
+        assert c.get(f"/api/vault/documents/{v2['id']}").json()["version"] == 1  # renumbered
