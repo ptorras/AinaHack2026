@@ -3,6 +3,8 @@
 //   popup "Analitza" → inject content.js → collect FormField[] → POST /api/forms/map → FillPlan
 //   popup shows the plan, user approves → POST /api/forms/consent → token
 //   → POST /api/extension/fill-values (X-Extension-Token) → values → content.js writes the DOM.
+import "./frame-bridge.js"; // the Workspace web view's form, in a plain browser (#179)
+
 const API = "http://localhost:8000/api";
 
 async function token() {
@@ -20,6 +22,7 @@ async function call(path, body) {
 }
 
 chrome.runtime.onMessage.addListener((msg, _sender, reply) => {
+  if (msg?.aina) return false; // frame-bridge.js answers those
   // TODO(extension issue): handle "pair", "analyse", "approve" messages from the popup.
   (async () => {
     switch (msg.type) {

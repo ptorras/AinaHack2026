@@ -3,8 +3,12 @@
   "name": "Aina – Emplenament segur",
   "version": "0.1.0",
   "description": "Fills administration web forms from your local vault, only after you approve each field.",
-  "permissions": ["activeTab", "scripting", "storage"],
-  "host_permissions": ["http://localhost:8000/*"],
-  "background": { "service_worker": "background.js", "type": "module" },
-  "action": { "default_popup": "popup.html" }
+  "permissions": ["activeTab", "scripting", "storage", "webNavigation"],
+  "host_permissions": ["http://localhost:8000/*", "<all_urls>"],
+  "background": { "service_worker": "background.js", "scripts": ["background.js"], "type": "module" },
+  "action": { "default_popup": "popup.html" },
+  "content_scripts": [
+    { "matches": ["http://localhost/*", "http://127.0.0.1/*"], "js": ["app-bridge.js"], "run_at": "document_start" }
+  ],
+  "browser_specific_settings": { "gecko": { "id": "aina@ainahack.local", "strict_min_version": "128.0" } }
 }
