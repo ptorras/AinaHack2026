@@ -1,6 +1,7 @@
 // Let official administration sites load as frames inside the app (#116). See main.js.
 // Administration sites allowed inside the app (host suffixes).
-const EMBED_HOSTS = ["gencat.cat", "aoc.cat"];
+// AINA_EMBED_HOSTS (comma-separated) adds hosts, for local test pages.
+const EMBED_HOSTS = ["gencat.cat", "aoc.cat", ...(process.env.AINA_EMBED_HOSTS || "").split(",").filter(Boolean)];
 const isEmbedHost = (url) => {
   try {
     const host = new URL(url).hostname;

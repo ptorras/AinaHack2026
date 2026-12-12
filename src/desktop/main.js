@@ -5,7 +5,9 @@
 // and only when they load as a frame inside our app, we drop the framing headers and relax their
 // cookies so the login session survives in the frame. Everything else keeps the site's own rules.
 const { app, BrowserWindow, session, shell } = require("electron");
+const path = require("path");
 const { allowEmbedding } = require("./embed");
+const { registerFrameBridge } = require("./frame-bridge");
 
 const APP_URL = process.env.APP_URL || "http://localhost:5173";
 const APP_ORIGIN = new URL(APP_URL).origin;
@@ -26,7 +28,13 @@ function createWindow() {
     width: 1440,
     height: 900,
     title: "Aina",
-    webPreferences: { contextIsolation: true, nodeIntegration: false, sandbox: true },
+    webPreferences: {
+      preload: path.join(__dirname, "preload.js"),
+      contextIsolation: true,
+      nodeIntegration: false,
+      nodeIntegrationInSubFrames: false,
+      sandbox: true,
+    },
   });
   // Links that leave the app (target=_blank, "Obre en una pestanya nova") go to the default browser.
   win.webContents.setWindowOpenHandler(({ url }) => {
@@ -38,6 +46,7 @@ function createWindow() {
 
 app.whenReady().then(() => {
   allowEmbedding(session.defaultSession);
+  registerFrameBridge(APP_ORIGIN);
   createWindow();
   app.on("activate", () => BrowserWindow.getAllWindows().length === 0 && createWindow());
 });

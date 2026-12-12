@@ -11,7 +11,16 @@ make desktop    # in another terminal: opens the app in Electron
 
 `APP_URL=http://localhost:4173 make desktop` points it somewhere else.
 
-Then: 🧪 Demo → Petició genèrica → **Formulari en línia dins l'app** → Accedeix.
+Then: 🧪 Demo → Petició genèrica → **Formulari en línia dins l'app** → Accedeix → log in.
+On the form page, **Emplena amb les meves dades** (the blue button, as in the PDF viewer) detects the fields and opens the fill panel beside the page.
+
+## Filling the embedded form
+
+- `preload.js` gives the app's own page (never the site's frames) `window.ainaDesktop.frameCall(method, args)`.
+- `frame-bridge.js` (main process) only answers the app's top-level page, finds the official site's frame (the one with most fields), injects `frame-form.js` and runs the method there.
+- `frame-form.js` is the extension's `content.js` logic (same `FormField` shape and `FormHost` methods: collectFields, applyValues with merge, undo, readValues, focusField) plus shadow DOM: GenCat's forms are web components. The user's own edits are queued as `{event, fieldId}` and drained by the app; values are read back only on the app's trusted side.
+- When the site moves to its next page, the next call reports `fresh` and the Workspace collects the fields again.
+- `AINA_EMBED_HOSTS=localhost make desktop` lets local test pages behave like official sites.
 
 ## idCAT certificate
 
