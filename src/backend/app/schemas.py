@@ -35,6 +35,37 @@ class CategoryNode(BaseModel):
     children: list[CategoryNode] = Field(default_factory=list)
 
 
+class FindRequest(BaseModel):
+    """A request in the user's own words, for the procedure finder (#93)."""
+
+    request: str
+
+
+class FoundProcedure(BaseModel):
+    id: str
+    title: str
+    url: str | None = Field(None, description="Official page, from the catalogue")
+    reason: str = Field("", description="Why it fits the request, one sentence by the model")
+
+
+class FinderSearch(BaseModel):
+    """One literal search the finder ran: its arguments and the ids it returned."""
+
+    query: str
+    tipus: str | None = None
+    profile: str | None = None
+    results: list[str] = Field(default_factory=list)
+
+
+class FinderResult(BaseModel):
+    procedures: list[FoundProcedure] = Field(default_factory=list, description="Best first, at most 3")
+    question: str | None = Field(None, description="Clarifying question when the request is ambiguous")
+    searches: list[FinderSearch] = Field(default_factory=list)
+    fallback: Literal["model_unavailable", "no_answer"] | None = Field(
+        None, description="Set when the result is the plain search instead of the model's answer"
+    )
+
+
 class Channel(BaseModel):
     kind: Literal["internet", "presencial", "videoatencio", "telefonic", "email", "postal", "mobil"]
     description: str = ""
