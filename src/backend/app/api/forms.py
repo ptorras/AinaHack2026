@@ -13,6 +13,8 @@ from app.schemas import (
     FieldExplanations,
     FieldQuestion,
     FillConsent,
+    FillOverview,
+    FillOverviewRequest,
     FillPlan,
     FillRequest,
     FormField,
@@ -85,6 +87,14 @@ def ask(body: FieldQuestion):
     from app.agents import field_help
 
     return field_help.ask(body)
+
+
+@router.post("/overview", response_model=FillOverview)
+def overview(body: FillOverviewRequest):
+    """The chat's opening guide for the open form (#69): blanks grouped, never values."""
+    from app.agents import fill_overview
+
+    return fill_overview.overview(body.fill, body.procedure_title)
 
 
 @router.post("/map", response_model=FillPlan)

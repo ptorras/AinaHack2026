@@ -476,6 +476,29 @@ class FieldAnswer(BaseModel):
     error: str | None = None
 
 
+class FillOverviewRequest(BaseModel):
+    """`/forms/overview` (#69): the open form's value-free state, to guide the user through it."""
+
+    fill: FillContext
+    procedure_title: str | None = None
+
+
+class FillGroup(BaseModel):
+    title: str
+    why: str = ""
+    field_ids: list[str]
+
+
+class FillOverview(BaseModel):
+    """The chat's opening guide for a form: what is left, grouped. Never asks for values."""
+
+    message: str = Field(..., description="Catalan text for the chat, built by the backend")
+    groups: list[FillGroup] = Field(default_factory=list)
+    optional: list[str] = Field(
+        default_factory=list, description="field_ids that look optional or not applicable"
+    )
+
+
 class MissingValueRequest(BaseModel):
     """Payload of the `request_missing_value` UI action: the fields to highlight in the fill panel.
     Built by the backend from `WorkspaceContext.fill`, so the agent cannot invent fields."""

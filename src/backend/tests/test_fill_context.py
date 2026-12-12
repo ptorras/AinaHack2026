@@ -10,6 +10,7 @@ from app.schemas import (
     ChatRequest,
     FillContext,
     FillFieldStatus,
+    FillOverviewRequest,
     FillPlan,
     FillPlanItem,
     FormField,
@@ -114,7 +115,7 @@ def _models(t, seen):
 
 
 def test_agent_facing_models_have_no_value_fields():
-    for root in (ChatRequest, MissingValueRequest):
+    for root in (ChatRequest, MissingValueRequest, FillOverviewRequest):
         for model in _models(root, set()):
             assert not set(model.model_fields) & VALUE_NAMES, model.__name__
     assert FormFillRequest.model_fields.keys() >= {"answers"}  # the one place answers live
