@@ -85,15 +85,38 @@ class VaultEntry(AppBase):
     updated_at: Mapped[datetime] = mapped_column(DateTime)
     expires_at: Mapped[date | None] = mapped_column(Date, nullable=True)
     source: Mapped[str | None] = mapped_column(String, nullable=True)
+    # The stored document the value was taken from (`source = document`, #31, #67).
+    source_document_id: Mapped[int | None] = mapped_column(
+        Integer, ForeignKey("vault_documents.id"), nullable=True)
+
+
+class VaultDocument(AppBase):
+    """A file the user keeps in the vault (#67): an upload (DNI scan, certificate) or a filled
+    form (#138). The bytes live in DATA_DIR/files/<uuid>.bin, encrypted with the vault key;
+    every column here is non-secret. `title` is built from public data (the form's catalogue
+    title, a key label), never from the user's filename, which is discarded."""
+
+    __tablename__ = "vault_documents"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    uuid: Mapped[str] = mapped_column(String, unique=True)  # storage name and associated data
+    kind: Mapped[str] = mapped_column(String)  # upload | filled_form
+    mime_type: Mapped[str] = mapped_column(String)
+    size: Mapped[int] = mapped_column(Integer)  # plaintext bytes
+    title: Mapped[str] = mapped_column(Text, default="")
+    procedure_id: Mapped[str | None] = mapped_column(String, nullable=True)  # public catalogue id
+    created_at: Mapped[datetime] = mapped_column(DateTime)
 
 
 class AuditLog(AppBase):
-    """Every release of a value (reveal to UI, fill a document, send to extension)."""
+    """Every release of a value (reveal to UI, fill a document, send to extension) or of a
+    stored document (download). Exactly one of `entry_id` and `document_id` is set."""
 
     __tablename__ = "vault_audit"
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
     at: Mapped[datetime] = mapped_column(DateTime)
-    entry_id: Mapped[int] = mapped_column(Integer, index=True)
+    entry_id: Mapped[int | None] = mapped_column(Integer, index=True, nullable=True)
+    document_id: Mapped[int | None] = mapped_column(Integer, index=True, nullable=True)
     action: Mapped[str] = mapped_column(String)  # reveal | fill_pdf | fill_web | ...
     purpose: Mapped[str] = mapped_column(Text, default="")  # e.g. "case:3 form:G346NCTC"
