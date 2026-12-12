@@ -220,3 +220,39 @@ def test_taxonomy_alias_still_served():
     with client(unlock=False) as c:
         tax = {t["key"]: t for t in c.get("/api/vault/taxonomy").json()}
         assert tax["identitat.nif"]["description"] == "DNI/NIF o NIE"
+
+
+# --- learned aliases (#102) ---------------------------------------------------------------------
+
+
+def test_learned_alias():
+    with client(unlock=False) as c:  # metadata: works while locked
+        r = c.post("/api/vault/catalog/adreca.via/aliases", json={"text": "Adreça a efectes de notificació"})
+        assert r.status_code == 200 and "Adreça a efectes de notificació" in r.json()["aliases"]
+        again = c.post("/api/vault/catalog/adreca.via/aliases", json={"text": "adreça a efectes de NOTIFICACIÓ"})
+        assert again.json()["aliases"] == r.json()["aliases"]  # same norm: ignored
+    assert catalog.by_alias("Adreça a efectes de notificació") == ["adreca.via"]
+    with AppSession() as db:
+        from app.vault.models import VaultKeyAlias
+
+        origin = db.scalars(select(VaultKeyAlias.origin).where(
+            VaultKeyAlias.text == "Adreça a efectes de notificació")).one()
+    assert origin == "learned"
+
+
+def test_learned_alias_refusals():
+    with client(unlock=False) as c:
+        assert c.post("/api/vault/catalog/no.existeix/aliases", json={"text": "x"}).status_code == 404
+        r = c.post("/api/vault/catalog/adreca.via/aliases", json={"text": "La meva adreça, Carrer Major 12345"})
+        assert r.status_code == 422
+        r = c.post("/api/vault/catalog/adreca.via/aliases", json={"text": "Código postal"})  # another key's
+        assert r.status_code == 409 and "adreca.codi_postal" in r.json()["detail"]
+        assert c.post("/api/vault/catalog/adreca.via/aliases", json={"text": "  "}).status_code == 422
+
+
+def test_learned_alias_follows_merges():
+    with client(unlock=False) as c:
+        c.post("/api/vault/catalog", json=MATRICULA)
+        c.post("/api/vault/catalog/vehicle.matricula/merge", json={"into": "identitat.passaport"})
+        r = c.post("/api/vault/catalog/vehicle.matricula/aliases", json={"text": "Placa del cotxe"})
+        assert r.status_code == 200 and r.json()["key"] == "identitat.passaport"
