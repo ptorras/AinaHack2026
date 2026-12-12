@@ -60,8 +60,12 @@ async function loadControls(ctx: OfficeApi, props = "items/id,items/text,items/p
   return (ccs.items as Cc[]).filter((cc) => !SKIP_TYPES.has(cc.type));
 }
 
-/** One field per content control, value-free. */
-async function collect(Word: OfficeApi): Promise<{ fields: PdfFormField[]; values: Map<string, string> }> {
+/** One field per content control, value-free. `values`: the current ones (trusted side only);
+ * `blanks`: the filler a control showed ("....."), written back when the field is emptied. */
+async function collect(
+  Word: OfficeApi,
+): Promise<{ fields: PdfFormField[]; values: Map<string, string>; blanks: Map<string, string> }> {
+  const blanks = new Map<string, string>();
   return Word.run(async (ctx: OfficeApi) => {
     const items = await loadControls(ctx, "items/id,items/title,items/tag,items/placeholderText,items/type,items/text");
     const around = items.map((cc) => {
@@ -78,25 +82,38 @@ async function collect(Word: OfficeApi): Promise<{ fields: PdfFormField[]; value
     });
     await ctx.sync();
 
-    // Every non-empty control text is a value (or could be): never part of a description.
-    const texts = [...new Set(items.map((cc) => clean(valueOf(cc) && cc.text)).filter((v) => v.length > 1))]
+    // Every control's text is a value (or could be), or its placeholder: never part of a
+    // description.
+    const texts = [...new Set(items.map((cc) => clean(cc.text)).filter((v) => v.length > 1 && !FILLER.test(v)))]
       .sort((a, b) => b.length - a.length);
     const scrub = (s: string) => clean(texts.reduce((acc, v) => acc.split(v).join(" "), clean(s)));
+
+    // The text before each control in its own paragraph, after the previous control there (in
+    // "Telèfon: [ ] Correu: [ ]" the second one's is "Correu:"). Controls of one paragraph come
+    // one after another with the same paragraph text; each is found from the end of the last.
+    const befores: string[] = [];
+    for (let i = 0, from = 0; i < items.length; i++) {
+      const paraRaw = clean(around[i].para.text);
+      if (i === 0 || paraRaw !== clean(around[i - 1].para.text)) from = 0;
+      const own = clean(items[i].text);
+      const at = own ? paraRaw.indexOf(own, from) : -1;
+      befores.push(at >= 0 ? paraRaw.slice(from, at) : paraRaw.slice(from));
+      from = at >= 0 ? at + own.length : from;
+    }
 
     const values = new Map<string, string>();
     const fields = items.map((cc, i): PdfFormField => {
       const id = fieldIdOf(cc.id);
       values.set(id, valueOf(cc));
-      const paraRaw = clean(around[i].para.text);
-      const own = clean(cc.text);
-      const before = scrub(own ? paraRaw.split(own)[0] : paraRaw);
+      if (FILLER.test(cc.text ?? "") && cc.text) blanks.set(id, cc.text);
+      const before = scrub(befores[i]);
       const prevs = (around[i].prevs as OfficeApi[])
         .filter((q) => !q.isNullObject)
         .map((q) => ({ text: scrub(q.text), heading: HEADING.test(q.styleBuiltIn) || HEADING_NAME.test(q.style || "") }))
         .filter((q) => isLabel(q.text));
       const tag = clean(cc.tag) === OWN_TAG ? "" : clean(cc.tag);
       const prompt = GENERIC_PROMPT.test(clean(cc.placeholderText)) ? "" : clean(cc.placeholderText);
-      const fromPrev = !isLabel(before) && prevs.length > 0;
+      const fromPrev = !clean(cc.title) && !tag && !isLabel(before) && prevs.length > 0;
       const label = clean(cc.title) || tag || (isLabel(before) ? before : "") || (fromPrev ? prevs[0].text : "") || prompt || `Camp ${i + 1}`;
       // Section: the nearest heading before it; then the paragraph before the label (as the
       // backend's DOCX adapter does), unless that is the label itself.
@@ -126,7 +143,7 @@ async function collect(Word: OfficeApi): Promise<{ fields: PdfFormField[]; value
         // older Word: no options
       }
     }
-    return { fields, values };
+    return { fields, values, blanks };
   });
 }
 
@@ -137,7 +154,7 @@ export interface WordForm extends PdfForm {
 
 /** Collect the open document's fields and return its form handle. */
 export async function openWordForm(Word: OfficeApi, Office: OfficeApi): Promise<{ form: WordForm; fields: PdfFormField[] }> {
-  const { fields, values } = await collect(Word);
+  const { fields, values, blanks } = await collect(Word);
   const ids = new Set(fields.map((f) => f.field_id));
   const types = new Map(fields.map((f) => [f.field_id, f.field_type]));
   const known = values; // field_id → value in the document, as last read or written
@@ -166,7 +183,7 @@ export async function openWordForm(Word: OfficeApi, Office: OfficeApi): Promise<
           if (types.get(id) === "checkbox") {
             if (!checkboxApi) continue;
             cc.checkboxContentControl.isChecked = TRUTHY.has(clean(value).toLowerCase());
-          } else cc.insertText(value, "Replace");
+          } else cc.insertText(value || blanks.get(id) || "", "Replace"); // emptied: the form's own blank again
           done.push(id);
         }
         await ctx.sync();
