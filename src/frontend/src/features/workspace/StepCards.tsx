@@ -155,6 +155,11 @@ const ICONS: Record<ActionKind | "help" | "chevron" | "more", ReactNode> = {
   ),
 };
 
+/** The icon of an action kind, for other views that use the same colour code (the links, #188). */
+export function ActionIcon({ kind }: { kind: ActionKind }) {
+  return <>{ICONS[kind]}</>;
+}
+
 // ---------------------------------------------------------------------------------- buttons
 
 /** A square icon button; its text shows as a tooltip on hover and keyboard focus. */

@@ -1,16 +1,16 @@
-// Procedure view (#23): what the user can act on. The official page and the online processing links,
+// Procedure view (#23): what the user can act on. Its general information and links (#188),
 // the steps as a flow graph overview when there are several (#133: modalities as branches), then
 // every step as a card with its buttons (#188), the procedure's forms as cards too (a PDF opens in
 // the workspace viewer with the fill panel), and reliable related procedures to do before or after.
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useState } from "react";
 import { api } from "../../api/client";
 import type { ProcedureDetail, ProcedureFlow, RelatedProcedure } from "../../api/types";
 import { t } from "../../i18n/ca";
 import { useWorkspace } from "../../state/workspace";
 import { useSessions } from "../../state/sessions";
 import { FlowGraph, graphable } from "./FlowGraph";
+import { ProcedureHeader } from "./ProcedureHeader";
 import { FormCards, StepCards } from "./StepCards";
-import { TermBadge } from "./TermBadge";
 
 export function ProcedureView({ procedureId }: { procedureId: string }) {
   const selectProcedure = useWorkspace((s) => s.selectProcedure);
@@ -37,38 +37,15 @@ export function ProcedureView({ procedureId }: { procedureId: string }) {
   const after = detail?.related.filter((r) => r.kind === "after") ?? [];
   // Out of term (#139): the information stays, the ways to apply (online links, forms) go.
   const locked = detail ? !detail.in_term : false;
-  const [online, ...moreOnline] = locked ? [] : (detail?.online_urls ?? []);
+  const online = !locked && (detail?.online_urls.length ?? 0) > 0;
 
   return (
     <div className="procedure">
-      <button onClick={() => selectProcedure(null)}>← {t.procBack}</button>
+      {!detail && <button className="proc-back" onClick={() => selectProcedure(null)}>← {t.procBack}</button>}
       {error && <p className="error">{error}</p>}
       {detail && (
         <>
-          <header className={`proc-head${locked ? " out-of-term" : ""}`}>
-            <h2>{detail.title}</h2>
-            <TermBadge term={detail} />
-            {locked && <p className="term-notice">{t.termNotice}</p>}
-            {detail.organism && <p className="muted">{detail.organism}</p>}
-            {detail.summary && <p>{detail.summary}</p>}
-            <div className="proc-actions">
-              {detail.url && (
-                <a className="button primary" href={detail.url} target="_blank" rel="noopener noreferrer">
-                  {t.procOfficialPage}
-                </a>
-              )}
-              {online && (
-                <a className="button" href={online} target="_blank" rel="noopener noreferrer">
-                  {t.procOnline}
-                </a>
-              )}
-            </div>
-            {moreOnline.length > 0 && (
-              <p className="muted small">
-                {t.procMoreOnline} {joinLinks(moreOnline)}
-              </p>
-            )}
-          </header>
+          <ProcedureHeader detail={detail} flows={flows} />
 
           {flows === null && <p className="muted small">{t.flowLoading}</p>}
           {graphFlows && <FlowGraph key={procedureId} detail={detail} flows={graphFlows} hovered={hovered} />}
@@ -94,14 +71,6 @@ export function ProcedureView({ procedureId }: { procedureId: string }) {
       )}
     </div>
   );
-}
-
-/** "enllaç 2, enllaç 3": the online links after the first, numbered as on the official page. */
-function joinLinks(urls: string[]): ReactNode[] {
-  return urls.flatMap((u, i) => [
-    i ? ", " : "",
-    <a key={u} href={u} target="_blank" rel="noopener noreferrer">{t.procLink(i + 2)}</a>,
-  ]);
 }
 
 /** Related procedures with the text that states the relation. Catalogue ones open here; the
