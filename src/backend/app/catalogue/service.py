@@ -1,8 +1,8 @@
 """Public interface of the catalogue package. Routers and agent tools call only these."""
 
 from app.catalogue.search import SearchFilters
-from app.catalogue.text import fold
 from app.schemas import CategoryNode, ProcedureDetail, ProcedureFlow, ProcedureSummary
+from app.search.text import fold
 
 
 def search_procedures(

@@ -117,6 +117,8 @@ export interface VaultKeyMeta {
   id: number;
   key: string;
   value_type: ValueType;
+  /** The key's label and description (vault_keys), not per entry. */
+  label: string;
   description: string;
   created_at: string;
   expires_at?: string | null;
@@ -128,21 +130,48 @@ export type EntrySource = "manual" | "snapshot" | "form";
 
 export interface VaultEntryWrite {
   key: string;
-  value_type?: ValueType;
+  /** Defaults to the key's; must match it. */
+  value_type?: ValueType | null;
   value: string;
-  description?: string | null;
   expires_at?: string | null;
   source?: EntrySource;
+  /** Define the key in the same call when it does not exist yet. */
+  define?: VaultKeyCreate | null;
 }
 
 export interface VaultEntryUpdate {
   value?: string | null;
-  description?: string | null;
   expires_at?: string | null;
 }
 
+// Vault key catalogue (#84, design/backend/vault-keys.md). Metadata only.
+export type KeyOrigin = "seed" | "user" | "snapshot";
+/** `name` may be Catalan words: the id is namespace + transliterated name. */
+export interface VaultKeyCreate {
+  namespace: string;
+  name: string;
+  label: string;
+  description?: string;
+  value_type?: ValueType;
+  aliases?: string[];
+}
+export interface VaultKeyPatch { label?: string | null; description?: string | null; value_type?: ValueType | null }
+export interface VaultKeyMerge { into: string; keep?: "source" | "target" | null }
+export interface VaultKeyDef {
+  key: string;
+  label: string;
+  description: string;
+  value_type: ValueType;
+  origin: KeyOrigin;
+  status: "active" | "merged";
+  merged_into?: string | null;
+  aliases: string[];
+  has_entry: boolean;
+}
+/** 409 body of POST /vault/catalog when the id exists: ask the user (vault-keys.md §5). */
+export interface KeyCollision { detail: string; candidates: string[] }
+
 export interface RevealedValue { id: number; value: string }
-export interface TaxonomyKey { key: string; description: string; value_type: ValueType }
 export interface VaultStatus { initialised: boolean; unlocked: boolean; expires_at?: string | null }
 
 // ---------- dev (src/backend/app/api/dev.py)

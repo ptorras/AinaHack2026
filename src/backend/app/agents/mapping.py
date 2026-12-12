@@ -1,11 +1,11 @@
-"""Mapping agent (D6): FormField[] + vault key metadata + taxonomy → FillPlan.
+"""Mapping agent (D6): FormField[] + the vault key catalogue → FillPlan.
 
-Inputs to the model: field labels/context/options and taxonomy + existing key metadata. No
-values. Output is validated: unknown keys and fields are dropped. A deterministic exact-label
-matcher runs first, so the LLM only handles the leftovers (cheaper and more predictable).
+Inputs to the model: field labels/context/options and key definitions (label, description). No
+values. Output is validated: unknown keys and fields are dropped. A deterministic exact matcher
+(field label = a key's label, description or alias, Catalan or Spanish) runs first, so the LLM
+only handles the leftovers (cheaper and more predictable).
 
-Candidate keys are the taxonomy plus every key already in the vault (so non-taxonomy keys work,
-see #60). `FillPlan.items` holds every mapped field; `missing` holds the fields with no usable
+Candidate keys are the whole catalogue (#84): seed keys and every key defined since. `FillPlan.items` holds every mapped field; `missing` holds the fields with no usable
 value: unmapped ones, plus mapped ones whose key has no entry, no value, or an expired one. Those
 stay in `items` too, so the fill dialog knows which key to ask for and store.
 
@@ -16,104 +16,49 @@ from __future__ import annotations
 
 import json
 import logging
-import re
-import unicodedata
 from dataclasses import dataclass
 from datetime import date
 
 from pydantic import BaseModel, Field, ValidationError
 
 from app.schemas import FillPlan, FillPlanItem, FormField, FormRef, ValueType
+from app.vault.keys import normalise
 
 log = logging.getLogger(__name__)
 
 MIN_CONFIDENCE = 0.7
 
-# Extra label (or field_id) spellings → key, for labels that don't equal a taxonomy description.
-# Written naturally; normalised at import. Keep entries unambiguous: exact match only.
-_SYNONYMS_RAW: dict[str, str] = {
-    "nom": "identitat.nom",
-    "nom de pila": "identitat.nom",
-    "nombre": "identitat.nom",
-    "cognom 1": "identitat.primer_cognom",
-    "cognom1": "identitat.primer_cognom",
-    "primer apellido": "identitat.primer_cognom",
-    "cognom 2": "identitat.segon_cognom",
-    "cognom2": "identitat.segon_cognom",
-    "segundo apellido": "identitat.segon_cognom",
-    "dni": "identitat.nif",
-    "nif": "identitat.nif",
-    "nie": "identitat.nif",
-    "dni/nie": "identitat.nif",
-    "dni/nif": "identitat.nif",
-    "nif/nie": "identitat.nif",
-    "dni/nif/nie": "identitat.nif",
-    "document d'identitat": "identitat.nif",
-    "passaport": "identitat.passaport",
-    "data naixement": "identitat.data_naixement",
-    "fecha de nacimiento": "identitat.data_naixement",
-    "nacionalitat": "identitat.nacionalitat",
-    "sexe": "identitat.sexe",
-    "sexo": "identitat.sexe",
-    "email": "contacte.correu_electronic",
-    "e-mail": "contacte.correu_electronic",
-    "correu electronic": "contacte.correu_electronic",
-    "adreca electronica": "contacte.correu_electronic",
-    "correo electronico": "contacte.correu_electronic",
-    "telefon": "contacte.telefon",
-    "telefon mobil": "contacte.telefon",
-    "mobil": "contacte.telefon",
-    "telefono": "contacte.telefon",
-    "adreca": "adreca.via",
-    "domicili": "adreca.via",
-    "pis": "adreca.pis_porta",
-    "cp": "adreca.codi_postal",
-    "codigo postal": "adreca.codi_postal",
-    "localitat": "adreca.municipi",
-    "poblacio": "adreca.municipi",
-    "provincia": "adreca.provincia",
-    "pais": "adreca.pais",
-    "naf": "seguretat_social.numero_afiliacio",
-    "nuss": "seguretat_social.numero_afiliacio",
-    "cip": "salut.cip",
-    "iban": "banc.iban",
-}
-
-
-def _norm(s: str) -> str:
-    """Lowercase, strip accents and punctuation, collapse spaces."""
-    s = unicodedata.normalize("NFKD", s or "")
-    s = "".join(c for c in s if not unicodedata.combining(c)).lower()
-    return " ".join(re.sub(r"[^\w]+", " ", s).replace("_", " ").split())
-
-
-_SYNONYMS = {_norm(k): v for k, v in _SYNONYMS_RAW.items()}
+_norm = normalise  # lower case, no accents or punctuation, collapsed spaces
 
 
 @dataclass(frozen=True)
 class _Key:
     key: str
+    label: str
     description: str
     value_type: ValueType
     has_entry: bool
+    names: frozenset[str] = frozenset()  # normalised label, description and aliases
 
 
 def _candidates() -> dict[str, _Key]:
-    """Taxonomy ∪ vault keys. Metadata only, so this works while the vault is locked."""
+    """The key catalogue (#84): every active definition, with or without an entry. Metadata
+    only, so this works while the vault is locked."""
+    from app.vault import catalog
     from app.vault import service as vault
 
     today = date.today()
-    keys = {t.key: _Key(t.key, t.description, t.value_type, False) for t in vault.taxonomy()}
-    for m in vault.list_keys():
-        usable = m.has_value and (m.expires_at is None or m.expires_at >= today)
-        prev = keys.get(m.key)
-        keys[m.key] = _Key(
-            m.key,
-            m.description or (prev.description if prev else ""),
-            m.value_type,
-            usable or (prev.has_entry if prev else False),
+    usable = {
+        m.key for m in vault.list_keys()
+        if m.has_value and (m.expires_at is None or m.expires_at >= today)
+    }
+    return {
+        d.key: _Key(
+            d.key, d.label, d.description, d.value_type, d.key in usable,
+            frozenset(n for n in map(_norm, (d.label, d.description, *d.aliases)) if n),
         )
-    return keys
+        for d in catalog.catalog()
+    }
 
 
 def _compatible(field: FormField, value_type: ValueType) -> bool:
@@ -127,17 +72,15 @@ def _compatible(field: FormField, value_type: ValueType) -> bool:
 
 
 def _match_exact(fields: list[FormField], keys: dict[str, _Key]) -> dict[str, str]:
-    """field_id → key for labels (or ids) that equal a description or a synonym."""
-    by_desc: dict[str, str | None] = {}
+    """field_id → key for labels (or ids) that equal a key's label, description or alias."""
+    by_name: dict[str, str | None] = {}
     for k in keys.values():
-        d = _norm(k.description)
-        if d:
-            by_desc[d] = None if d in by_desc and by_desc[d] != k.key else k.key  # None: ambiguous
+        for n in k.names:
+            by_name[n] = None if n in by_name and by_name[n] != k.key else k.key  # None: ambiguous
     out = {}
     for f in fields:
         for text in (f.label, f.field_id):
-            n = _norm(text)
-            key = by_desc.get(n) or _SYNONYMS.get(n)
+            key = by_name.get(_norm(text))
             if key and key in keys and _compatible(f, keys[key].value_type):
                 out[f.field_id] = key
                 break
@@ -179,7 +122,7 @@ def _prompt(fields: list[FormField], keys: dict[str, _Key]) -> list[dict[str, st
     payload = {
         "fields": [f.model_dump(exclude_none=True) for f in fields],
         "keys": [
-            {"key": k.key, "description": k.description, "value_type": k.value_type.value}
+            {"key": k.key, "label": k.label, "description": k.description, "value_type": k.value_type.value}
             for k in keys.values()
         ],
     }

@@ -30,7 +30,7 @@ Frontend issues can develop against stubbed endpoints (HTTP 501) or hard-coded f
 | #3 | Implement GenCat ingest: paginated fetch with raw cache, group rows into procedures/modalities/steps, load DB | feature, P0 | — |
 | #4 | Implement `category_tree` and `get_procedure` | feature, P0 | #3 |
 | #5 | BM25 search with SQLite FTS5 and filters (category prefix, profile, online, organism) | feature, P0 | #3 |
-| #6 | Local multilingual embeddings and reciprocal-rank fusion with BM25 (`--extra search`) | feature, P1 | #5 |
+| #6 | Hybrid search: API embeddings (`qwen3-embedding`), reciprocal rank fusion with BM25 and `rerank`, in shared `app/search/` | feature, P1 | #5 |
 | #7 | Build `raw_flow` from dataset steps and channels (forms → FORM requirements) | feature, P0 | — (use a fixture) |
 | #9 | LLM flow extraction with validation, retry and caching; `get_flow` resolution order | feature, area:chat, P1 | #7, #8 |
 | #10 | Choose and hand-curate 2–3 hero procedures with fillable PDF forms (curated JSON + demo story) | design, P0 | #3 |
