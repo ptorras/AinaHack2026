@@ -40,8 +40,6 @@ export const t = {
   fieldKey: "Tipus de dada",
   fieldValue: "Valor",
   valueUnchanged: "Deixa-ho buit per no canviar-lo",
-  fieldDescription: "Descripció",
-  descriptionHint: "Descriu la dada, mai el valor.",
   fieldExpires: "Data de caducitat",
   yes: "Sí",
   no: "No",

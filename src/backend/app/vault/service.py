@@ -1,11 +1,12 @@
 """Public interface of the vault package.
 
 Two kinds of functions:
-- Metadata functions (`list_keys`, `taxonomy`): safe for agent tools.
+- Metadata functions (`list_keys`, `taxonomy`, and the reads in `catalog`): safe for agent tools.
 - Value functions (`create`, `update`, `reveal`, `resolve_values`): UI/extension/forms only.
   These require an unlocked vault and write to the audit log. Agent tools must never call them.
 
-Entries are identified by `id`; `key` is unique (the vault holds one person's data).
+Entries are identified by `id`; `key` is unique (the vault holds one person's data) and must be
+defined in the key catalogue (catalog.py, #84). Label and description belong to the key.
 """
 
 from datetime import UTC, datetime
@@ -21,8 +22,8 @@ from app.schemas import (
     VaultEntryWrite,
     VaultKeyMeta,
 )
-from app.vault import consent, crypto, session
-from app.vault.models import AuditLog, VaultEntry
+from app.vault import catalog, consent, crypto, session
+from app.vault.models import AuditLog, VaultEntry, VaultKey
 
 
 class EntryNotFound(LookupError):
@@ -33,22 +34,27 @@ class EntryExists(ValueError):
     pass
 
 
-def taxonomy() -> list[TaxonomyKey]:
-    from app.vault.taxonomy import TAXONOMY
+class InvalidEntry(ValueError):
+    """The entry does not fit its key (undefined key, wrong value type): 422."""
 
-    return TAXONOMY
+
+def taxonomy() -> list[TaxonomyKey]:
+    """Active key definitions in the pre-#84 shape (`description` = label). Kept for
+    `/vault/taxonomy` until every client reads `/vault/catalog`."""
+    return [TaxonomyKey(key=d.key, description=d.label, value_type=d.value_type) for d in catalog.catalog()]
 
 
 def _now() -> datetime:
     return datetime.now(UTC).replace(tzinfo=None)  # stored naive, always UTC
 
 
-def _meta(row: VaultEntry) -> VaultKeyMeta:
+def _meta(row: VaultEntry, key: VaultKey | None) -> VaultKeyMeta:
     return VaultKeyMeta(
         id=row.id,
         key=row.key,
         value_type=row.value_type,
-        description=row.description,
+        label=key.label if key else "",
+        description=key.description if key else "",
         created_at=row.created_at.replace(tzinfo=UTC),
         expires_at=row.expires_at,
         source=row.source,
@@ -78,26 +84,42 @@ def _audit(db: Session, entry_id: int, action: str, purpose: str = "") -> None:
 def list_keys() -> list[VaultKeyMeta]:
     """Metadata only. Works while locked (metadata is not encrypted)."""
     with AppSession() as db:
-        return [_meta(row) for row in db.scalars(select(VaultEntry).order_by(VaultEntry.key))]
+        rows = db.execute(select(VaultEntry, VaultKey).outerjoin(VaultKey, VaultKey.key == VaultEntry.key)
+                          .order_by(VaultEntry.key)).all()
+        return [_meta(entry, key) for entry, key in rows]
+
+
+def _key_for(db: Session, entry: VaultEntryWrite) -> VaultKey:
+    """The definition the entry is written under: its key (following merges), or the inline
+    `define` block, created in the caller's transaction."""
+    if entry.define is not None:
+        if entry.define.key != entry.key:
+            raise InvalidEntry(f"La definició és per a {entry.define.key}, no per a {entry.key}")
+        if db.get(VaultKey, entry.key) is None:
+            origin = "snapshot" if entry.source == "snapshot" else "user"
+            return catalog.define_in(db, entry.define, origin)
+    try:
+        return catalog.resolve_in(db, entry.key)
+    except catalog.KeyNotFound:
+        raise InvalidEntry(f"La clau {entry.key} no està definida: defineix-la primer") from None
 
 
 def create(entry: VaultEntryWrite) -> VaultKeyMeta:
-    """Default `description` to the taxonomy description when not given."""
-    from app.vault.taxonomy import BY_KEY
-
+    """Write a value under a defined key (or one defined inline). A key that was merged writes
+    to the surviving key. The value type is the key's."""
     key = session.current_key()
     with AppSession() as db:
-        if db.scalars(select(VaultEntry.id).where(VaultEntry.key == entry.key)).first() is not None:
-            raise EntryExists(f"Ja hi ha una dada amb la clau {entry.key}")
-        description = entry.description
-        if description is None:
-            description = BY_KEY[entry.key].description if entry.key in BY_KEY else ""
+        definition = _key_for(db, entry)
+        if entry.value_type is not None and entry.value_type != definition.value_type:
+            raise InvalidEntry(f"La clau {definition.key} és de tipus {definition.value_type}, "
+                               f"no {entry.value_type.value}")
+        if db.scalars(select(VaultEntry.id).where(VaultEntry.key == definition.key)).first() is not None:
+            raise EntryExists(f"Ja hi ha una dada amb la clau {definition.key}")
         now = _now()
         row = VaultEntry(
-            key=entry.key,
-            value_type=entry.value_type,
-            value_ciphertext=_encrypt(key, entry.key, entry.value),
-            description=description,
+            key=definition.key,
+            value_type=definition.value_type,
+            value_ciphertext=_encrypt(key, definition.key, entry.value),
             created_at=now,
             updated_at=now,
             expires_at=entry.expires_at,
@@ -105,7 +127,7 @@ def create(entry: VaultEntryWrite) -> VaultKeyMeta:
         )
         db.add(row)
         db.commit()
-        return _meta(row)
+        return _meta(row, definition)
 
 
 def update(entry_id: int, patch: VaultEntryUpdate) -> VaultKeyMeta:
@@ -116,13 +138,11 @@ def update(entry_id: int, patch: VaultEntryUpdate) -> VaultKeyMeta:
         row = _get(db, entry_id)
         if "value" in fields and patch.value is not None:
             row.value_ciphertext = _encrypt(key, row.key, patch.value)
-        if "description" in fields and patch.description is not None:
-            row.description = patch.description
         if "expires_at" in fields:
             row.expires_at = patch.expires_at
         row.updated_at = _now()
         db.commit()
-        return _meta(row)
+        return _meta(row, db.get(VaultKey, row.key))
 
 
 def delete(entry_id: int) -> None:
@@ -141,6 +161,26 @@ def reveal(entry_id: int) -> RevealedValue:
         _audit(db, row.id, "reveal", "vault-tab")
         db.commit()
     return RevealedValue(id=entry_id, value=value)
+
+
+def move_entry_in(db: Session, entry: VaultEntry, to_key: str, replace: VaultEntry | None = None,
+                  drop: bool = False) -> None:
+    """Key merge (catalog.merge), inside its transaction: move `entry` to `to_key`, or overwrite
+    `replace` (the target's entry) with its value, or just `drop` it. The ciphertext is bound
+    to the key (crypto.entry_ad), so moving re-encrypts: the vault must be unlocked."""
+    if drop:
+        db.delete(entry)
+        return
+    key = session.current_key()
+    value = _decrypt(key, entry)
+    if replace is not None:
+        replace.value_ciphertext = _encrypt(key, to_key, value)
+        replace.expires_at, replace.updated_at = entry.expires_at, _now()
+        db.delete(entry)
+    else:
+        entry.key = to_key
+        entry.value_ciphertext = _encrypt(key, to_key, value)
+        entry.updated_at = _now()
 
 
 def keys_with_values(keys: set[str]) -> set[str]:

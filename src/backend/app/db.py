@@ -36,6 +36,9 @@ def init_db() -> None:
 
     CatalogueBase.metadata.create_all(catalogue_engine)
     AppBase.metadata.create_all(app_engine)
+    from app.vault.catalog import seed
+
+    seed()  # seed vault key definitions (#84); idempotent
 
 
 def catalogue_session() -> Iterator[Session]:

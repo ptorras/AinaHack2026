@@ -6,10 +6,14 @@ from app.schemas import (
     UnlockRequest,
     VaultEntryUpdate,
     VaultEntryWrite,
+    VaultKeyCreate,
+    VaultKeyDef,
+    VaultKeyMerge,
     VaultKeyMeta,
+    VaultKeyPatch,
     VaultStatus,
 )
-from app.vault import service, session
+from app.vault import catalog, service, session
 
 router = APIRouter(prefix="/vault", tags=["vault"])
 
@@ -34,9 +38,40 @@ def lock():
     session.lock()
 
 
-@router.get("/taxonomy", response_model=list[TaxonomyKey])
+@router.get("/taxonomy", response_model=list[TaxonomyKey], deprecated=True)
 def taxonomy():
+    """Pre-#84 shape of the catalogue; use /vault/catalog."""
     return service.taxonomy()
+
+
+@router.get("/catalog", response_model=list[VaultKeyDef])
+def catalog_list(include_merged: bool = False):
+    """Key definitions (metadata only), with `has_entry`. Works while locked."""
+    return catalog.catalog(include_merged)
+
+
+@router.post("/catalog", response_model=VaultKeyDef, status_code=201)
+def catalog_define(spec: VaultKeyCreate):
+    """Add a key definition. 409 `{candidates}` when the id exists; 422 when the label,
+    description or an alias seems to contain a value."""
+    return catalog.define(spec, origin="user")
+
+
+@router.get("/catalog/{key}", response_model=VaultKeyDef)
+def catalog_get(key: str):
+    return catalog.get(key)
+
+
+@router.patch("/catalog/{key}", response_model=VaultKeyDef)
+def catalog_edit(key: str, patch: VaultKeyPatch):
+    return catalog.edit(key, patch)
+
+
+@router.post("/catalog/{key}/merge", response_model=VaultKeyDef)
+def catalog_merge(key: str, body: VaultKeyMerge):
+    """Merge `key` into `body.into`; returns the surviving key. Moving a value needs an
+    unlocked vault (423 otherwise)."""
+    return catalog.merge(key, body)
 
 
 @router.get("/keys", response_model=list[VaultKeyMeta])
