@@ -18,7 +18,7 @@ import { UnlockScreen } from "../vault/UnlockScreen";
 import { DataGroup, DataRow } from "./DataRow";
 import { filterLabel, templateParts } from "./template";
 import { FieldInput } from "./FieldInput";
-import { SaveAllCard, SaveFieldButton, SaveFieldPanel } from "./SaveToVault";
+import { SaveBar, SaveFieldButton, SaveFieldPanel } from "./SaveToVault";
 
 const STATUS_LABEL: Record<FillFieldStatus, string> = {
   autofill: t.fillFromVault,
@@ -132,7 +132,6 @@ export function FillPanel() {
         {load?.explaining && <small className="hint">{t.fillExplaining}</small>}
       </div>
       <ConsentBar session={session} pdfForm={pdfForm} onUnlocked={() => setUnlocks((n) => n + 1)} />
-      <SaveAllCard />
       {groups.length === 0 && <p className="hint">{t.fillNothingPending}</p>}
       {groups.map(([group, gFields]) => (
         <DataGroup key={group} title={group} count={gFields.length}>
@@ -151,6 +150,7 @@ export function FillPanel() {
       ))}
       {typeof tab === "number" && section && <SectionFooter session={session} index={tab} />}
       <small className="hint">{t.mapPrivacy}</small>
+      <SaveBar />
     </div>
   );
 }

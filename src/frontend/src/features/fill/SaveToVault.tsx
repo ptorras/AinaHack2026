@@ -1,6 +1,7 @@
 // Saving form answers to the vault (#72), UI side; the pipeline is in vaultSave.ts.
-// - SaveAllCard: "N dades que has escrit no són al dipòsit" + "Desa-les totes". Saves every
-//   answer that needs no decision; the rest open in their rows.
+// - SaveBar: one button pinned to the bottom of the fields view, "Desa les dades noves al dipòsit
+//   (N)", so it doesn't push the fields down. Saves every answer that needs no decision; the rest
+//   open in their rows.
 // - SaveFieldButton: a row's own "Desa al dipòsit". A field with a known key saves in one click;
 //   otherwise the row opens SaveFieldPanel with the agent's suggestion to confirm.
 // Values come from the fill store and are shown only on request, locally.
@@ -12,7 +13,7 @@ import { RevealCell } from "../vault/EntryTable";
 import { UnlockScreen } from "../vault/UnlockScreen";
 import { NEW, candidateFor, saveCandidates, useVaultSave, type Naming } from "./vaultSave";
 
-export function SaveAllCard() {
+export function SaveBar() {
   const session = useWorkspace((s) => s.fill)!;
   const showFields = useWorkspace((s) => s.showFields);
   const candidates = useMemo(() => saveCandidates(session), [session]);
@@ -21,9 +22,17 @@ export function SaveAllCard() {
   const [dismissed, setDismissed] = useState(false);
   const [result, setResult] = useState<{ saved: number; review: string[] } | null>(null);
 
-  // Rows still waiting for the user, among those the last "Desa-les totes" left.
+  // The "saved" line fades after a while; the rows keep their "desat al dipòsit" badge.
+  useEffect(() => {
+    if (!result?.saved) return;
+    const timer = setTimeout(() => setResult((r) => r && { ...r, saved: 0 }), 6000);
+    return () => clearTimeout(timer);
+  }, [result]);
+
+  // Rows still waiting for the user, among those the last "save all" left.
   const review = (result?.review ?? []).filter((id) => candidates.some((c) => c.field.field_id === id));
-  if (dismissed || (!candidates.length && !result?.saved)) return null;
+  const unlock = !!locked && !open.length;
+  if (dismissed || (!candidates.length && !result?.saved && !unlock)) return null;
 
   async function all() {
     setBusy(true);
@@ -35,33 +44,31 @@ export function SaveAllCard() {
   }
 
   return (
-    <div className="fill-consent save-to-vault">
-      {candidates.length > 0 && (
+    <div className="save-bar">
+      {unlock && (
         <>
-          <p><strong>{t.saveTitle}</strong></p>
-          <p className="hint">{t.saveIntro(candidates.length)}</p>
-          <div className="actions">
-            <button className="primary" disabled={busy} onClick={() => void all()}>
-              {busy ? t.saveBusy : t.saveAllButton(candidates.length)}
-            </button>
-            <button onClick={() => setDismissed(true)}>{t.saveLater}</button>
-          </div>
+          <small className="hint">{t.saveUnlock}</small>
+          <UnlockScreen initialised={locked!.initialised} onUnlocked={unlocked} />
         </>
       )}
-      {locked && !open.length && (
-        <>
-          <p className="hint">{t.saveUnlock}</p>
-          <UnlockScreen initialised={locked.initialised} onUnlocked={unlocked} />
-        </>
-      )}
-      {result && result.saved > 0 && <p className="fill-done">✓ {t.saveDone(result.saved)}</p>}
+      {!!result?.saved && <small className="fill-done">✓ {t.saveDone(result.saved)}</small>}
       {review.length > 0 && (
-        <p className="hint">
+        <small className="hint">
           {t.saveReviewLeft(review.length)}{" "}
           <button className="link" onClick={() => showFields(review)}>{t.saveShowThem}</button>
-        </p>
+        </small>
       )}
-      {errors[""] && <p className="error">{errors[""]}</p>}
+      {errors[""] && <small className="error">{errors[""]}</small>}
+      {candidates.length > 0 && (
+        <div className="save-bar-row">
+          <button className="primary" disabled={busy} title={t.saveIntro(candidates.length)} onClick={() => void all()}>
+            ⤓ {busy ? t.saveBusy : t.saveAllButton(candidates.length)}
+          </button>
+          <button className="icon" title={t.saveLater} aria-label={t.saveLater} onClick={() => setDismissed(true)}>
+            ✕
+          </button>
+        </div>
+      )}
     </div>
   );
 }
