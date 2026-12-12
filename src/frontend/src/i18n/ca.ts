@@ -232,7 +232,6 @@ export const t = {
   // Flow graph (#133)
   flowTitle: "Passos del tràmit",
   flowHint: "Clica un pas per obrir el que necessita.",
-  flowModality: (n: number) => `Manera de fer-lo (${n}):`,
   flowBefore: "Abans",
   flowAfter: "Després",
   flowStep: (n: number) => `Pas ${n}`,

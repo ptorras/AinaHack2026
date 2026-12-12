@@ -55,9 +55,7 @@ export function ProcedureView({ procedureId }: { procedureId: string }) {
       <button onClick={() => selectProcedure(null)}>← {t.procBack}</button>
       {error && <p className="error">{error}</p>}
       {detail && (
-        // With a flow graph: details on the left, the graph in a column on the right (#133).
-        <div className={`proc-layout${graphFlows ? " with-flow" : ""}`}>
-          <div className="proc-main">
+        <>
           <header className="proc-head">
             <h2>{detail.title}</h2>
             {detail.organism && <p className="muted">{detail.organism}</p>}
@@ -82,6 +80,7 @@ export function ProcedureView({ procedureId }: { procedureId: string }) {
           </header>
 
           {flows === null && <p className="muted small">{t.flowLoading}</p>}
+          {graphFlows && <FlowGraph key={procedureId} detail={detail} flows={graphFlows} />}
 
           {detail.forms.length > 0 && (
             <section className="proc-section">
@@ -131,13 +130,7 @@ export function ProcedureView({ procedureId }: { procedureId: string }) {
               .
             </p>
           )}
-          </div>
-          {graphFlows && (
-            <aside className="proc-flow">
-              <FlowGraph key={procedureId} detail={detail} flows={graphFlows} />
-            </aside>
-          )}
-        </div>
+        </>
       )}
     </div>
   );

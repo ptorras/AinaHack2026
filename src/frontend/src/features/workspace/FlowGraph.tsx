@@ -1,11 +1,12 @@
 // Flow graph of a procedure (#133), top to bottom: each modality (way of doing the tràmit) is a
 // column of numbered steps, with related tràmits above ("abans") and below ("després", #23).
-// Up to two modalities sit side by side (the graph lives in a column); with more, a select picks the one shown. Clicking a step
-// opens what it needs: an online form inside the app (web view, #116), a PDF in the viewer with the
+// Every modality is always visible (accessibility first: nothing hidden behind a picker), four per
+// row; more wrap onto new rows, so the graph stays at a readable size. Clicking a step opens what it
+// needs: an online form inside the app (web view, #116), a PDF in the viewer with the
 // fill panel, or the link. Steps with several options list them below the graph.
 // Styled like the rest of the app: plain boxes, thin grey borders, the one blue accent.
 import { useMemo, useState } from "react";
-import { Controls, Handle, MarkerType, Position, ReactFlow, type Edge, type Node, type NodeProps } from "@xyflow/react";
+import { Handle, MarkerType, Position, ReactFlow, type Edge, type Node, type NodeProps } from "@xyflow/react";
 import "@xyflow/react/dist/style.css";
 import { api } from "../../api/client";
 import type { FlowNode, ProcedureDetail, ProcedureFlow, RelatedProcedure, Requirement } from "../../api/types";
@@ -14,7 +15,7 @@ import { useWorkspace } from "../../state/workspace";
 
 const COL_W = 240; // column pitch
 const ROW_H = 84; // step pitch
-const SIDE_BY_SIDE_UP_TO = 2; // more modalities than this: a select picks the one shown (column width)
+const PER_ROW = 4; // modalities per row; more wrap onto the next row
 
 type Action = { label: string; run: () => void };
 interface Openers {
@@ -90,9 +91,7 @@ export function FlowGraph({ detail, flows }: { detail: ProcedureDetail; flows: P
 
   const titles = useMemo(() => Object.fromEntries(detail.modalities.map((m) => [m.id, m.title])), [detail.modalities]);
   const current = flows.find((f) => f.modality_id === modalityId) ?? flows[0];
-  const picker = flows.length > SIDE_BY_SIDE_UP_TO;
-  const shown = picker ? [current] : flows;
-  const heads = flows.length > 1 && !picker; // side by side: each column starts with its modality
+  const heads = flows.length > 1; // several ways of doing it: each column starts with its name
   const before = detail.related.filter((r) => r.kind === "before");
   const after = detail.related.filter((r) => r.kind === "after");
 
@@ -107,7 +106,9 @@ export function FlowGraph({ detail, flows }: { detail: ProcedureDetail; flows: P
       markerEnd: { type: MarkerType.ArrowClosed, width: 14, height: 14, color: "#bbb" },
       style: { stroke: "#bbb", ...(dashed ? { strokeDasharray: "4 4" } : {}) },
     });
-    const width = shown.length * COL_W;
+    const rows: ProcedureFlow[][] = [];
+    for (let i = 0; i < flows.length; i += PER_ROW) rows.push(flows.slice(i, i + PER_ROW));
+    const width = Math.min(flows.length, PER_ROW) * COL_W;
     const centre = (count: number, i: number) => (width - count * COL_W) / 2 + i * COL_W;
 
     let y = 0;
@@ -115,50 +116,54 @@ export function FlowGraph({ detail, flows }: { detail: ProcedureDetail; flows: P
       before.forEach((r, i) => nodes.push(related(r, centre(before.length, i), 0, t.flowBefore)));
       y += ROW_H;
     }
-    const firsts: string[] = [];
-    const lasts: string[] = [];
-    let bottom = y;
-    shown.forEach((f, col) => {
-      const x = col * COL_W;
-      let row = y;
-      let prev: string | null = null;
-      if (heads) {
-        const id = `head:${f.modality_id}`;
-        nodes.push({ id, type: "head", position: { x, y: row }, data: { title: titles[f.modality_id] || f.modality_id, selected: f.modality_id === current.modality_id } });
-        prev = id;
-        firsts.push(id);
-        row += ROW_H;
-      }
-      f.nodes.forEach((n, i) => {
-        const id = `step:${f.modality_id}:${n.step_id}`;
-        nodes.push({
-          id,
-          type: "step",
-          position: { x, y: row },
-          data: {
-            n: i + 1,
-            title: stepTitle(n, i),
-            meta: stepMeta(n),
-            selected: stepId === n.step_id && f.modality_id === current.modality_id,
-            actionable: n.requirements.some((r) => actionOf(r, open) !== null),
-          },
+    let lasts: string[] = []; // ends of the last row, for the "després" tràmits
+    rows.forEach((row, r) => {
+      const firsts: string[] = [];
+      lasts = [];
+      let rowBottom = y;
+      row.forEach((f, col) => {
+        const x = centre(row.length, col);
+        let at = y;
+        let prev: string | null = null;
+        if (heads) {
+          const id = `head:${f.modality_id}`;
+          nodes.push({ id, type: "head", position: { x, y: at }, data: { title: titles[f.modality_id] || f.modality_id, selected: f.modality_id === current.modality_id } });
+          prev = id;
+          firsts.push(id);
+          at += ROW_H;
+        }
+        f.nodes.forEach((n, i) => {
+          const id = `step:${f.modality_id}:${n.step_id}`;
+          nodes.push({
+            id,
+            type: "step",
+            position: { x, y: at },
+            data: {
+              n: i + 1,
+              title: stepTitle(n, i),
+              meta: stepMeta(n),
+              selected: stepId === n.step_id && f.modality_id === current.modality_id,
+              actionable: n.requirements.some((req) => actionOf(req, open) !== null),
+            },
+          });
+          if (prev) edges.push(edge(prev, id));
+          else firsts.push(id);
+          prev = id;
+          at += ROW_H;
         });
-        if (prev) edges.push(edge(prev, id));
-        else firsts.push(id);
-        prev = id;
-        row += ROW_H;
+        if (prev) lasts.push(prev);
+        rowBottom = Math.max(rowBottom, at);
       });
-      if (prev) lasts.push(prev);
-      bottom = Math.max(bottom, row);
+      if (r === 0) before.forEach((rel) => firsts.forEach((f) => edges.push(edge(`rel:${rel.id}`, f, true))));
+      y = rowBottom + (r < rows.length - 1 ? ROW_H / 2 : 0); // a gap between rows
     });
-    before.forEach((r) => firsts.forEach((f) => edges.push(edge(`rel:${r.id}`, f, true))));
     if (after.length) {
-      after.forEach((r, i) => nodes.push(related(r, centre(after.length, i), bottom, t.flowAfter)));
+      after.forEach((r, i) => nodes.push(related(r, centre(after.length, i), y, t.flowAfter)));
       after.forEach((r) => lasts.forEach((l) => edges.push(edge(l, `rel:${r.id}`, true))));
-      bottom += ROW_H;
+      y += ROW_H;
     }
-    return { nodes, edges, height: Math.min(620, Math.max(260, bottom + 40)) };
-  }, [shown, heads, before, after, titles, stepId, current, open]); // eslint-disable-line react-hooks/exhaustive-deps
+    return { nodes, edges, height: y + 24 };
+  }, [flows, heads, before, after, titles, stepId, current, open]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const selected = (() => {
     const i = current.nodes.findIndex((n) => n.step_id === stepId);
@@ -188,22 +193,9 @@ export function FlowGraph({ detail, flows }: { detail: ProcedureDetail; flows: P
   return (
     <section className="proc-section flow">
       <h3>{t.flowTitle}</h3>
-      {picker && (
-        <label className="flow-picker">
-          {t.flowModality(flows.length)}
-          <select value={current.modality_id} onChange={(e) => selectProcedure(detail.id, e.target.value)}>
-            {flows.map((f) => (
-              <option key={f.modality_id} value={f.modality_id}>
-                {titles[f.modality_id] || f.modality_id}
-              </option>
-            ))}
-          </select>
-        </label>
-      )}
-      {/* Remounted per modality shown, so the view fits the new graph. */}
+      {/* As tall as the graph and at full size: the page scrolls as usual, no zoom or panning needed. */}
       <div className="flow-canvas" style={{ height }}>
         <ReactFlow<GraphNode>
-          key={shown.map((f) => f.modality_id).join("|")}
           nodes={nodes}
           edges={edges}
           nodeTypes={NODE_TYPES}
@@ -211,11 +203,14 @@ export function FlowGraph({ detail, flows }: { detail: ProcedureDetail; flows: P
           nodesDraggable={false}
           nodesConnectable={false}
           fitView
-          fitViewOptions={{ padding: 0.12, maxZoom: 1 }}
-          minZoom={0.3}
-        >
-          <Controls showInteractive={false} showFitView={false} />
-        </ReactFlow>
+          fitViewOptions={{ padding: { top: 12, bottom: 12, left: 12, right: 12 }, maxZoom: 1 }}
+          minZoom={0.5}
+          zoomOnScroll={false}
+          panOnScroll={false}
+          panOnDrag={false}
+          preventScrolling={false}
+          zoomOnDoubleClick={false}
+        />
       </div>
       <p className="hint small">{t.flowHint}</p>
       {selected && <StepDetail node={selected.node} index={selected.index} open={open} busy={busy} error={error} />}

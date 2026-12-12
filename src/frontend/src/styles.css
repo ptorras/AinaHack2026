@@ -238,8 +238,6 @@ button.demo-button { cursor: pointer; font: inherit; }
 .side-fields .fill-panel-head { position: sticky; top: 0; z-index: 1; background: #fff; padding-bottom: 6px; }
 
 /* Flow graph (#133): plain boxes and thin borders like the rest of the app, one blue accent. */
-.flow-picker { display: flex; align-items: center; gap: 8px; margin: 4px 0 8px; color: #444; white-space: nowrap; }
-.flow-picker select { font: inherit; padding: 6px 8px; border: 1px solid #ccc; border-radius: 6px; background: #fff; flex: 0 1 520px; min-width: 0; }
 .flow-canvas { border: 1px solid #ddd; border-radius: 8px; background: #fff; }
 .flow-canvas .react-flow__handle { opacity: 0; }
 .flow-node { width: 200px; padding: 8px 10px; border: 1px solid #ddd; border-radius: 8px; background: #fff; display: flex; flex-direction: column; gap: 2px; font-size: 13px; line-height: 1.3; color: #1d1d1f; }
@@ -253,12 +251,3 @@ button.demo-button { cursor: pointer; font: inherit; }
 .flow-related { border-style: dashed; color: #444; }
 .flow-detail { width: 100%; margin-top: 4px; }
 .flow-detail h4 { margin: 8px 0 4px; font-size: 0.95rem; }
-/* Procedure view with a flow graph: details left, graph in a column right (#133). */
-.proc-layout { width: 100%; }
-.proc-layout.with-flow { display: grid; grid-template-columns: minmax(0, 1fr) minmax(300px, 40%); gap: 16px; align-items: start; }
-.proc-main { min-width: 0; display: flex; flex-direction: column; gap: 12px; }
-.proc-flow { position: sticky; top: 0; min-width: 0; }
-.proc-flow .proc-section h3 { margin-top: 4px; }
-.proc-flow .flow-picker { flex-direction: column; align-items: stretch; gap: 4px; white-space: normal; }
-.proc-flow .flow-picker select { flex: none; width: 100%; }
-@media (max-width: 1100px) { .proc-layout.with-flow { grid-template-columns: minmax(0, 1fr); } .proc-flow { position: static; } }
