@@ -520,6 +520,7 @@ class UIActionType(StrEnum):
     SET_STEP_STATUS = "set_step_status"
     OPEN_FILL = "open_fill"
     REQUEST_MISSING_VALUE = "request_missing_value"
+    LEAVE_SCOPE = "leave_scope"
 
 
 class UIAction(BaseModel):
@@ -527,11 +528,25 @@ class UIAction(BaseModel):
     payload: dict[str, Any] = Field(default_factory=dict)
 
 
+class ChatScope(StrEnum):
+    """Which conversation thread a chat request belongs to (#20). Derived from WorkspaceContext:
+    `fill` set → fill, else `procedure_id` set → procedure, else discovery. Each scope has its own
+    history, prompt and tools; nothing but the context crosses scopes. Field questions (#80) are a
+    fourth scope served by `/forms/ask`."""
+
+    DISCOVERY = "discovery"
+    PROCEDURE = "procedure"
+    FILL = "fill"
+
+
 class ChatMessage(BaseModel):
     role: Literal["user", "assistant"]
     content: str
     procedure_id: str | None = None
     step_id: str | None = None
+    thread: str | None = Field(
+        None, description="Frontend thread key (discovery, proc:<id>, fill:<ref>); not used here"
+    )
 
 
 class ChatRequest(BaseModel):
@@ -543,4 +558,5 @@ class ChatRequest(BaseModel):
 class ChatResponse(BaseModel):
     message: ChatMessage
     ui_actions: list[UIAction] = Field(default_factory=list)
+    scope: ChatScope = ChatScope.DISCOVERY
     redacted: bool = Field(False, description="True if personal data was stripped from input")
