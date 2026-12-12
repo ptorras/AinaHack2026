@@ -7,7 +7,7 @@ DESKTOP := src/desktop
 # and Excel forms). `make setup EXTRAS=` installs neither.
 EXTRAS ?= pii office
 
-.PHONY: help setup dev dev-mock backend frontend desktop mock-form ingest embed-catalogue eval-search eval-finder vault-snapshot test lint land build clean
+.PHONY: help setup dev dev-mock backend frontend desktop desktop-full mock-form ingest embed-catalogue eval-search eval-finder vault-snapshot test lint land build clean
 
 help: ## Show this help
 	@grep -E '^[a-z-]+:.*## ' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*## "}; {printf "  \033[36m%-10s\033[0m %s\n", $$1, $$2}'
@@ -33,6 +33,9 @@ frontend: ## Run only the frontend dev server
 
 desktop: ## Open the app in the Electron shell (run `make dev` first); official tràmit sites can load inside it
 	cd $(DESKTOP) && (test -d node_modules/electron/dist || npm install --no-audit --no-fund) && npm start
+
+desktop-full: ## Backend + frontend + Electron shell in one go; closing the window stops everything (SNAPSHOT=demo works)
+	SNAPSHOT=$(SNAPSHOT) scripts/dev.sh --desktop
 
 mock-form: ## Serve the extension mock form on :8080
 	python3 -m http.server -d src/extension/mock-form 8080

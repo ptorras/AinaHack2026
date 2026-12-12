@@ -20,6 +20,6 @@ The framing of the project is to help people interact with the public administra
 
 ## Running
 
-- `make setup` once, then `make dev` (backend :8000 + frontend :5173; `make dev-mock` adds the extension mock form on :8080). `make help` lists everything.
+- `make setup` once, then `make dev` (backend :8000 + frontend :5173; `make dev-mock` adds the extension mock form on :8080; `make desktop-full` adds the Electron shell too). `make help` lists everything.
 - `make test` and `make lint` before opening a PR.
 - Debugging: VS Code launch configs in `.vscode/` ("Full stack" compound). Design and contracts: `design/architecture.md`.

@@ -50,4 +50,5 @@ app.whenReady().then(() => {
   createWindow();
   app.on("activate", () => BrowserWindow.getAllWindows().length === 0 && createWindow());
 });
-app.on("window-all-closed", () => process.platform !== "darwin" && app.quit());
+// `make desktop-full` sets AINA_QUIT_ON_CLOSE so closing the window also stops the backend and frontend.
+app.on("window-all-closed", () => (process.platform !== "darwin" || process.env.AINA_QUIT_ON_CLOSE) && app.quit());
