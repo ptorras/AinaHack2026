@@ -347,3 +347,64 @@ button.demo-button { cursor: pointer; font: inherit; }
 .menu-items button { border: none; text-align: left; }
 .menu-items button:hover:not(:disabled) { background: #f0f2ff; }
 .open-local { text-align: center; margin: 16px 0; }
+
+/* Step cards (#188): one shape for every step and form. Collapsed: number, title, two lines of text.
+   The buttons sit in a column of fixed width at the right, so they line up from card to card. */
+.visually-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+.step-group + .step-group { margin-top: 14px; }
+.step-group-title { margin: 6px 0; font-size: .9rem; color: #444; }
+.step-cards { list-style: none; padding: 0; margin: 0; display: flex; flex-direction: column; gap: 8px; }
+.step-card { border: 1px solid #e1e3ea; border-radius: 10px; background: #fff; transition: border-color .15s, box-shadow .15s; scroll-margin: 12px; }
+.step-card:hover { border-color: #c9cfe6; }
+.step-card.selected { border-color: #3b4bd8; box-shadow: 0 0 0 3px rgba(59,75,216,.12); }
+.step-card.locked { background: #fafafa; }
+.step-card-row { display: grid; grid-template-columns: 32px minmax(0, 1fr) auto; gap: 12px; align-items: center; padding: 10px 12px; min-height: 80px; }
+.step-card-n { width: 28px; height: 28px; border-radius: 50%; background: #eef0fb; color: #3b4bd8; font-weight: 700; font-size: .9rem; display: flex; align-items: center; justify-content: center; }
+.step-card-n.doc { background: #f3f3f6; color: #666; border-radius: 8px; }
+.step-card-text { min-width: 0; }
+.step-card-title { margin: 0; font-size: .95rem; font-weight: 600; line-height: 1.3; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.step-card.open .step-card-title { white-space: normal; }
+.step-card-toggle { border: 0; background: none; padding: 0; font: inherit; color: inherit; text-align: left; cursor: pointer; max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
+.step-card-toggle:hover { color: #3b4bd8; }
+.step-card-summary { margin: 2px 0 0; font-size: .85rem; line-height: 1.4; color: #555; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; white-space: pre-line; }
+.step-card.open .step-card-summary { display: block; -webkit-line-clamp: unset; overflow: visible; }
+/* 3 action slots + "?" + chevron, always the same width: the "?" and chevron never move. */
+.step-card-actions { display: flex; align-items: center; gap: 6px; }
+.step-card-opens { display: flex; justify-content: flex-end; gap: 6px; width: calc(3 * 36px + 2 * 6px); }
+.icon-slot { width: 36px; height: 36px; }
+.icon-btn { position: relative; width: 36px; height: 36px; padding: 0; display: inline-flex; align-items: center; justify-content: center; border-radius: 8px; border: 1px solid transparent; color: #fff; flex-shrink: 0; transition: filter .15s, transform .1s; }
+.icon-btn:hover:not(:disabled) { filter: brightness(1.1); }
+.icon-btn:active:not(:disabled) { transform: translateY(1px); }
+.icon-btn:focus-visible, .text-action:focus-visible, .step-card-toggle:focus-visible { outline: 3px solid #9aa5f0; outline-offset: 2px; }
+.icon-btn.busy { animation: icon-busy 1s ease-in-out infinite; }
+@keyframes icon-busy { 50% { opacity: .55; } }
+@media (prefers-reduced-motion: reduce) { .icon-btn.busy { animation: none; opacity: .7; } .step-card { transition: none; } }
+.icon-badge { position: absolute; top: -6px; right: -6px; min-width: 18px; padding: 0 4px; border-radius: 9px; background: #1d1d1f; color: #fff; font-size: 11px; line-height: 18px; font-weight: 600; }
+/* Colours by what the button opens; text and icon colours keep at least 4.5:1 contrast. */
+.icon-pdf { background: #c62828; }
+.icon-web { background: #1f6feb; }
+.icon-link { background: #4338ca; }
+.icon-payment { background: #b45309; }
+.icon-docx { background: #2b579a; }
+.icon-xlsx { background: #1e7b45; }
+.icon-more { background: #fff; border-color: #ccc; color: #444; }
+.icon-help { background: #fff8e6; border-color: #f0d58a; color: #8a5a00; }
+.icon-chevron { background: #fff; border-color: #d6d8e0; color: #555; }
+.icon-chevron svg { transition: transform .2s; }
+.icon-chevron.up svg { transform: rotate(180deg); }
+/* Tooltip: the button's text, on hover and on keyboard focus. */
+.icon-btn[data-tip]::after { content: attr(data-tip); position: absolute; bottom: calc(100% + 8px); right: 0; z-index: 30; padding: 4px 8px; border-radius: 6px; background: #1d1d1f; color: #fff; font-size: 12px; font-weight: 500; line-height: 1.3; white-space: nowrap; pointer-events: none; opacity: 0; transform: translateY(2px); transition: opacity .12s, transform .12s; }
+.icon-btn[data-tip]:hover::after, .icon-btn[data-tip]:focus-visible::after { opacity: 1; transform: none; transition-delay: .15s; }
+.step-card-details { padding: 4px 16px 12px 56px; border-top: 1px solid #f0f1f5; font-size: .88rem; color: #333; display: flex; flex-direction: column; gap: 6px; }
+.step-card-details p { margin: 6px 0 0; }
+.step-card-details h5 { margin: 8px 0 2px; font-size: .78rem; text-transform: uppercase; letter-spacing: .04em; color: #666; }
+.step-card-notice { padding: 6px 10px; border-left: 3px solid #f0c000; background: #fffbea; border-radius: 4px; }
+.step-card-reqs { list-style: none; padding: 0; margin: 0; display: flex; flex-direction: column; }
+.step-card-reqs li { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 6px 0; border-bottom: 1px solid #f0f1f5; }
+.step-card-reqs li:last-child { border-bottom: 0; }
+.step-card > .error { padding: 0 12px 10px 56px; }
+.text-action { display: inline-flex; align-items: center; gap: 6px; flex-shrink: 0; color: #fff; border: 0; padding: 5px 10px; border-radius: 8px; font-size: .85rem; white-space: nowrap; }
+.text-action svg { width: 16px; height: 16px; }
+@media (max-width: 720px) { .step-card-opens { width: auto; } .step-card-details { padding-left: 16px; } }
+.step-card.open .step-card-row { align-items: start; }
+.step-card-reqs small { font-size: .82rem; line-height: 1.45; margin-top: 2px; }

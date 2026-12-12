@@ -1,47 +1,25 @@
 // Flow graph of a procedure (#133), top to bottom: each modality (way of doing the tràmit) is a
 // column of numbered steps, with related tràmits above ("abans") and below ("després", #23).
 // Every modality is always visible (accessibility first: nothing hidden behind a picker), four per
-// row; more wrap onto new rows, so the graph stays at a readable size. Clicking a step opens what it
-// needs: an online form inside the app (web view, #116), a PDF in the viewer with the
-// fill panel, or the link. Steps with several options list them below the graph.
+// row; more wrap onto new rows, so the graph stays at a readable size. It is the overview: clicking
+// a step opens its card below (#188), where its forms and links are.
 // Styled like the rest of the app: plain boxes, thin grey borders, the one blue accent.
-import { useMemo, useState } from "react";
+import { useMemo } from "react";
 import { Handle, MarkerType, Position, ReactFlow, type Edge, type Node, type NodeProps } from "@xyflow/react";
 import "@xyflow/react/dist/style.css";
-import { api } from "../../api/client";
-import type { FlowNode, ProcedureDetail, ProcedureFlow, RelatedProcedure, Requirement } from "../../api/types";
+import type { FlowNode, ProcedureDetail, ProcedureFlow, RelatedProcedure } from "../../api/types";
 import { t } from "../../i18n/ca";
 import { useWorkspace } from "../../state/workspace";
+import { stepTitle } from "./StepCards";
 
 const COL_W = 240; // column pitch
 const ROW_H = 84; // step pitch
 const PER_ROW = 4; // modalities per row; more wrap onto the next row
 
-type Action = { label: string; run: () => void };
-interface Openers {
-  web(url: string, title: string): void;
-  pdf(url: string, title: string): void;
-  tab(url: string): void;
-}
-
 type HeadData = { title: string; selected: boolean };
-type StepData = { n: number; title: string; meta: string; selected: boolean; actionable: boolean };
+type StepData = { n: number; title: string; meta: string; selected: boolean };
 type RelatedData = { title: string; label: string; inCatalogue: boolean };
 type GraphNode = Node<HeadData, "head"> | Node<StepData, "step"> | Node<RelatedData, "related">;
-
-/** What a requirement opens, or null when it is information only. */
-function actionOf(req: Requirement, open: Openers): Action | null {
-  const url = req.form_url || (req.submit_to?.startsWith("http") ? req.submit_to : null);
-  if (!url) return null;
-  if (req.kind === "form" && req.form_format === "web") return { label: t.flowOpenHere, run: () => open.web(url, req.title) };
-  if (req.kind === "form" && req.form_format === "pdf") return { label: t.flowOpenPdf, run: () => open.pdf(url, req.title) };
-  return { label: t.flowOpenTab, run: () => open.tab(url) };
-}
-
-/** Step titles are mostly generic; empty ones (about 1 in 20) borrow their first requirement's. */
-function stepTitle(node: FlowNode, index: number): string {
-  return node.title.trim() || node.requirements[0]?.title || t.flowStep(index + 1);
-}
 
 /** One muted line under the title: the form formats, or what kind of step it is. */
 function stepMeta(node: FlowNode): string {
@@ -66,31 +44,6 @@ export function FlowGraph({ detail, flows }: { detail: ProcedureDetail; flows: P
   const selectStep = useWorkspace((s) => s.selectStep);
   const stepId = useWorkspace((s) => s.stepId);
   const modalityId = useWorkspace((s) => s.modalityId);
-  const openWeb = useWorkspace((s) => s.openWeb);
-  const openPdf = useWorkspace((s) => s.openPdf);
-  const [busy, setBusy] = useState<string | null>(null);
-  const [error, setError] = useState<string | null>(null); // url of a PDF that could not be opened
-
-  const open: Openers = useMemo(
-    () => ({
-      web: (url, title) => openWeb({ url, title }),
-      tab: (url) => void window.open(url, "_blank", "noopener,noreferrer"),
-      pdf: (url, title) => {
-        // The backend downloads the PDF (gencat.cat only) and serves its copy to the viewer.
-        setBusy(url);
-        setError(null);
-        api.forms
-          .fetch(url)
-          .then((ref) => openPdf({ url: `/api/forms/files/${ref.ref}`, title }))
-          .catch(() => setError(url))
-          .finally(() => setBusy(null));
-      },
-    }),
-    [openWeb, openPdf],
-  );
-  // Out of term (#139): the steps can be read, but nothing opens (forms, online links).
-  const act = (req: Requirement) => (detail.in_term ? actionOf(req, open) : null);
-
   const titles = useMemo(() => Object.fromEntries(detail.modalities.map((m) => [m.id, m.title])), [detail.modalities]);
   const current = flows.find((f) => f.modality_id === modalityId) ?? flows[0];
   const heads = flows.length > 1; // several ways of doing it: each column starts with its name
@@ -145,7 +98,6 @@ export function FlowGraph({ detail, flows }: { detail: ProcedureDetail; flows: P
               title: stepTitle(n, i),
               meta: stepMeta(n),
               selected: stepId === n.step_id && f.modality_id === current.modality_id,
-              actionable: n.requirements.some((req) => act(req) !== null),
             },
           });
           if (prev) edges.push(edge(prev, id));
@@ -165,12 +117,7 @@ export function FlowGraph({ detail, flows }: { detail: ProcedureDetail; flows: P
       y += ROW_H;
     }
     return { nodes, edges, height: y + 24 };
-  }, [flows, heads, before, after, titles, stepId, current, open]); // eslint-disable-line react-hooks/exhaustive-deps
-
-  const selected = (() => {
-    const i = current.nodes.findIndex((n) => n.step_id === stepId);
-    return i >= 0 ? { node: current.nodes[i], index: i } : null;
-  })();
+  }, [flows, heads, before, after, titles, stepId, current]); // eslint-disable-line react-hooks/exhaustive-deps
 
   function onNodeClick(_: unknown, node: GraphNode) {
     if (node.type === "head") {
@@ -179,16 +126,11 @@ export function FlowGraph({ detail, flows }: { detail: ProcedureDetail; flows: P
       const [, mid, ...rest] = node.id.split(":");
       const sid = rest.join(":");
       if (mid !== current.modality_id) selectProcedure(detail.id, mid);
-      selectStep(sid);
-      // One thing to open: open it. Several: the list below the graph shows them.
-      const actions = (flows.find((f) => f.modality_id === mid)?.nodes.find((n) => n.step_id === sid)?.requirements ?? [])
-        .map(act)
-        .filter((a): a is Action => a !== null);
-      if (actions.length === 1) actions[0].run();
+      selectStep(sid); // its card below opens and comes into view
     } else if (node.type === "related") {
       const r = detail.related.find((x) => `rel:${x.id}` === node.id);
       if (r?.in_catalogue) selectProcedure(r.id);
-      else if (r?.url) open.tab(r.url);
+      else if (r?.url) window.open(r.url, "_blank", "noopener,noreferrer");
     }
   }
 
@@ -216,57 +158,13 @@ export function FlowGraph({ detail, flows }: { detail: ProcedureDetail; flows: P
           zoomOnDoubleClick={false}
         />
       </div>
-      <p className="hint small">{t.flowHint}</p>
-      {selected && <StepDetail node={selected.node} index={selected.index} act={act} busy={busy} error={error} />}
+      <p className="hint small">{t.flowHintCards}</p>
     </section>
   );
 }
 
 function related(r: RelatedProcedure, x: number, y: number, label: string): GraphNode {
   return { id: `rel:${r.id}`, type: "related", position: { x, y }, data: { title: r.title, label, inCatalogue: r.in_catalogue } };
-}
-
-function StepDetail(props: {
-  node: FlowNode;
-  index: number;
-  act: (req: Requirement) => Action | null;
-  busy: string | null;
-  error: string | null;
-}) {
-  const { node, index, act, busy, error } = props;
-  return (
-    <div className="flow-detail">
-      <h4>
-        {index + 1}. {stepTitle(node, index)}
-      </h4>
-      {node.requirements.length === 0 && <p className="hint small">{t.flowStepEmpty}</p>}
-      <ul className="proc-list">
-        {node.requirements.map((r) => {
-          const action = act(r);
-          return (
-            <li key={r.id}>
-              <span>
-                {r.title}
-                {r.form_format && r.form_format !== "unknown" && <small className="muted"> ({r.form_format.toUpperCase()})</small>}
-                {r.description && <small className="muted block">{r.description}</small>}
-                {error && error === r.form_url && (
-                  <small className="error block">
-                    {t.procFormUnavailable}{" "}
-                    <a href={error} target="_blank" rel="noopener noreferrer">{t.procOriginalLink}</a>
-                  </small>
-                )}
-              </span>
-              {action && (
-                <button disabled={busy !== null} onClick={action.run}>
-                  {busy && busy === r.form_url ? t.procOpening : action.label}
-                </button>
-              )}
-            </li>
-          );
-        })}
-      </ul>
-    </div>
-  );
 }
 
 // ------------------------------------------------------------------------------------- nodes
@@ -286,7 +184,7 @@ function HeadNode({ data }: NodeProps<Node<HeadData, "head">>) {
 
 function StepNode({ data }: NodeProps<Node<StepData, "step">>) {
   return (
-    <div className={`flow-node${data.selected ? " selected" : ""}${data.actionable ? " actionable" : ""}`} title={data.title}>
+    <div className={`flow-node actionable${data.selected ? " selected" : ""}`} title={data.title}>
       {top}
       <span className="flow-text">
         <span className="flow-n">{data.n}.</span> {data.title}
