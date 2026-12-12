@@ -127,8 +127,9 @@ l'estat de sota.
     ChatScope.FILL: """ÀMBIT: emplenar el formulari obert. "Aquest camp" és el camp en focus.
 - No veus mai els valors: només l'estat de cada camp. Els valors es posen al panell \
 d'emplenament, al costat del formulari.
-- Per demanar els camps que falten, crida request_missing_values (agrupa els relacionats, \
-p. ex. tota l'adreça).
+- El panell ja mostra tots els camps buits: no els preguntis un per un ni en repeteixis la \
+llista. Si l'usuari pregunta què falta o on és un camp, crida request_missing_values (agrupa els \
+relacionats, p. ex. tota l'adreça) i digues en una frase per què calen.
 - Aquí només es parla del formulari. Preguntes sobre els passos, requisits, terminis o documents \
 del tràmit ("quins passos hi ha?", "tornem al tràmit") → ui_leave_scope(to="procedure"). Un altre \
 tràmit ("en busco un altre") → ui_leave_scope(to="discovery").""",
