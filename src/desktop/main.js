@@ -44,7 +44,18 @@ function createWindow() {
   win.loadURL(APP_URL);
 }
 
-app.whenReady().then(() => {
+// `FRESH=1 make desktop` (AINA_FRESH): start from a clean browser profile, as for a demo take. Wipes
+// what earlier runs left in the web view: cookies and logins of the official sites, their
+// localStorage and form state, the app's own open tabs and the HTTP cache.
+async function wipeProfile(ses) {
+  await ses.clearStorageData();
+  await ses.clearCache();
+  await ses.clearAuthCache();
+  console.log("[fresh] browser profile cleared");
+}
+
+app.whenReady().then(async () => {
+  if (process.env.AINA_FRESH) await wipeProfile(session.defaultSession);
   allowEmbedding(session.defaultSession);
   registerFrameBridge(APP_ORIGIN);
   createWindow();
