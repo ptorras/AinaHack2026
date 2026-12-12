@@ -3,7 +3,7 @@
 BACKEND := src/backend
 FRONTEND := src/frontend
 
-.PHONY: help setup dev dev-mock backend frontend mock-form ext-firefox ingest embed-catalogue eval-search eval-finder vault-snapshot test lint land build clean
+.PHONY: help setup dev dev-mock backend frontend mock-form ext-firefox word-cert dev-word word-sideload ingest embed-catalogue eval-search eval-finder vault-snapshot test lint land build clean
 
 help: ## Show this help
 	@grep -E '^[a-z-]+:.*## ' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*## "}; {printf "  \033[36m%-10s\033[0m %s\n", $$1, $$2}'
@@ -28,6 +28,16 @@ frontend: ## Run only the frontend dev server
 
 mock-form: ## Serve the extension mock form on :8080
 	python3 -m http.server -d src/extension/mock-form 8080
+
+word-cert: ## Create and trust the HTTPS certificate for the Word add-in (asks for your password)
+	scripts/word-cert.sh --trust
+
+dev-word: ## HTTPS frontend on :5174 for the Word add-in (run alongside make dev)
+	cd $(FRONTEND) && VITE_HTTPS=1 npx vite --port 5174 --strictPort --bypass-lock
+
+word-sideload: ## Install the add-in in Word for Mac (restart Word afterwards)
+	mkdir -p ~/Library/Containers/com.microsoft.Word/Data/Documents/wef
+	cp src/word-addin/manifest.xml ~/Library/Containers/com.microsoft.Word/Data/Documents/wef/aina-assistent.xml
 
 ext-firefox: ## Run Firefox with the extension loaded, on the mock form (needs make dev-mock)
 	cd src/extension && npx -y web-ext@8 run --source-dir . --ignore-files 'mock-form/**' --start-url http://localhost:8080
