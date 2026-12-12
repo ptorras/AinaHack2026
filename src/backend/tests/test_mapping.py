@@ -223,3 +223,119 @@ def test_map_endpoint(no_llm):
         )
     assert r.status_code == 200
     assert {i["field_id"]: i["vault_key"] for i in r.json()["items"]} == EXPECTED
+
+
+# --- composite fields (#74) -----------------------------------------------------------------
+
+COMPOSITE_FIELDS = [
+    F("cognoms", "Cognoms", context="Dades de la persona sol·licitant"),
+    F("tipus_doc", "Tipus d'identificació", "select", options=["DNI", "NIE", "Passaport"]),
+    F("num_doc", "Núm. d'identificació"),
+    F("dia", "Dia", context="Data de naixement"),
+    F("mes", "Mes", context="Data de naixement"),
+    F("any", "Any", context="Data de naixement"),
+    F("sexe", "Sexe", "radio", options=["H", "D"]),
+    F("major", "Major d'edat", "checkbox"),
+    F("entitat", "Entitat", context="Dades bancàries (IBAN)"),
+    F("oficina", "Oficina", context="Dades bancàries (IBAN)"),
+    F("dc", "DC", context="Dades bancàries (IBAN)"),
+    F("compte", "Número de compte", context="Dades bancàries (IBAN)"),
+    F("lloc_data", "Lloc i data"),
+    F("motiu", "Motiu de la sol·licitud"),
+    F("adreca_completa", "Adreça completa", context="Domicili"),
+]
+
+
+def plan_templates(plan):
+    return {i.field_id: i.template or "{" + i.vault_key + "}" for i in plan.items}
+
+
+def test_presets_produce_templates_without_the_llm(no_llm):
+    plan = mapping.propose_fill_plan(FORM, COMPOSITE_FIELDS)
+    got = plan_templates(plan)
+    assert got["cognoms"] == "{identitat.primer_cognom} {identitat.segon_cognom?}"
+    assert got["tipus_doc"] == "{identitat.nif|doc_type}"
+    assert got["num_doc"] == "{identitat.nif}"
+    assert [got[f] for f in ("dia", "mes", "any")] == [
+        "{identitat.data_naixement|day}", "{identitat.data_naixement|month}", "{identitat.data_naixement|year}",
+    ]
+    assert got["sexe"].startswith("{identitat.sexe|map:Dona=D,") and "Home=H" in got["sexe"]
+    assert got["major"] == "{identitat.data_naixement|is_adult}"
+    assert [got[f] for f in ("entitat", "oficina", "dc", "compte")] == [
+        "{banc.iban|iban:entity}", "{banc.iban|iban:office}", "{banc.iban|iban:dc}", "{banc.iban|iban:account}",
+    ]
+    assert got["lloc_data"] == "{adreca.municipi}, {today|date:%d/%m/%Y}"
+    assert "motiu" not in got and "adreca_completa" not in got
+    cognoms = next(i for i in plan.items if i.field_id == "cognoms")
+    assert cognoms.vault_key == "identitat.primer_cognom"
+    assert cognoms.keys == ["identitat.primer_cognom", "identitat.segon_cognom"]
+
+
+def test_split_boxes_need_their_siblings(no_llm):
+    lone = [F("dia", "Dia", context="Data de naixement"), F("compte", "Compte", context="Dades bancàries")]
+    assert mapping.propose_fill_plan(FORM, lone).items == []
+
+
+def test_today_preset_not_used_in_a_birth_date_section(no_llm):
+    plan = mapping.propose_fill_plan(FORM, [F("d", "Data", context="Data de naixement")])
+    assert plan_templates(plan).get("d") != "{today|date:%d/%m/%Y}"
+
+
+def test_sex_radio_with_unrelated_options_is_not_preset(no_llm):
+    plan = mapping.propose_fill_plan(FORM, [F("sexe", "Sexe", "radio", options=["Sí", "No"])])
+    assert all(not (i.template or "").startswith("{identitat.sexe|map") for i in plan.items)
+
+
+def test_doc_type_needs_matching_options(no_llm):
+    plan = mapping.propose_fill_plan(FORM, [F("t", "Tipus de document", "select", options=["NIF", "Passaport"])])
+    assert plan.items == []
+
+
+def test_missing_keys_and_missing_use_required_keys_only(no_llm):
+    seed([{"key": "identitat.primer_cognom", "value": "Puig"}, {"key": "identitat.data_naixement", "value": "1985-03-21", "value_type": "date"}])
+    plan = mapping.propose_fill_plan(FORM, [F("cognoms", "Cognoms"), F("nc", "Nom i cognoms"), F("major", "Major d'edat", "checkbox")])
+    assert plan.missing_keys == {
+        "cognoms": ["identitat.segon_cognom"],
+        "nc": ["identitat.nom", "identitat.segon_cognom"],
+    }
+    assert plan.missing == ["nc"]  # cognoms only lacks the optional second surname
+
+
+def test_llm_templates_are_validated(fake_llm):
+    fields = [
+        F("A", "Camp 1", context="Nom i primer cognom"),
+        F("B", "Camp 2"),
+        F("C", "Camp 3"),
+        F("D", "Accepto", "checkbox"),
+        F("E", "Camp 5"),
+    ]
+    reply = {"items": [
+        {"field_id": "A", "template": "{identitat.nom} {identitat.primer_cognom}", "confidence": 0.9},
+        {"field_id": "B", "template": "{identitat.nom|eval}", "confidence": 0.9},  # unknown filter
+        {"field_id": "C", "template": "{made.up} {identitat.nom}", "confidence": 0.9},  # unknown key
+        {"field_id": "D", "template": "{identitat.nom|upper}", "confidence": 0.9},  # checkbox needs a boolean
+        {"field_id": "E", "template": "{contacte.telefon}", "confidence": 0.9},  # plain key as template
+    ]}
+    fake_llm(json.dumps(reply))
+    plan = mapping.propose_fill_plan(FORM, fields)
+    assert plan_templates(plan) == {"A": "{identitat.nom} {identitat.primer_cognom}", "E": "{contacte.telefon}"}
+    e = next(i for i in plan.items if i.field_id == "E")
+    assert (e.vault_key, e.template) == ("contacte.telefon", None)
+
+
+def test_composite_prompt_and_context_never_hold_values(fake_llm):
+    """Privacy (#74): neither the mapping prompt nor the agent's fill context carry a value."""
+    from app.schemas import FillContext
+
+    seed([
+        {"key": "identitat.primer_cognom", "value": SECRET},
+        {"key": "identitat.segon_cognom", "value": SECRET + "2"},
+        {"key": "banc.iban", "value": "ES91 2100 0418 4502 0005 1332"},
+    ])
+    fake = fake_llm('{"items": []}')
+    plan = mapping.propose_fill_plan(FORM, COMPOSITE_FIELDS)
+    ctx = FillContext.from_plan(COMPOSITE_FIELDS, plan).model_dump_json()
+    prompt = json.dumps(fake.requests[0]["messages"], ensure_ascii=False)
+    for text in (prompt, ctx, plan.model_dump_json()):
+        assert SECRET not in text and "2100" not in text and "0418" not in text
+    assert '"template":"{identitat.primer_cognom} {identitat.segon_cognom?}"' in ctx

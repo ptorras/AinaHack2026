@@ -1,9 +1,12 @@
 """Mapping agent (D6): FormField[] + the vault key catalogue → FillPlan.
 
 Inputs to the model: field labels/context/options and key definitions (label, description). No
-values. Output is validated: unknown keys and fields are dropped. A deterministic exact matcher
-(field label = a key's label, description or alias, Catalan or Spanish) runs first, so the LLM
-only handles the leftovers (cheaper and more predictable).
+values. Output is validated: unknown keys and fields are dropped. Deterministic matchers run
+first, so the LLM only handles the leftovers (cheaper and more predictable): template presets for
+composite fields (#74: "Cognoms", split date or IBAN boxes, a sex radio, "Major d'edat"), then
+the exact matcher (field label = a key's label, description or alias, Catalan or Spanish).
+A field maps to a key or to a template over keys (app/forms/template.py); the LLM may answer
+either, and its templates are validated like any other output.
 
 Candidate keys are the whole catalogue (#84): seed keys and every key defined since. `FillPlan.items` holds every mapped field; `missing` holds the fields with no usable
 value: unmapped ones, plus mapped ones whose key has no entry, no value, or an expired one. Those
@@ -21,6 +24,7 @@ from datetime import date
 
 from pydantic import BaseModel, Field, ValidationError
 
+from app.forms import template as tpl
 from app.schemas import FillPlan, FillPlanItem, FormField, FormRef, ValueType
 from app.vault.keys import normalise
 
@@ -87,12 +91,132 @@ def _match_exact(fields: list[FormField], keys: dict[str, _Key]) -> dict[str, st
     return out
 
 
+# --- Templates for composite fields (#74) ---------------------------------------------------
+# Deterministic presets, run before the exact matcher and the LLM. Matched on the normalised label;
+# the split-box presets also need the field's context (a "Dia" box only means the day of birth in a
+# birth-date section). Only templates whose keys are in the catalogue are used.
+
+_NAME = "{identitat.nom} {identitat.primer_cognom} {identitat.segon_cognom?}"
+_SURNAMES = "{identitat.primer_cognom} {identitat.segon_cognom?}"
+_DOC_TYPE = "{identitat.nif|doc_type}"
+
+_TEMPLATE_SYNONYMS: dict[str, str] = {
+    **dict.fromkeys(("cognoms", "apellidos", "cognoms de la persona sol licitant"), _SURNAMES),
+    **dict.fromkeys(
+        ("nom i cognoms", "nom complet", "nombre y apellidos", "nombre completo", "nom i cognoms o rao social"),
+        _NAME,
+    ),
+    **dict.fromkeys(("lloc i data", "lugar y fecha", "lloc data"), "{adreca.municipi}, {today|date:%d/%m/%Y}"),
+    **dict.fromkeys(
+        ("tipus d identificacio", "tipus de document", "tipus de document d identitat", "tipo de documento",
+         "tipo de identificacion", "tipus de document identificatiu"),
+        _DOC_TYPE,
+    ),
+    **dict.fromkeys(
+        ("num d identificacio", "numero d identificacio", "num de document", "numero de document",
+         "num document", "numero de documento", "num de identificacion", "numero de identificacion",
+         "document d identitat", "dni nie", "nif nie", "dni nif nie"),
+        "{identitat.nif}",
+    ),
+    **dict.fromkeys(("data", "fecha", "data de signatura", "data de la sol licitud"), "{today|date:%d/%m/%Y}"),
+}
+_DATE_PARTS = {"dia": "day", "dd": "day", "mes": "month", "mm": "month", "any": "year", "aaaa": "year", "ano": "year"}
+_BIRTH = ("naixement", "nacimiento")
+_IBAN_PARTS = {
+    "entitat": "entity", "entidad": "entity", "oficina": "office", "sucursal": "office",
+    "dc": "dc", "digit de control": "dc", "digits de control": "dc", "digito de control": "dc",
+    "compte": "account", "num de compte": "account", "numero de compte": "account",
+    "cuenta": "account", "numero de cuenta": "account",
+}
+_BANK = ("iban", "bancari", "bancaria", "banc", "compte", "cuenta")
+_ADULT = ("major d edat", "majoria d edat", "mayor de edad", "soc major d edat", "es major d edat")
+_SEX_LABELS = ("sexe", "sexo", "genere", "genero")
+# The vault's sexe value (free text) → which option group it belongs to. Single letters are only
+# read on the form's side, and M is left out: Mujer or Masculí.
+_FEMALE = ("dona", "mujer", "femeni", "femenino", "femella", "f", "d")
+_MALE = ("home", "hombre", "masculi", "masculino", "h", "v")
+_VAULT_FEMALE = ("Dona", "Mujer", "Femení", "Femenino")
+_VAULT_MALE = ("Home", "Hombre", "Masculí", "Masculino")
+
+
+def _sex_map(options: list[str]) -> str | None:
+    """`{identitat.sexe|map:...}` onto this form's options, or None if they are not a sex choice."""
+    fem = [o for o in options if _norm(o) in _FEMALE]
+    male = [o for o in options if _norm(o) in _MALE]
+    if len(fem) != 1 or len(male) != 1 or any(c in o for o in (*fem, *male) for c in ",=:|{}"):
+        return None
+    pairs = [f"{v}={fem[0]}" for v in _VAULT_FEMALE] + [f"{v}={male[0]}" for v in _VAULT_MALE]
+    return "{identitat.sexe|map:" + ",".join(pairs) + "}"
+
+
+# Split boxes only count as such next to their siblings: a lone "Compte" box in a bank section
+# most likely wants the whole IBAN, not its last ten digits.
+_MIN_PARTS = {"date": 2, "iban": 3}
+
+
+def _preset(f: FormField) -> tuple[str, str | None] | None:
+    """(template, split-box group or None) for this field, from its label and context."""
+    label, ctx = _norm(f.label) or _norm(f.field_id), _norm(f.context)
+    if f.field_type in ("radio", "select") and f.options and label in _SEX_LABELS:
+        source = _sex_map(f.options)
+        return (source, None) if source else None
+    if f.field_type == "checkbox":
+        return ("{identitat.data_naixement|is_adult}", None) if label in _ADULT else None
+    if label in _DATE_PARTS and any(w in ctx or w in label for w in _BIRTH):
+        return f"{{identitat.data_naixement|{_DATE_PARTS[label]}}}", "date"
+    if label in _IBAN_PARTS and any(w in ctx for w in _BANK):
+        return f"{{banc.iban|iban:{_IBAN_PARTS[label]}}}", "iban"
+    source = _TEMPLATE_SYNONYMS.get(label)
+    if not source or ("{today" in source and any(w in ctx for w in _BIRTH)):
+        return None  # a "Data" box in a birth-date section is not today's date
+    return source, None
+
+
+def _fits(f: FormField, t: tpl.Template, keys: dict[str, _Key]) -> bool:
+    """Whether a valid template can fill this field: checkboxes need a boolean result, and
+    a doc_type result must be one of the field's options when it has any."""
+    if f.field_type == "file":
+        return False
+    if f.field_type == "checkbox":
+        return t.is_boolean or (t.single_key is not None and _compatible(f, keys[t.single_key].value_type))
+    if f.options and any(fl.name == "doc_type" for s in t.slots for fl in s.filters):
+        opts = {_norm(o) for o in f.options}
+        return {"dni", "nie"} <= opts
+    return True
+
+
+def _check_template(f: FormField, source: str, keys: dict[str, _Key]) -> tpl.Template | None:
+    try:
+        t = tpl.validate(source, keys)
+    except tpl.TemplateError as e:
+        log.info("mapping: template for %s dropped: %s", f.field_id, e)
+        return None
+    return t if _fits(f, t, keys) else None
+
+
+def _match_templates(fields: list[FormField], keys: dict[str, _Key]) -> dict[str, str]:
+    """field_id → template from the deterministic presets."""
+    found = {f.field_id: (f, p) for f in fields if (p := _preset(f))}
+    parts: dict[str, set[str]] = {}
+    for _, (source, group) in found.values():
+        if group:
+            parts.setdefault(group, set()).add(source)
+    out = {}
+    for fid, (f, (source, group)) in found.items():
+        if group and len(parts[group]) < _MIN_PARTS[group]:
+            continue
+        if t := _check_template(f, source, keys):
+            out[fid] = t.source
+    return out
+
+
 # --- LLM step -------------------------------------------------------------------------------
 
 
 class _LlmItem(BaseModel):
     field_id: str
     vault_key: str | None = Field(None, description="A key from the list, or null if none fits")
+    template: str | None = Field(None, description="Instead of vault_key: a template over keys (#74)")
     confidence: float = Field(1.0, description="0..1: how sure you are of this mapping")
 
 
@@ -110,11 +234,21 @@ the key describes; otherwise set it to null. A wrong key is much worse than null
 - Many fields have no key: declarations, signatures, remarks, counts, vehicle or company data, \
 data about other people. Use null for them.
 - `context` is nearby text (section title, help text) and often tells whose data a field is.
+- If a field needs several keys, part of one, or a reformatted value, set `template` instead of \
+vault_key. A template is text with {key} slots: {key?} marks a key that may be absent, and \
+filters follow a |. Filters: upper, lower, title, strip, digits, nospace, slice:a:b, \
+date:%d/%m/%Y, day, month, year, age, is_adult, map:A=X,B=Y (vault value → form option), \
+doc_type (DNI or NIE from the NIF), iban:entity|office|dc|account. {today} is today's date. \
+Examples: {identitat.primer_cognom} {identitat.segon_cognom?} · {identitat.data_naixement|year} \
+· {banc.iban|iban:office} · {adreca.municipi}, {today|date:%d/%m/%Y} · \
+{identitat.data_naixement|is_adult} (for a "major d'edat" checkbox). \
+Use a template only when it clearly fits; null is still better than a wrong answer.
 
 Answer with one JSON object only (no prose, no code fences, do not repeat the input or a \
 schema), shaped like this example:
 {"items": [{"field_id": "nom", "vault_key": "identitat.nom", "confidence": 0.95}, \
-{"field_id": "observacions", "vault_key": null, "confidence": 0.9}]}
+{"field_id": "cognoms", "template": "{identitat.primer_cognom} {identitat.segon_cognom?}", \
+"confidence": 0.9}, {"field_id": "observacions", "vault_key": null, "confidence": 0.9}]}
 """
 
 
@@ -167,6 +301,7 @@ LLM_BATCH = 25  # leftover fields per call, run in parallel: one call for 100 fi
 
 
 def _match_llm(fields: list[FormField], keys: dict[str, _Key]) -> dict[str, tuple[str, float]]:
+    """field_id → (template source, confidence). A plain key comes back as "{key}"."""
     from app.agents import llm
     from app.config import get_settings
 
@@ -185,33 +320,44 @@ def _match_llm(fields: list[FormField], keys: dict[str, _Key]) -> dict[str, tupl
     by_id = {f.field_id: f for f in fields}
     out: dict[str, tuple[str, float]] = {}
     for it in items:
-        f, k = by_id.get(it.field_id), keys.get(it.vault_key)
+        f = by_id.get(it.field_id)
         conf = min(max(it.confidence, 0.0), 1.0)
-        if f is None or k is None or it.field_id in out:  # null, unknown or duplicate
+        if f is None or it.field_id in out or conf < MIN_CONFIDENCE:  # unknown, duplicate, unsure
             continue
-        if conf < MIN_CONFIDENCE or not _compatible(f, k.value_type):
+        if it.template:
+            t = _check_template(f, it.template, keys)
+            if t is not None:
+                out[it.field_id] = (t.source, conf)
             continue
-        out[it.field_id] = (it.vault_key, conf)
+        k = keys.get(it.vault_key)
+        if k is None or not _compatible(f, k.value_type):  # null or unknown key
+            continue
+        out[it.field_id] = ("{" + k.key + "}", conf)
     return out
 
 
 def propose_fill_plan(form: FormRef, fields: list[FormField]) -> FillPlan:
     keys = _candidates()
-    exact = _match_exact(fields, keys)
-    leftovers = [f for f in fields if f.field_id not in exact and f.field_type != "file"]
-    guessed = _match_llm(leftovers, keys)
+    chosen: dict[str, tuple[str, float]] = {f: (t, 1.0) for f, t in _match_templates(fields, keys).items()}
+    rest = [f for f in fields if f.field_id not in chosen]
+    chosen |= {f: ("{" + k + "}", 1.0) for f, k in _match_exact(rest, keys).items()}
+    leftovers = [f for f in fields if f.field_id not in chosen and f.field_type != "file"]
+    chosen |= _match_llm(leftovers, keys)
 
     items: list[FillPlanItem] = []
     missing: list[str] = []
+    missing_keys: dict[str, list[str]] = {}
     for f in fields:
-        if f.field_id in exact:
-            key, conf = exact[f.field_id], 1.0
-        elif f.field_id in guessed:
-            key, conf = guessed[f.field_id]
-        else:
+        if f.field_id not in chosen:
             missing.append(f.field_id)
             continue
-        items.append(FillPlanItem(field_id=f.field_id, vault_key=key, confidence=conf))
-        if not keys[key].has_entry:
+        source, conf = chosen[f.field_id]
+        item = FillPlanItem(field_id=f.field_id, template=source, confidence=conf)
+        items.append(item)
+        t = tpl.parse(source)
+        absent = [k for k in t.keys if not keys[k].has_entry]
+        if absent:
+            missing_keys[f.field_id] = absent
+        if any(k in absent for k in t.required_keys):
             missing.append(f.field_id)
-    return FillPlan(form=form, items=items, missing=missing)
+    return FillPlan(form=form, items=items, missing=missing, missing_keys=missing_keys)
