@@ -7,7 +7,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { api } from "../../api/client";
 import type { FillFieldStatus, FormField, FormRef, VaultKeyMeta } from "../../api/types";
 import { t } from "../../i18n/ca";
-import { fieldStatus, pendingFields, useWorkspace } from "../../state/workspace";
+import { fieldStatus, fillContext, pendingFields, useWorkspace } from "../../state/workspace";
 import type { PdfForm } from "../../../../shared/pdf-fill/pdf-fill";
 import { RevealCell } from "../vault/EntryTable";
 import { DataGroup, DataRow } from "./DataRow";
@@ -77,6 +77,7 @@ export function FillPanel({
       .then((p) => {
         if (cancelled) return;
         startFill(form, fields, p);
+        guide();
         // Explanations may have arrived first: apply them once the session exists.
         setExplaining(true);
         return help.then(({ explanations }) => !cancelled && setExplanations(explanations));
@@ -87,6 +88,15 @@ export function FillPanel({
       cancelled = true;
     };
   }, [form.ref, fields]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // The chat's opening guide to the blanks (#69), once per form. Value-free: statuses only.
+  function guide() {
+    const s = useWorkspace.getState();
+    if (!s.fill || s.fill.form.ref !== form.ref || s.fill.guided) return;
+    shared(`overview|${form.ref}|${fields.length}`, () =>
+      api.forms.overview({ fill: fillContext(s.fill!), procedure_title: title }),
+    ).then((ov) => useWorkspace.getState().guideFill(form.ref, ov), () => {}); // the panel works without it
+  }
 
   // Key metadata, to reveal vault values on autofill rows (fails quietly while the vault is locked).
   useEffect(() => {
@@ -208,7 +218,14 @@ function FieldRow({
           <span>{t.fillNewData}</span>
         )
       }
-      badges={<span className={`map-status ${STATUS_CLASS[status]}`}>{STATUS_LABEL[status]}</span>}
+      badges={
+        <>
+          <span className={`map-status ${STATUS_CLASS[status]}`}>{STATUS_LABEL[status]}</span>
+          {fill.optional.includes(id) && (status === "missing_value" || status === "unmapped") && (
+            <span className="map-status map-skipped">{t.fillMaybeOptional}</span>
+          )}
+        </>
+      }
       actions={
         <>
           {pdfForm && (

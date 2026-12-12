@@ -149,8 +149,8 @@ def _message(groups: list[FillGroup], optional: list[str], labels: dict[str, str
     n = sum(len(g.field_ids) for g in groups)
     if n == 0:
         return (
-            "Tots els camps del formulari ja tenen valor. Revisa'l i, quan estigui bé, dona el "
-            "consentiment per emplenar-lo."
+            "Tots els camps del formulari ja tenen valor. Revisa'l i, quan estigui bé, "
+            "descarrega'l o envia'l."
         )
     camps = "1 camp" if n == 1 else f"{n} camps"
     head = f"Falten {camps}" + (f" en {len(groups)} blocs" if len(groups) > 1 else "") + "."

@@ -177,6 +177,15 @@ export function ChatPanel() {
               <ProcedureLinks procedures={m.procedures} onOpen={(id) => state.applyActions([{ type: "select_procedure", payload: { procedure_id: id } }])} />
             )}
             {(m as DemoMessage).demo && <DemoCards procedures={(m as DemoMessage).demo!} />}
+            {m.gotoGroups && m.gotoGroups.length > 0 && (
+              <div className="goto-groups">
+                {m.gotoGroups.map((g) => (
+                  <button key={g.title} className="goto" onClick={() => state.showFields(g.ids)}>
+                    ↗ {g.title}
+                  </button>
+                ))}
+              </div>
+            )}
             {m.goto && m.goto.length > 0 && (
               <div>
                 <button className="goto" onClick={() => state.showFields(m.goto!)}>↗ {t.chatGoTo}</button>

@@ -145,6 +145,9 @@ export const t = {
   fillAll: (n: number) => `Tots (${n})`,
   fillExplaining: "Preparant una explicació de cada camp…",
   fillNothingPending: "No queda res per omplir. 🎉",
+  fillComplete:
+    "Ja tens tots els camps necessaris. Revisa el formulari i, quan estigui bé, descarrega'l o envia'l.",
+  fillMaybeOptional: "potser opcional",
   fillSkip: "Omet",
   vaultOther: "Altres",
   fillChoose: "Tria…",

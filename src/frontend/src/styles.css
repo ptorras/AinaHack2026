@@ -154,6 +154,7 @@ button.demo-button { cursor: pointer; font: inherit; }
 .fill-filter button:last-child { border-radius: 0 6px 6px 0; border-left: 0; }
 .fill-filter button[aria-selected="true"] { background: #eef; font-weight: 600; }
 .msg button.goto { margin-top: 6px; }
+.msg .goto-groups { display: flex; flex-wrap: wrap; gap: 6px; }
 
 /* "?" question block about one field (#80) */
 .ask-block-head { display: flex; align-items: center; gap: 8px; justify-content: space-between; background: #fff7e0; border: 1px solid #f0d58a; border-radius: 8px; padding: 6px 10px; }

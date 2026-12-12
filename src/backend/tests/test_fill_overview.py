@@ -138,7 +138,7 @@ def test_nothing_pending_needs_no_llm(fake):
     f = fake()
     done = FillContext(form=FORM, fields=[_field("nif", "autofill"), _field("tel", "answered")])
     ov = fill_overview.overview(done)
-    assert ov.groups == [] and "consentiment" in ov.message and not f.requests
+    assert ov.groups == [] and "Revisa" in ov.message and not f.requests
 
 
 def test_route_never_sends_values_to_the_model(fake):
