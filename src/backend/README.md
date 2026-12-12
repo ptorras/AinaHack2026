@@ -5,7 +5,15 @@ contracts: [design/architecture.md](../../design/architecture.md).
 
 ```bash
 cp .env.example .env          # add LLM_API_KEY
-uv sync                       # add --extra office for DOCX/XLSX filling
+uv sync --inexact --extra pii --extra office   # what `make setup` runs
+```
+
+Optional extras: `pii` is the local anonymiser model that reads documents into the vault
+(transformers + torch; without it, reading a document's text is refused unless `PII_MODEL=` is
+empty), `office` fills Word and Excel forms. `--inexact` keeps extras already installed: a plain
+`uv sync` removes them.
+
+```bash
 uv run python -m app.catalogue.ingest   # load the bundled GenCat catalogue (app/catalogue/data)
 uv run python -m app.catalogue.embed    # optional: embed the procedures for hybrid search (~5 min)
 uv run python -m app.catalogue.eval_search   # search quality (R@5, R@10, MRR); --compare: BM25 vs hybrid

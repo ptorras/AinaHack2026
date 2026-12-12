@@ -53,7 +53,7 @@ def test_a_scan_has_no_text():
 
 
 def test_endpoint_reads_a_stored_pdf(fake_llm):  # noqa: F811
-    fake_llm(reply(("[DNI_1]", "DNI", "text", "")))
+    llm = fake_llm(reply(("[DNI_1]", "DNI", "text", "")))
     w = PdfWriter()
     w.add_blank_page(200, 200)
     buf = io.BytesIO()
@@ -69,6 +69,15 @@ def test_endpoint_reads_a_stored_pdf(fake_llm):  # noqa: F811
         r = c.post(f"/api/vault/documents/{doc['id']}/read-text")
         assert r.status_code == 200, r.text
         assert r.json()["values"] == {"[DNI_1]": "47823156K"}
+        # The local model can't be loaded: refused with how to fix it, nothing sent to the LLM.
+        def missing(_text):
+            raise anonymiser.ModelUnavailable("Falta el model local d'anonimització: make setup")
+
+        mp.setattr(anonymiser, "model_spans", missing)
+        sent = len(llm.requests)
+        r = c.post(f"/api/vault/documents/{doc['id']}/read-text")
+        assert r.status_code == 503 and "make setup" in r.json()["detail"]
+        assert len(llm.requests) == sent
 
 
 def test_types_and_honorifics(fake_llm, monkeypatch):  # noqa: F811
