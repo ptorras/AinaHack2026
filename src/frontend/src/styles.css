@@ -1,4 +1,7 @@
-* { box-sizing: border-box; }
+/* App base styles stay out of pdf.js' DOM (.pdfViewer): its page box assumes content-box (a
+   border-box .page shrinks the canvas under the field layer, #180) and its form fields bring their
+   own sizing. :where() keeps each selector's specificity unchanged. */
+*:where(:not(.pdfViewer, .pdfViewer *)) { box-sizing: border-box; }
 body { margin: 0; font-family: system-ui, sans-serif; color: #1d1d1f; }
 /* Tràmit tabs (#142) above the layout. */
 .app { display: flex; flex-direction: column; height: 100vh; overflow: hidden; }
@@ -42,7 +45,7 @@ body { margin: 0; font-family: system-ui, sans-serif; color: #1d1d1f; }
 .msg-assistant { align-self: flex-start; background: #f2f2f2; }
 .hint { color: #666; }
 .msg-note { display: block; margin-top: 4px; font-size: 0.75rem; color: #666; white-space: normal; }
-input { width: 100%; padding: 8px; border: 1px solid #ccc; border-radius: 6px; font: inherit; }
+input:where(:not(.pdfViewer *)) { width: 100%; padding: 8px; border: 1px solid #ccc; border-radius: 6px; font: inherit; }
 .browser { min-height: 100%; display: flex; flex-direction: column; }
 /* Landing (#149): the empty workspace points at the chat on the right. */
 .landing { flex: 1; display: flex; align-items: center; justify-content: flex-end; gap: 32px; padding: 24px 8px 24px 24px; }
@@ -87,12 +90,12 @@ button.link { border: none; background: none; padding: 0; color: #3b4bd8; text-d
 .error { color: #b00020; }
 table { width: 100%; border-collapse: collapse; }
 th, td { text-align: left; padding: 6px; border-bottom: 1px solid #eee; }
-button { font: inherit; padding: 4px 10px; border: 1px solid #ccc; border-radius: 6px; background: #fff; cursor: pointer; }
+button:where(:not(.pdfViewer *)) { font: inherit; padding: 4px 10px; border: 1px solid #ccc; border-radius: 6px; background: #fff; cursor: pointer; }
 button:disabled { opacity: .5; cursor: default; }
 button.primary { background: #3b4bd8; border-color: #3b4bd8; color: #fff; }
 button.danger { color: #b00020; }
-select, textarea { padding: 6px 8px; border: 1px solid #ccc; border-radius: 6px; font: inherit; background: #fff; }
-textarea { width: 100%; resize: vertical; }
+:is(select, textarea):where(:not(.pdfViewer *)) { padding: 6px 8px; border: 1px solid #ccc; border-radius: 6px; font: inherit; background: #fff; }
+textarea:where(:not(.pdfViewer *)) { width: 100%; resize: vertical; }
 code { font-size: .9em; }
 .card { border: 1px solid #ddd; border-radius: 10px; padding: 16px; background: #fff; }
 .vault { display: flex; flex-direction: column; gap: 10px; }
