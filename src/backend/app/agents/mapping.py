@@ -278,16 +278,23 @@ def _ask_llm(fields: list[FormField], keys: dict[str, _Key]) -> _LlmPlan | None:
     from app.agents import llm
 
     messages = _prompt(fields, keys)
+    key = llm.prompt_key(llm.chat_model(), messages)
+    if (hit := llm.cached_answer(key)) is not None:
+        try:
+            return _parse(hit)
+        except (ValidationError, ValueError):
+            pass  # an answer an older parser accepted: ask again
     for attempt in range(2):
         resp = llm.client().chat.completions.create(
             model=llm.chat_model(),
             messages=messages,
             temperature=0,
             reasoning_effort="none",
+            timeout=llm.PANEL_TIMEOUT_S,
         )
         content = resp.choices[0].message.content or ""
         try:
-            return _parse(content)
+            out = _parse(content)
         except (ValidationError, ValueError) as e:
             log.warning("mapping: invalid LLM output (attempt %d): %s", attempt + 1, e)
             messages = [
@@ -295,6 +302,9 @@ def _ask_llm(fields: list[FormField], keys: dict[str, _Key]) -> _LlmPlan | None:
                 {"role": "assistant", "content": content},
                 {"role": "user", "content": f"Invalid JSON for the schema: {e}. Answer again."},
             ]
+        else:
+            llm.remember_answer(key, content)
+            return out
     return None
 
 
