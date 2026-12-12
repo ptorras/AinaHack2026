@@ -3,7 +3,7 @@
 BACKEND := src/backend
 FRONTEND := src/frontend
 
-.PHONY: help setup dev dev-mock backend frontend mock-form ingest embed-catalogue eval-search eval-finder vault-snapshot test lint build clean
+.PHONY: help setup dev dev-mock backend frontend mock-form ingest embed-catalogue eval-search eval-finder vault-snapshot test lint land build clean
 
 help: ## Show this help
 	@grep -E '^[a-z-]+:.*## ' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*## "}; {printf "  \033[36m%-10s\033[0m %s\n", $$1, $$2}'
@@ -50,6 +50,9 @@ test: ## Backend tests
 lint: ## Ruff + TypeScript type-check
 	cd $(BACKEND) && uv run ruff check app tests
 	cd $(FRONTEND) && npm run typecheck
+
+land: ## Update PR with main, test, lint and merge it (make land PR=123); see scripts/land.sh
+	scripts/land.sh $(PR)
 
 build: ## Production build of the frontend
 	cd $(FRONTEND) && npm run build
