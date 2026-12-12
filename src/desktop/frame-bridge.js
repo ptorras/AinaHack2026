@@ -6,7 +6,8 @@ const path = require("path");
 const { ipcMain } = require("electron");
 const { isEmbedHost } = require("./embed");
 
-const SCRIPT = fs.readFileSync(path.join(__dirname, "frame-form.js"), "utf8");
+// Shared with the browser extension, which injects the same file into the web view's frame (#179).
+const SCRIPT = fs.readFileSync(path.join(__dirname, "..", "extension", "frame-form.js"), "utf8");
 const METHODS = new Set(["collectFields", "applyValues", "undo", "readValues", "focusField", "markFields", "drain"]);
 
 function embedFrames(webContents) {

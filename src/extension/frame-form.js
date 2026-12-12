@@ -1,10 +1,12 @@
-// Injected by main.js into an official site's frame inside the app (#116), to read and fill its form.
+// Injected into the official site's frame inside the app's web view, to read and fill its form: by
+// the desktop app (src/desktop/frame-bridge.js, #116) and by this extension in a plain browser
+// (frame-bridge.js here, #179). One file for both.
 // Same job and field shape as the extension's content.js (FormHost, src/shared/form-host.d.ts in
 // #104), plus what GenCat's pages need: their forms are web components, so this walks shadow roots.
 //
 // It describes the controls (labels, names, nearby text) and NEVER reports their values to the
 // agent: readValues() goes back to the app's trusted side only. Safe to inject more than once.
-// Exposed as window.__ainaDesktopForm; main.js calls its methods with executeJavaScript.
+// Exposed as window.__ainaDesktopForm; both bridges call its methods there.
 (() => {
   if (window.__ainaDesktopForm) return;
 

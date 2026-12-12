@@ -18,7 +18,7 @@ On the form page, **Emplena amb les meves dades** (the blue button, as in the PD
 
 - `preload.js` gives the app's own page (never the site's frames) `window.ainaDesktop.frameCall(method, args)`.
 - `frame-bridge.js` (main process) only answers the app's top-level page, finds the official site's frame (the one with most fields), injects `frame-form.js` and runs the method there.
-- `frame-form.js` is the extension's `content.js` logic (same `FormField` shape and `FormHost` methods: collectFields, applyValues with merge, undo, readValues, focusField) plus shadow DOM: GenCat's forms are web components. The user's own edits are queued as `{event, fieldId}` and drained by the app; values are read back only on the app's trusted side.
+- `frame-form.js` (in `src/extension/`, shared with the browser extension, #179) is the extension's `content.js` logic (same `FormField` shape and `FormHost` methods: collectFields, applyValues with merge, undo, readValues, focusField) plus shadow DOM: GenCat's forms are web components. The user's own edits are queued as `{event, fieldId}` and drained by the app; values are read back only on the app's trusted side.
 - When the site moves to its next page, the next call reports `fresh` and the Workspace collects the fields again.
 - `AINA_EMBED_HOSTS=localhost make desktop` lets local test pages behave like official sites.
 
