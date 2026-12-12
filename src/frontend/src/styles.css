@@ -63,6 +63,7 @@ label.check input { width: auto; }
 
 /* TEMPORARY demo answer (#50) */
 .chat-header { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.chat-scope { color: #666; margin-right: auto; }
 .demo-trigger { border: 1px dashed #999; background: #fffbe6; border-radius: 6px; padding: 4px 8px; cursor: pointer; }
 .demo-cards { display: flex; flex-direction: column; gap: 8px; margin-top: 8px; white-space: normal; }
 .demo-card { background: #fff; border: 1px solid #ddd; border-radius: 8px; padding: 8px; display: flex; flex-direction: column; gap: 4px; }

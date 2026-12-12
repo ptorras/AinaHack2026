@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import { api } from "../../api/client";
 import { t } from "../../i18n/ca";
-import { useWorkspace, visibleMessages } from "../../state/workspace";
+import { fieldThreadKey, threadKey, threadMessages, useWorkspace } from "../../state/workspace";
 import { DemoCards } from "../demo/DemoCards";
 import { demoAnswer, demoQuestion, type DemoMessage } from "../demo/demoAnswer";
 
@@ -13,8 +13,11 @@ export function ChatPanel() {
   const [busy, setBusy] = useState(false);
   const askField = state.askField;
   const askedField = askField ? state.fill?.fields.find((f) => f.field_id === askField) : undefined;
-  // In a "?" block (#80) only that field's turns are shown; otherwise the usual step-filtered chat.
-  const messages = askField ? state.messages.filter((m) => m.field_id === askField) : visibleMessages(state);
+  // Scoped threads (#20): the main chat shows, and sends, only the open thread. In a "?" block
+  // (#80) only that field's turns are shown.
+  const thread = threadKey(state);
+  const scope = thread.split(":")[0];
+  const messages = askField ? state.messages.filter((m) => m.field_id === askField) : threadMessages(state);
   const list = useRef<HTMLDivElement>(null);
   const atBottom = useRef(true); // was the user at the bottom before the latest render?
 
@@ -32,12 +35,13 @@ export function ChatPanel() {
     const content = draft.trim();
     if (!content) return;
     if (askField && askedField && state.fill) return sendFieldQuestion(content);
-    const tag = { procedure_id: state.procedureId, step_id: state.stepId };
+    // Tag with the thread at send time: the reply belongs here even if its actions move the user.
+    const tag = { procedure_id: state.procedureId, step_id: state.stepId, thread };
     state.addMessage({ role: "user", content, ...tag });
     setDraft("");
     setBusy(true);
     try {
-      const history = messages.map(({ role, content, procedure_id, step_id }) => ({ role, content, procedure_id, step_id }));
+      const history = messages.map(({ role, content }) => ({ role, content }));
       const res = await api.chat({ message: content, context: state.context(), history });
       state.addMessage({ ...tag, ...res.message });
       state.applyActions(res.ui_actions);
@@ -52,7 +56,7 @@ export function ChatPanel() {
   async function sendFieldQuestion(question: string) {
     const fill = state.fill!;
     const field = askedField!;
-    const tag = { procedure_id: state.procedureId, step_id: state.stepId, field_id: field.field_id };
+    const tag = { procedure_id: state.procedureId, step_id: state.stepId, field_id: field.field_id, thread: fieldThreadKey(state, field.field_id) };
     const history = messages.map(({ role, content }) => ({ role, content }));
     state.addMessage({ role: "user", content: question, ...tag });
     setDraft("");
@@ -86,6 +90,7 @@ export function ChatPanel() {
     <div className="chat-panel">
       <div className="chat-header">
         <h2>{t.chatTitle}</h2>
+        {!askedField && <small className="chat-scope">{t.threadLabel[scope]}</small>}
         <button className="demo-trigger" onClick={demo} title="Resposta de prova (temporal)">
           🧪 Demo
         </button>
@@ -97,6 +102,7 @@ export function ChatPanel() {
         </div>
       )}
       <div className={`messages${askedField ? " ask-block" : ""}`} ref={list} onScroll={onScroll}>
+        {!askedField && messages.length === 0 && <div className="msg msg-assistant">{t.threadGreeting[scope]}</div>}
         {messages.map((m, i) => (
           <div key={i} className={`msg msg-${m.role}`}>
             {m.content}

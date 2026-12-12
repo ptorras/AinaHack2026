@@ -5,6 +5,17 @@ export const t = {
   tabVault: "Dipòsit de Dades",
   chatTitle: "Parla amb l'Agent",
   chatPlaceholder: "Escriu la teva pregunta…",
+  // Scoped threads (#20): shown (not sent to the agent) when a thread has no messages yet.
+  threadGreeting: {
+    discovery: "Explica'm què necessites fer i et busco el tràmit adequat.",
+    procedure: "Ara parlem d'aquest tràmit: pregunta'm pels passos, els requisits o els formularis.",
+    fill: "Ara t'ajudo a emplenar aquest formulari. Les dades van al panell, no al xat.",
+  } as Record<string, string>,
+  threadLabel: {
+    discovery: "Cerca de tràmits",
+    procedure: "Tràmit obert",
+    fill: "Emplenant formulari",
+  } as Record<string, string>,
   chatNoPersonalData: "No escriguis dades personals al xat: l'agent te les demanarà de forma segura.",
   searchPlaceholder: "Què vols fer? (p. ex. demanar una beca)",
   selectProcedure: "Selecciona un tràmit per veure'n els passos.",

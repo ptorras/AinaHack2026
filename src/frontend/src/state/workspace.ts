@@ -168,7 +168,8 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
   selectStep: (stepId) => set({ stepId }),
   setFilters: (filters) => set({ filters }),
   setCase: (caseId) => set({ caseId }),
-  addMessage: (m) => set((s) => ({ messages: [...s.messages, m] })),
+  // Untagged messages belong to the thread open right now (#20).
+  addMessage: (m) => set((s) => ({ messages: [...s.messages, { ...m, thread: m.thread ?? threadKey(s) }] })),
   setPendingFill: (pendingFill) => set({ pendingFill }),
   openPdf: (pdf) => set({ pdf, pdfForm: null, mapping: null, ...NO_FILL, tab: "workspace" }),
   closePdf: () => set({ pdf: null, pdfForm: null, ...NO_FILL }),
@@ -291,6 +292,11 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
         case "open_fill":
           s.setPendingFill({ type: a.type, ...p });
           break;
+        case "leave_scope":
+          // #20: out of the fill (back to its procedure), or out of the procedure too.
+          set({ pdf: null, pdfForm: null, mapping: null, pendingFill: null, ...NO_FILL });
+          if (p.to === "discovery") s.selectProcedure(null);
+          break;
         case "request_missing_value": {
           // The answers go in the fill panel (#79): the chat only points there.
           const req = p as unknown as MissingValueRequest;
@@ -311,10 +317,24 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
 }));
 
 /** Messages shown in the chat: those of the current procedure/step, plus untagged ones. */
-export function visibleMessages(s: Pick<WorkspaceState, "messages" | "procedureId" | "stepId">) {
-  return s.messages.filter(
-    (m) =>
-      !m.procedure_id ||
-      (m.procedure_id === s.procedureId && (!m.step_id || !s.stepId || m.step_id === s.stepId)),
-  );
+/**
+ * The conversation thread open right now (#20 📐 DECISION). Mirrors chat.scope_of in the backend:
+ * a form being filled → fill:<ref>, else an open procedure → proc:<id>, else discovery. Each thread
+ * keeps its own history, and only it is shown and sent to /chat. The "?" field block (#80) is a
+ * fourth kind, field:<ref>#<field_id>, served by /forms/ask.
+ */
+export function threadKey(s: Pick<WorkspaceState, "fill" | "procedureId">): string {
+  if (s.fill) return `fill:${s.fill.form.ref}`;
+  if (s.procedureId) return `proc:${s.procedureId}`;
+  return "discovery";
+}
+
+export function fieldThreadKey(s: Pick<WorkspaceState, "fill">, fieldId: string): string {
+  return `field:${s.fill?.form.ref ?? ""}#${fieldId}`;
+}
+
+/** Messages of the open thread (main chat; the "?" block filters on field_id instead). */
+export function threadMessages(s: Pick<WorkspaceState, "messages" | "fill" | "procedureId">) {
+  const key = threadKey(s);
+  return s.messages.filter((m) => m.thread === key && !m.field_id);
 }
