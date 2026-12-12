@@ -189,7 +189,8 @@ class VaultKeyMeta(BaseModel):
     created_at: datetime
     expires_at: date | None = None
     # Read side stays a plain string, so entries written before #83 (`doc:N`, `case:N`) still load.
-    source: str | None = Field(None, description="Provenance: manual | snapshot | form")
+    source: str | None = Field(None, description="Provenance: manual | snapshot | form | document")
+    source_document_id: int | None = Field(None, description="The stored document, when source = document")
     has_value: bool = True
 
 
@@ -208,7 +209,7 @@ class VaultKeyStatus(BaseModel):
     expires_at: date | None = None
 
 
-EntrySource = Literal["manual", "snapshot", "form"]  # app.vault.keys.ENTRY_SOURCES
+EntrySource = Literal["manual", "snapshot", "form", "document"]  # app.vault.keys.ENTRY_SOURCES
 
 
 KeyOrigin = Literal["seed", "user", "snapshot"]
@@ -236,8 +237,6 @@ class VaultKeyCreate(BaseModel):
     def _valid_key(self) -> VaultKeyCreate:
         from app.vault.keys import key_error
 
-        if self.value_type == ValueType.FILE:
-            raise ValueError("Encara no es poden desar fitxers al dipòsit")
         if (error := key_error(self.key)) is not None:
             raise ValueError(error)
         return self
@@ -311,9 +310,18 @@ class VaultEntryWrite(BaseModel):
     value: str
     expires_at: date | None = None
     source: EntrySource = "manual"
+    source_document_id: int | None = Field(
+        None, description="The stored document the value was read from; required when source = document"
+    )
     define: VaultKeyCreate | None = Field(
         None, description="Define the key in the same call when it does not exist yet"
     )
+
+    @model_validator(mode="after")
+    def _document_source(self) -> VaultEntryWrite:
+        if (self.source == "document") != (self.source_document_id is not None):
+            raise ValueError("source_document_id va amb source = document, i només amb aquest")
+        return self
 
     @field_validator("key")
     @classmethod
@@ -674,3 +682,22 @@ class ChatResponse(BaseModel):
     ui_actions: list[UIAction] = Field(default_factory=list)
     scope: ChatScope = ChatScope.DISCOVERY
     redacted: bool = Field(False, description="True if personal data was stripped from input")
+
+
+# --------------------------------------------------------------------------- vault documents
+
+DocumentKind = Literal["upload", "filled_form"]
+
+
+class VaultDocumentMeta(BaseModel):
+    """A stored document (#67). Nothing here is secret: the bytes are encrypted on disk, and the
+    title comes from public data (a form's catalogue title, a key label), never a filename."""
+
+    id: int
+    kind: DocumentKind
+    mime_type: str = Field(..., examples=["application/pdf"])
+    size: int = Field(..., description="Bytes, before encryption")
+    title: str = ""
+    procedure_id: str | None = None
+    created_at: datetime
+    download_name: str = Field(..., description="File name the download is served under")

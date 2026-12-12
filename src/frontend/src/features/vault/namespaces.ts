@@ -15,6 +15,7 @@ export const NAMESPACES: Record<string, string> = {
   banc: "Banc",
   vehicle: "Vehicle",
   habitatge: "Habitatge",
+  documents: "Documents",
   altres: "Altres",
 };
 

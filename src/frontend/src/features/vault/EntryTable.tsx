@@ -6,28 +6,28 @@ import { ApiError, api } from "../../api/client";
 import type { EntrySource, VaultKeyMeta } from "../../api/types";
 import { t } from "../../i18n/ca";
 import { DataGroup, DataRow } from "../fill/DataRow";
+import { downloadDocument } from "./DocumentsPanel";
 import { expiryState } from "./expiry";
 import { byNamespace, namespaceOf } from "./namespaces";
 
 const REVEAL_MS = 10_000;
 
-export function EntryTable({ entries, onEdit, onMerge, onChanged, onLocked }: {
+/** The vault search (lower-cased query) and the expiry filter, applied to one entry. */
+export function entryMatches(e: VaultKeyMeta, q: string, onlyExpiring: boolean): boolean {
+  return (!onlyExpiring || expiryState(e.expires_at) !== null) &&
+    (!q || [e.key, e.label, e.description, sourceLabel(e.source), namespaceOf(e.key)].some((f) => f.toLowerCase().includes(q)));
+}
+
+/** `entries`: already filtered by the vault search; `filtered` says whether a filter is on. */
+export function EntryTable({ entries, filtered, onEdit, onMerge, onChanged, onLocked }: {
   entries: VaultKeyMeta[];
+  filtered: boolean;
   onEdit: (e: VaultKeyMeta) => void;
   onMerge: (e: VaultKeyMeta) => void;
   onChanged: () => void;
   onLocked: () => void;
 }) {
-  const [query, setQuery] = useState("");
-  const [onlyExpiring, setOnlyExpiring] = useState(false);
-
-  const groups = useMemo(() => {
-    const q = query.trim().toLowerCase();
-    const filtered = entries.filter((e) =>
-      (!onlyExpiring || expiryState(e.expires_at) !== null) &&
-      (!q || [e.key, e.label, e.description, sourceLabel(e.source), namespaceOf(e.key)].some((f) => f.toLowerCase().includes(q))));
-    return byNamespace(filtered, (e) => e.key, (e) => e.label || e.key);
-  }, [entries, query, onlyExpiring]);
+  const groups = useMemo(() => byNamespace(entries, (e) => e.key, (e) => e.label || e.key), [entries]);
 
   async function remove(e: VaultKeyMeta) {
     if (!confirm(`${t.confirmRemove}\n\n${e.label || e.key}`)) return;
@@ -42,14 +42,6 @@ export function EntryTable({ entries, onEdit, onMerge, onChanged, onLocked }: {
 
   return (
     <>
-      <div className="toolbar">
-        <input className="grow" type="search" placeholder={t.filterPlaceholder} value={query}
-          onChange={(e) => setQuery(e.target.value)} />
-        <label className="check">
-          <input type="checkbox" checked={onlyExpiring} onChange={(e) => setOnlyExpiring(e.target.checked)} />
-          {t.onlyExpiring}
-        </label>
-      </div>
       <div className="vault-rows">
         {groups.map(([ns, rows]) => (
           <DataGroup key={ns} title={ns} count={rows.length}>
@@ -73,13 +65,15 @@ export function EntryTable({ entries, onEdit, onMerge, onChanged, onLocked }: {
                   </>
                 }
               >
-                <RevealCell id={e.id} onLocked={onLocked} />
+                {e.value_type === "file"
+                  ? <FileCell id={e.id} onLocked={onLocked} />
+                  : <RevealCell id={e.id} onLocked={onLocked} />}
               </DataRow>
             ))}
           </DataGroup>
         ))}
       </div>
-      {groups.length === 0 && <p className="hint">{entries.length ? t.noMatches : t.noEntries}</p>}
+      {groups.length === 0 && <p className="hint">{filtered ? t.noMatches : t.noEntries}</p>}
     </>
   );
 }
@@ -97,6 +91,7 @@ const SOURCE_LABELS: Record<EntrySource, string> = {
   manual: t.sourceManual,
   snapshot: t.sourceSnapshot,
   form: t.sourceForm,
+  document: t.sourceDocument,
 };
 
 export function sourceLabel(source?: string | null): string {
@@ -148,4 +143,19 @@ export function RevealCell({ id, onLocked }: { id: number; onLocked: () => void 
       <button onClick={() => setValue(null)}>{t.hide}</button>
     </span>
   );
+}
+
+/** A `file` entry (#67): its value is a stored document's id. Reading it is audited like any
+ * reveal; the file is then downloaded (audited too). */
+function FileCell({ id, onLocked }: { id: number; onLocked: () => void }) {
+  async function download() {
+    try {
+      const { value } = await api.vault.reveal(id);
+      await downloadDocument(Number(value), onLocked);
+    } catch (err) {
+      if (err instanceof ApiError && err.locked) onLocked();
+      else alert(String(err));
+    }
+  }
+  return <button onClick={() => void download()}>{t.documentDownload}</button>;
 }

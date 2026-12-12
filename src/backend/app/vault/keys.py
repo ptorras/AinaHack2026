@@ -22,6 +22,7 @@ NAMESPACES: tuple[str, ...] = (
     "banc",
     "vehicle",
     "habitatge",
+    "documents",  # `file` keys: scans, photos, certificates (#67)
     "altres",
 )
 
@@ -29,8 +30,9 @@ KEY_RE = re.compile(r"^([a-z][a-z0-9_]*)\.([a-z][a-z0-9_]*)$")
 MAX_KEY_LENGTH = 64
 
 # Where an entry's value came from. `form`: saved after filling a form (#72); it gets a case
-# reference once cases exist (#15). Documents come later (#31, #67).
-ENTRY_SOURCES: tuple[str, ...] = ("manual", "snapshot", "form")
+# reference once cases exist (#15). `document`: read from a stored document (#31), whose id is
+# in `source_document_id` (#67).
+ENTRY_SOURCES: tuple[str, ...] = ("manual", "snapshot", "form", "document")
 
 
 def key_error(key: str) -> str | None:

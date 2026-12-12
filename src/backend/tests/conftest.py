@@ -15,8 +15,10 @@ from app.db import AppSession, init_db
 from app.vault import consent, key_search
 from app.vault import session as vault_session
 from app.vault.catalog import seed
+from app.vault.documents import files_dir
 from app.vault.models import (
     AuditLog,
+    VaultDocument,
     VaultEntry,
     VaultKey,
     VaultKeyAlias,
@@ -31,9 +33,11 @@ def clean_vault():
     vault_session.lock()
     consent.clear()
     with AppSession() as db:
-        for model in (VaultEntry, VaultKeyAlias, VaultKeyVector, VaultKey, VaultMeta, AuditLog):
+        for model in (VaultEntry, VaultDocument, VaultKeyAlias, VaultKeyVector, VaultKey, VaultMeta, AuditLog):
             db.execute(delete(model))
         db.commit()
+    for f in files_dir().iterdir():
+        f.unlink()
     seed()
     key_search.reset()
     yield

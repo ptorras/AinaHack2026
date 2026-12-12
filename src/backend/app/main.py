@@ -12,6 +12,7 @@ from app.config import get_settings
 from app.db import init_db
 from app.vault import session as vault_session
 from app.vault.catalog import KeyCollision, KeyConflict, KeyNotFound, MetadataLeak
+from app.vault.documents import DocumentInUse, DocumentNotFound, InvalidDocument
 from app.vault.service import EntryExists, EntryNotFound, InvalidEntry
 from app.vault.session import VaultLocked
 
@@ -63,6 +64,12 @@ async def entry_not_found(_: Request, exc: EntryNotFound):
     return JSONResponse(status_code=404, content={"detail": "No s'ha trobat la dada"})
 
 
+@app.exception_handler(DocumentNotFound)
+async def document_not_found(_: Request, exc: DocumentNotFound):
+    return JSONResponse(status_code=404, content={"detail": "No s'ha trobat el document"})
+
+
+@app.exception_handler(DocumentInUse)
 @app.exception_handler(EntryExists)
 async def entry_exists(_: Request, exc: EntryExists):
     return JSONResponse(status_code=409, content={"detail": str(exc)})
@@ -86,6 +93,7 @@ async def key_conflict(_: Request, exc: KeyConflict):
 
 @app.exception_handler(MetadataLeak)
 @app.exception_handler(InvalidEntry)
+@app.exception_handler(InvalidDocument)
 async def invalid_metadata(_: Request, exc: ValueError):
     return JSONResponse(status_code=422, content={"detail": str(exc)})
 
