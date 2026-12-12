@@ -15,7 +15,7 @@ If you change a contract, update this file in the same PR and post a `📐 DECIS
 | D5 | Threat model | The LLM provider and the agent are untrusted with personal data. The local backend, the local UI and the user are trusted. Personal values never enter a prompt, a tool result, a log line or the chat history. |
 | D6 | Privacy-preserving fill | The agent sees only form field descriptors and vault key metadata. It returns a **mapping** `field_id → vault key`. Deterministic code resolves values, the user approves the full list in the UI, and code writes the values. |
 | D7 | Missing values | The agent **asks** for fields the vault could not fill (status `missing_value` or `unmapped` in `WorkspaceContext.fill`) in the chat, by calling `request_missing_values`. The user **answers** in the **fill panel** beside the form (one row per field, with an inline secure input), or by typing straight into the form; the chat only points to the panel ("Ves al camp"), it never has inputs (#76, #79). The value goes from the UI to the fill store, and to `/forms/fill` as `answers`. It never enters a prompt, a tool result or the chat history: the agent only sees the field's status change to `answered` or `skipped`. Saving answers to the vault is a separate step that the user confirms (#72). The agent is told to redirect users who type personal data in the chat, and the backend redacts obvious identifiers (DNI/NIE, IBAN, phone, email) from chat input before it reaches the model. Issues: #68, #69, #71, #72, #76–#80. |
-| D8 | Vault schema | Entries have a canonical dotted key from a shared taxonomy (`identity.nif`, `address.postal_code`…), a value type, provenance, and validity dates. The vault holds one individual's data, so each key appears at most once (no dependants or companies for now). Descriptions describe the key, never the value. |
+| D8 | Vault schema | Keys are an open catalogue (#84, [vault-keys.md](backend/vault-keys.md)): `vault_keys` holds definitions (Catalan id `namespace.nom` with a closed namespace list plus `altres`, label, description, value type, origin `seed`/`user`/`snapshot`, merges) and `vault_key_aliases` their Catalan/Spanish aliases. Seed keys load at startup. Entries need a defined key and carry the encrypted value, provenance (`manual`/`snapshot`/`form`) and validity dates. The vault holds one individual's data, so each key appears at most once (no dependants or companies for now). Labels, descriptions and aliases describe the key, never the value, and are linted for values before they are saved. |
 | D9 | Vault crypto | Master password → Argon2id → key that encrypts each value with AES-GCM. The vault is unlocked per session and locks automatically after inactivity. Every value release is written to an audit log (key, purpose, time; never the value). |
 | D10 | Chat ↔ Workspace sync | Every chat request carries the current `WorkspaceContext`. The agent changes the UI only through `ui_actions` returned alongside its reply. Messages are tagged with `procedure_id` and `step_id`, and the chat panel filters on them. |
 | D11 | Cases | A **case** is a user's instance of a procedure (selected modality, per-step status, filled documents). Cases are persisted so a procedure can be redone next year from the previous case. |
@@ -32,7 +32,7 @@ src/
 │       ├── api/        HTTP routers only: validation and wiring, no logic
 │       ├── catalogue/  GenCat ingest, procedure repository, procedure search, flow extraction
 │       ├── search/     hybrid search shared by catalogue and vault: BM25, API embeddings, RRF, rerank (D12)
-│       ├── vault/      crypto, storage, key taxonomy, consent and audit
+│       ├── vault/      crypto, storage, key catalogue, consent and audit
 │       ├── cases/      user procedure instances and step progress
 │       ├── forms/      field extraction and filling per format (pdf, docx, xlsx)
 │       ├── agents/     LLM client, tool registry, chat agent, mapping agent, redaction
@@ -62,7 +62,10 @@ Each package is owned by one area label (`area:vault`, `area:workspace`…). Pac
 | POST | `/vault/entries` | Create entry `VaultEntryWrite` |
 | PATCH / DELETE | `/vault/entries/{id}` | Update / delete |
 | POST | `/vault/entries/{id}/reveal` | Show the value **to the UI** (user action, audited) |
-| GET | `/vault/taxonomy` | Canonical key list with descriptions |
+| GET / POST | `/vault/catalog` | Key definitions with `has_entry` → `VaultKeyDef[]` / define a key `VaultKeyCreate` (409 `{candidates}` on an existing id, 422 when metadata contains a value) |
+| GET / PATCH | `/vault/catalog/{key}` | One definition (merges followed) / edit label, description, type (type only without an entry) |
+| POST | `/vault/catalog/{key}/merge` | `VaultKeyMerge {into, keep?}`: move the value and aliases to `into` (423 if locked) |
+| GET | `/vault/taxonomy` | Deprecated: the catalogue in the pre-#84 shape |
 | GET / POST | `/cases`, `/cases/{id}` | List, create and update cases and step status |
 | POST | `/forms/upload` | Multipart file → `FormRef`. PDFs carry `pdf_kind`: `acroform` (fill via `/forms/fill`), `xfa` (browser viewer + `/forms/fill-values`), `flat` (by hand). 400 if not a readable PDF/DOCX/XLSX |
 | POST | `/forms/fetch?url=` | Catalogue link → `FormRef` (as upload). Only `*.gencat.cat` over http(s), each redirect re-checked; 400 if the link is not a PDF, 502 if the server fails |

@@ -16,7 +16,7 @@ from datetime import date, timedelta
 from pydantic import BaseModel, Field
 
 from app.config import BACKEND_DIR
-from app.schemas import VaultEntryWrite
+from app.schemas import ValueType, VaultEntryWrite, VaultKeyCreate
 
 SNAPSHOT_DIR = BACKEND_DIR.parents[1] / "fixtures" / "vault"
 
@@ -25,10 +25,23 @@ class SnapshotEntry(VaultEntryWrite):
     expires_in_days: int | None = Field(
         None, description="Expiry relative to the load day; overrides expires_at"
     )
+    # Inline definition for keys outside the seed list (vault-keys.md §9). Seed keys take theirs
+    # from seed_keys.py and must not carry these.
+    label: str | None = Field(None, description="Label of a non-seed key")
+    description: str | None = Field(None, description="Description of a non-seed key")
+
+    def definition(self) -> VaultKeyCreate | None:
+        if self.label is None:
+            return None
+        namespace, name = self.key.split(".", 1)
+        return VaultKeyCreate(namespace=namespace, name=name, label=self.label,
+                              description=self.description or "",
+                              value_type=self.value_type or ValueType.STRING)
 
     def resolve(self, today: date) -> VaultEntryWrite:
-        data = self.model_dump(exclude={"expires_in_days"})
+        data = self.model_dump(exclude={"expires_in_days", "label", "description", "define"})
         data["source"] = "snapshot"  # whatever the file says (vault-keys.md §8)
+        data["define"] = self.definition()
         if self.expires_in_days is not None:
             data["expires_at"] = today + timedelta(days=self.expires_in_days)
         return VaultEntryWrite(**data)
@@ -55,14 +68,14 @@ def apply(name: str, today: date | None = None) -> Snapshot:
     """Replace the local vault (entries, master password, audit log) with a snapshot."""
     from app.db import AppBase, app_engine, init_db
     from app.vault import service, session
-    from app.vault.models import AuditLog, VaultEntry, VaultMeta
+    from app.vault.models import AuditLog, VaultEntry, VaultKey, VaultKeyAlias, VaultMeta
 
     snapshot = load(name)
     today = today or date.today()
     session.lock()
     # Recreate the vault tables rather than emptying them, so a local DB created by an older
-    # schema (e.g. with entry subjects) is brought up to date as well.
-    tables = [m.__table__ for m in (VaultEntry, VaultMeta, AuditLog)]
+    # schema (e.g. with entry subjects) is brought up to date as well. init_db seeds the keys.
+    tables = [m.__table__ for m in (VaultEntry, VaultKeyAlias, VaultKey, VaultMeta, AuditLog)]
     AppBase.metadata.drop_all(app_engine, tables=tables)
     init_db()
     if snapshot.password is not None:

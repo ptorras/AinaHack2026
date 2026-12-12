@@ -11,18 +11,18 @@
     { "key": "contacte.correu_electronic", "value": "a.very.long.local.part.for.testing.overflow@subdomain.example.com" },
     { "key": "contacte.telefon", "value": "+34 600 000 001" },
     { "key": "adreca.via", "value": "Avinguda de la Diagonal, 640, escala B, entresol, porta interior, al fons del passadís a mà esquerra" },
-    { "key": "adreca.codi_postal", "value": "08017", "description": "" },
+    { "key": "adreca.codi_postal", "value": "08017" },
     { "key": "salut.cip", "value": "DEBU0900228001", "expires_in_days": 1 },
     { "key": "seguretat_social.numero_afiliacio", "value": "08/00000000/00", "expires_in_days": 29 },
     { "key": "banc.iban", "value": "ES00 0000 0000 0000 0000 0000", "expires_in_days": 30 },
     { "key": "feina.situacio_laboral", "value": "Autònoma", "expires_in_days": 31 },
     { "key": "feina.codi_activitat", "value": "6201" },
     { "key": "familia.familia_nombrosa", "value_type": "boolean", "value": "true", "expires_in_days": 365 },
-    { "key": "altres.referencia_antiga", "value_type": "number", "value": "42", "description": "Clau fora de la taxonomia, per comprovar com ho gestiona la interfície" },
+    { "key": "altres.referencia_antiga", "value_type": "number", "value": "42", "label": "Referència antiga", "description": "Clau fora de la llista inicial, definida a la instantània, per comprovar com ho gestiona la interfície." },
     { "key": "identitat.lloc_naixement", "value": "Sant Feliu de Guíxols (Girona)" },
     { "key": "identitat.nacionalitat", "value": "Andorrana", "expires_in_days": 12 },
     { "key": "adreca.pis_porta", "value": "Àtic 1a" },
     { "key": "adreca.municipi", "value": "L'Hospitalet de Llobregat", "expires_in_days": -365 },
-    { "key": "adreca.pais", "value": "Espanya", "description": "País de residència. Aquesta descripció és expressament llarga per comprovar que s'ajusta bé a la taula i al diàleg d'edició sense trencar la disposició ni empènyer els botons d'acció fora de la pantalla." }
+    { "key": "adreca.pais", "value": "Espanya" }
   ]
 }

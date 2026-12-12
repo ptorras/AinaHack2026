@@ -46,7 +46,11 @@ export const api = {
     status: () => request<T.VaultStatus>("GET", "/vault/status"),
     unlock: (password: string) => request<T.VaultStatus>("POST", "/vault/unlock", { password }),
     lock: () => request<void>("POST", "/vault/lock"),
-    taxonomy: () => request<T.TaxonomyKey[]>("GET", "/vault/taxonomy"),
+    catalog: (include_merged = false) =>
+      request<T.VaultKeyDef[]>("GET", `/vault/catalog${qs({ include_merged: include_merged || undefined })}`),
+    defineKey: (k: T.VaultKeyCreate) => request<T.VaultKeyDef>("POST", "/vault/catalog", k),
+    editKey: (key: string, p: T.VaultKeyPatch) => request<T.VaultKeyDef>("PATCH", `/vault/catalog/${key}`, p),
+    mergeKey: (key: string, m: T.VaultKeyMerge) => request<T.VaultKeyDef>("POST", `/vault/catalog/${key}/merge`, m),
     keys: () => request<T.VaultKeyMeta[]>("GET", "/vault/keys"),
     create: (e: T.VaultEntryWrite) => request<T.VaultKeyMeta>("POST", "/vault/entries", e),
     // Only the fields present in `p` change; an explicit null clears expires_at.

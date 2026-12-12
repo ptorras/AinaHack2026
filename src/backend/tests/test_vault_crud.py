@@ -19,7 +19,7 @@ def test_crud_flow():
         r = c.post("/api/vault/entries", json={"key": "identitat.nif", "value": SECRET, "expires_at": "2030-01-01"})
         assert r.status_code == 201
         entry = r.json()
-        assert entry["description"] == "Número de DNI/NIF o NIE"  # taxonomy default
+        assert entry["label"] == "DNI/NIF o NIE" and entry["description"]  # the key's
         assert entry["source"] == "manual" and entry["has_value"]
 
         assert c.post(f"/api/vault/entries/{entry['id']}/reveal").json()["value"] == SECRET
@@ -82,4 +82,8 @@ def test_invalid_key_or_source_is_rejected():
         r = c.post("/api/vault/entries", json={"key": "identitat.nif", "value": "x", "source": "doc:3"})
         assert r.status_code == 422
         r = c.post("/api/vault/entries", json={"key": "vehicle.matricula", "value": "x", "source": "form"})
-        assert r.status_code == 201 and r.json()["source"] == "form"  # non-seed keys are allowed
+        assert r.status_code == 422 and "no està definida" in r.json()["detail"]  # define it first
+        define = {"namespace": "vehicle", "name": "Matrícula", "label": "Matrícula del vehicle"}
+        r = c.post("/api/vault/entries", json={"key": "vehicle.matricula", "value": "x", "source": "form",
+                                               "define": define})
+        assert r.status_code == 201 and r.json()["source"] == "form"  # non-seed keys, defined inline
