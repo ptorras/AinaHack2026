@@ -56,13 +56,25 @@ def store_upload(filename: str, content: bytes) -> FormRef:
     return form
 
 
-def _path(form: FormRef) -> Path:
-    if not _REF.match(form.ref):  # also rules out path traversal
+MEDIA_TYPES = {
+    ".pdf": "application/pdf",
+    ".docx": "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+    ".xlsx": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+}
+
+
+def stored_path(ref: str) -> Path:
+    """Path of a stored form. ValueError for a malformed ref, FileNotFoundError if absent."""
+    if not _REF.match(ref):  # also rules out path traversal
         raise ValueError("Unknown form reference")
-    path = _forms_dir() / form.ref
+    path = _forms_dir() / ref
     if not path.is_file():
-        raise FileNotFoundError(form.ref)
+        raise FileNotFoundError(ref)
     return path
+
+
+def _path(form: FormRef) -> Path:
+    return stored_path(form.ref)
 
 
 def _check_url(url: httpx.URL) -> None:

@@ -10,7 +10,7 @@ If you change a contract, update this file in the same PR and post a `📐 DECIS
 | --- | --- | --- |
 | D1 | Flow data | The GenCat catalogue is ingested into SQLite. Steps come straight from the dataset (linear, ordered by `pas_id`). When a procedure is opened, an LLM extracts structured requirements (documents, step kinds) from the free-text fields; the result is cached as JSON. 2–3 hand-curated "hero" procedures override the cache for the demo. |
 | D2 | Fill channels (P0) | Fillable (AcroForm) PDFs filled server-side, and a Chrome MV3 extension demoed on a local mock form. DOCX/XLSX via python-docx/openpyxl is P1. No Office add-in. Flat (non-fillable) PDFs are out of scope. |
-| D3 | Frontend | React + Vite + TypeScript, React Flow for the procedure diagram, Zustand for shared state. |
+| D3 | Frontend | React + Vite + TypeScript, Zustand for shared state. The procedure view shows the official page, online links, forms and related procedures, not a diagram (#23 📐 DECISION). |
 | D4 | Agent tools | Internal tools only: the backend agent uses OpenAI-style function calling against the BSC endpoint. No MCP server for now; the tool layer is a plain Python module so an MCP wrapper can be added later. |
 | D5 | Threat model | The LLM provider and the agent are untrusted with personal data. The local backend, the local UI and the user are trusted. Personal values never enter a prompt, a tool result, a log line or the chat history. |
 | D6 | Privacy-preserving fill | The agent sees only form field descriptors and vault key metadata. It returns a **mapping** `field_id → vault key`. Deterministic code resolves values, the user approves the full list in the UI, and code writes the values. |
@@ -55,7 +55,7 @@ Each package is owned by one area label (`area:vault`, `area:workspace`…). Pac
 | --- | --- | --- |
 | GET | `/procedures?q=&category=&profile=&online=&organism=&tipus=&limit=` | Search and filter procedures → `ProcedureSummary[]` |
 | GET | `/procedures/categories` | Category tree → `CategoryNode[]` |
-| GET | `/procedures/{id}` | Full procedure with modalities and steps → `ProcedureDetail` |
+| GET | `/procedures/{id}` | Full procedure with modalities and steps → `ProcedureDetail`, with `url` (official page), `online_urls`, `forms` (PDF, DOCX, XLSX links from the steps) and `related` (reliable relations to procedures to do before or after, #23) |
 | GET | `/procedures/{id}/flow?modality=` | Structured flow (D1) → `ProcedureFlow` |
 | POST | `/procedures/find` | Procedure finder (#93): `FindRequest` (a request in the user's own words) → `FinderResult` (up to 3 procedures with official URL and reason, or a clarifying question) |
 | POST | `/vault/unlock` | `{password}` → session token (also `/vault/lock`, `/vault/status`) |
@@ -73,6 +73,7 @@ Each package is owned by one area label (`area:vault`, `area:workspace`…). Pac
 | GET / POST | `/cases`, `/cases/{id}` | List, create and update cases and step status |
 | POST | `/forms/upload` | Multipart file → `FormRef`. PDFs carry `pdf_kind`: `acroform` (fill via `/forms/fill`), `xfa` (browser viewer + `/forms/fill-values`), `flat` (by hand). 400 if not a readable PDF/DOCX/XLSX |
 | POST | `/forms/fetch?url=` | Catalogue link → `FormRef` (as upload). Only `*.gencat.cat` over http(s), each redirect re-checked; 400 if the link is not a PDF, 502 if the server fails |
+| GET | `/forms/files/{ref}` | A stored blank form (from upload or fetch), for the workspace PDF viewer (#23). 400 for a malformed ref, 404 if absent |
 | POST | `/forms/inspect` | Upload or reference a form → `FormField[]` (no values) |
 | POST | `/forms/map` | `FormField[]` → `FillPlan` (agent mapping, D6) |
 | POST | `/forms/explain` | `ExplainRequest {form, fields, procedure_title?}` → `{explanations: {field_id: text}}`: plain-language Catalan help per field for the fill panel (#78). Value-free, cached |

@@ -22,8 +22,16 @@ from collections.abc import Iterable, Iterator
 from datetime import date
 from pathlib import Path
 from typing import Any
+from urllib.parse import parse_qs, urlsplit
 
-from app.schemas import Channel, Modality, ProcedureDetail, Step
+from app.schemas import (
+    Channel,
+    Modality,
+    ProcedureDetail,
+    ProcedureForm,
+    RelatedProcedure,
+    Step,
+)
 
 PAGE_SIZE = 50_000
 LANGUAGE = "ca"
@@ -65,6 +73,66 @@ def read_bundle(bundle_dir: Path = BUNDLE_DIR) -> tuple[list[dict[str, Any]], di
     if series_path.exists():
         latest = json.loads(series_path.read_text(encoding="utf-8")).get("latest_edition", {})
     return records, latest
+
+
+def read_relations(bundle_dir: Path = BUNDLE_DIR) -> dict[str, list[dict[str, Any]]]:
+    """Reliable relations per procedure id (relacions_<lang>.json); empty when the file is absent."""
+    path = bundle_dir / f"relacions_{LANGUAGE}.json"
+    if not path.exists():
+        return {}
+    return json.loads(path.read_text(encoding="utf-8")).get("relations", {})
+
+
+def direct_form_url(url: str) -> str:
+    """web.gencat.cat/redirect?uri=/shared/... → web.gencat.cat/shared/...: the redirect service now
+    sends these links to the procedure search page, while the path itself still serves the file."""
+    parts = urlsplit(url)
+    if parts.netloc == "web.gencat.cat" and parts.path == "/redirect":
+        uri = parse_qs(parts.query).get("uri", [""])[0]
+        if uri.startswith("/") and not uri.startswith("//"):
+            return f"https://web.gencat.cat{uri}"
+    return url
+
+
+def forms_of(modalities: list[Modality]) -> list[ProcedureForm]:
+    """Document forms (PDF, Word, Excel) linked from the steps' channels, once each."""
+    from app.catalogue.flows import guess_form_format
+
+    out: dict[str, ProcedureForm] = {}
+    for m in modalities:
+        for step in m.steps:
+            for ch in step.channels:
+                fmt = guess_form_format(ch.form_url or "")
+                url = direct_form_url(ch.form_url or "")
+                if url and fmt in ("pdf", "docx", "xlsx") and url not in out:
+                    out[url] = ProcedureForm(
+                        title=ch.form_title or "Formulari",
+                        url=url,
+                        format=fmt,
+                        modality=m.title,
+                    )
+    return list(out.values())
+
+
+def related_of(
+    items: list[dict[str, Any]], titles: dict[str, tuple[str, str | None]]
+) -> list[RelatedProcedure]:
+    """Bundle relations of one procedure; title and URL of catalogue ones come from the catalogue."""
+    out = []
+    for r in items:
+        known = titles.get(str(r["id"]))
+        out.append(
+            RelatedProcedure(
+                id=str(r["id"]),
+                title=known[0] if known else r.get("title") or "",
+                url=known[1] if known else r.get("url"),
+                kind=r["kind"],
+                source=r["source"],
+                evidence=r.get("evidence") or "",
+                in_catalogue=known is not None,
+            )
+        )
+    return out
 
 
 def category_paths(categories: list[str], topics: list[str]) -> list[list[str]]:
@@ -159,6 +227,9 @@ def to_detail(rec: dict[str, Any]) -> ProcedureDetail:
         audience=rec.get("a_qui_va_dirigit") or "",
         source_urls=list(dict.fromkeys(urls)),
         modalities=modalities,
+        url=rec.get("url") or None,
+        online_urls=list(dict.fromkeys(u for u in rec.get("urls_tramitacio") or [] if u)),
+        forms=forms_of(modalities),
     )
 
 
@@ -204,6 +275,10 @@ def load_bundle(bundle_dir: Path = BUNDLE_DIR) -> int:
     """Load the bundled catalogue. Returns the number of procedures."""
     records, latest = read_bundle(bundle_dir)
     procedures = [to_detail(r) for r in records]
+    relations = read_relations(bundle_dir)
+    titles = {p.id: (p.title, p.url) for p in procedures}
+    for p in procedures:
+        p.related = related_of(relations.get(p.id, []), titles)
     extra = {
         str(r["id"]): {"tipus": r.get("tipus") or "", "latest_edition": latest.get(str(r["id"]), "")}
         for r in records

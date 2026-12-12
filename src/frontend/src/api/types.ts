@@ -74,11 +74,33 @@ export interface Modality {
   steps: Step[];
 }
 
+export interface ProcedureForm {
+  title: string;
+  url: string;
+  format: "pdf" | "docx" | "xlsx";
+  modality: string;
+}
+
+/** A procedure to do before or after (#23); ext:<slug> ids are outside the catalogue. */
+export interface RelatedProcedure {
+  id: string;
+  title: string;
+  url: string | null; // official page; for ext: ones, the curated source
+  kind: "before" | "after";
+  source: "curat" | "text";
+  evidence: string;
+  in_catalogue: boolean;
+}
+
 export interface ProcedureDetail extends ProcedureSummary {
   description: string;
   audience: string;
   source_urls: string[];
   modalities: Modality[];
+  url: string | null;
+  online_urls: string[];
+  forms: ProcedureForm[];
+  related: RelatedProcedure[];
 }
 
 export type RequirementKind = "form" | "document" | "in_person" | "payment" | "info";
