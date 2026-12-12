@@ -3,16 +3,19 @@
 BACKEND := src/backend
 FRONTEND := src/frontend
 DESKTOP := src/desktop
+# Optional backend packages installed by `make setup`: pii (local anonymiser, #156), office (Word
+# and Excel forms). `make setup EXTRAS=` installs neither.
+EXTRAS ?= pii office
 
 .PHONY: help setup dev dev-mock backend frontend desktop mock-form ingest embed-catalogue eval-search eval-finder vault-snapshot test lint land build clean
 
 help: ## Show this help
 	@grep -E '^[a-z-]+:.*## ' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*## "}; {printf "  \033[36m%-10s\033[0m %s\n", $$1, $$2}'
 
-setup: ## Install backend and frontend dependencies, create .env files
+setup: ## Install dependencies (backend extras: EXTRAS="pii office"), create .env files
 	@test -f $(BACKEND)/.env || (cp $(BACKEND)/.env.example $(BACKEND)/.env && echo "Created $(BACKEND)/.env: add LLM_API_KEY")
 	@test -f $(FRONTEND)/.env || cp $(FRONTEND)/.env.example $(FRONTEND)/.env
-	cd $(BACKEND) && uv sync
+	cd $(BACKEND) && uv sync --inexact $(foreach e,$(EXTRAS),--extra $(e))
 	cd $(FRONTEND) && npm ci
 	cd $(DESKTOP) && npm install --no-audit --no-fund
 

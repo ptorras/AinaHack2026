@@ -100,3 +100,17 @@ def test_one_identifier_written_two_ways_is_one_placeholder():
     r = anonymise("DNI 12345678-Z, tel. 699.45.12.30. Titular: 12345678Z, +34 699 45 12 30.", [regex_spans])
     assert r.text == "DNI [DNI_1], tel. [TELEFON_1]. Titular: [DNI_1], [TELEFON_1]."
     assert r.values == {"[DNI_1]": "12345678-Z", "[TELEFON_1]": "699.45.12.30"}
+
+
+def test_a_configured_model_that_cannot_load_refuses(monkeypatch):
+    """Regexes alone miss names and addresses: no silent fallback when a model is configured."""
+    import sys
+
+    monkeypatch.setitem(sys.modules, "transformers", None)  # the 'pii' extra is not installed
+    monkeypatch.setattr(anonymiser.get_settings(), "pii_model", "some/model")
+    anonymiser._pipeline.cache_clear()
+    try:
+        with pytest.raises(anonymiser.ModelUnavailable, match="make setup"):
+            anonymise("Jordi Puig, DNI 47823156K")
+    finally:
+        anonymiser._pipeline.cache_clear()

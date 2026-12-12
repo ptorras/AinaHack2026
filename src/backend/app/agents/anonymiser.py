@@ -8,8 +8,10 @@ The same value always gets the same placeholder within one text.
 Two detectors, merged:
 - a local token-classification model (`settings.pii_model`, default the multilingual EU PII
   model, chosen in the #156 spike: all 25 values of four Catalan/Spanish certificates, ~40 ms a
-  document on CPU). It needs the optional `pii` dependencies (`uv sync --extra pii`); without
-  them, or with `PII_MODEL=` empty, only the regexes run.
+  document on CPU). It needs the optional `pii` dependencies (`make setup` installs them). If
+  the model is configured but cannot be loaded, `anonymise` raises: regexes alone miss names and
+  addresses, so a document is not read rather than read half-redacted. `PII_MODEL=` empty is the
+  explicit choice of regexes only.
   The model reads 512 tokens at a time: longer texts go through in overlapping windows.
 - the value regexes of `vault/lint.py` (the chat redactor's NIF, NIE, IBAN, e-mail and phone, plus
   dates, number plates and long digit runs), always: a second pass for what the model misses.
@@ -126,20 +128,31 @@ def regex_spans(text: str) -> list[Span]:
     return spans + [Span(m.start(1), m.end(1), "SALUT") for m in _HEALTH.finditer(text)]
 
 
+class ModelUnavailable(RuntimeError):
+    """A PII model is configured but cannot be loaded (missing extra, failed download)."""
+
+
 @lru_cache(maxsize=1)
 def _pipeline():
     model = get_settings().pii_model
     if not model:
-        return None
+        return None  # explicitly off: regexes only
     try:
         from transformers import pipeline
     except ImportError:
-        log.warning("PII model %s not loaded: install the 'pii' extra; using regexes only", model)
-        return None
+        log.error("PII model %s not loaded: the 'pii' extra is not installed", model)
+        raise ModelUnavailable(
+            "Falta el model local d'anonimització: instal·la'l amb `make setup` "
+            "(o `uv sync --inexact --extra pii`) i reinicia el servidor"
+        ) from None
     log.info("Loading PII model %s", model)
-    return pipeline(
-        "token-classification", model=model, aggregation_strategy="simple", device="cpu", stride=_STRIDE
-    )
+    try:
+        return pipeline(
+            "token-classification", model=model, aggregation_strategy="simple", device="cpu", stride=_STRIDE
+        )
+    except OSError as e:  # not downloaded and no network, or a wrong name
+        log.error("PII model %s not loaded: %s", model, type(e).__name__)
+        raise ModelUnavailable(f"No s'ha pogut carregar el model local d'anonimització ({model})") from None
 
 
 def model_spans(text: str) -> list[Span]:
