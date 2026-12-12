@@ -20,6 +20,7 @@ async function analyse(href: string, openMapping: ReturnType<typeof useWorkspace
 
 export function DemoCards({ procedures }: { procedures: DemoProcedure[] }) {
   const openPdf = useWorkspace((s) => s.openPdf);
+  const openWeb = useWorkspace((s) => s.openWeb);
   const openMapping = useWorkspace((s) => s.openMapping);
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -52,6 +53,10 @@ export function DemoCards({ procedures }: { procedures: DemoProcedure[] }) {
                 o.analyse ? (
                   <button key={`${o.href}#analyse`} className="demo-button" disabled={busy !== null} onClick={() => run(o.href)}>
                     {busy === o.href ? t.mapAnalysing : o.label}
+                  </button>
+                ) : o.embed ? (
+                  <button key={`${o.href}#embed`} className="demo-button" onClick={() => openWeb({ url: o.href, title: o.label })}>
+                    🧪 {o.label}
                   </button>
                 ) : o.viewer ? (
                   <button

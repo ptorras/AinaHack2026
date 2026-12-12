@@ -20,6 +20,8 @@ import { t } from "../i18n/ca";
 
 /** A PDF shown in the Workspace viewer: a URL the browser can fetch, or a local file. */
 export type PdfSource = { title: string } & ({ url: string } | { file: File });
+// External page shown in the Workspace web view (TEMPORARY test, #116).
+export type WebSource = { url: string; title: string };
 
 type Tab = WorkspaceContext["tab"];
 
@@ -125,6 +127,7 @@ interface WorkspaceState {
   messages: ChatEntry[];
   pendingFill: Record<string, unknown> | null; // payload of open_fill / request_missing_value
   pdf: PdfSource | null; // PDF open in the Workspace viewer (#47)
+  web: WebSource | null; // external page in the Workspace web view (#116)
   pdfForm: PdfForm | null; // its live form: collectFields / applyValues / undo, for the fill dialog (#26)
   mapping: FormMapping | null; // DOCX (or other server-inspected) form shown as a mapping plan
   fill: FillSession | null; // the form being filled: plan, statuses and in-memory answers (#71)
@@ -142,6 +145,8 @@ interface WorkspaceState {
   updateMessage: (id: string, patch: Partial<ChatEntry>) => void;
   setPendingFill: (p: Record<string, unknown> | null) => void;
   openPdf: (source: PdfSource) => void;
+  openWeb: (source: WebSource) => void;
+  closeWeb: () => void;
   closePdf: () => void;
   setPdfForm: (form: PdfForm | null) => void;
   openMapping: (m: FormMapping) => void;
@@ -182,6 +187,7 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
   messages: [],
   pendingFill: null,
   pdf: null,
+  web: null,
   pdfForm: null,
   mapping: null,
   fill: null,
@@ -201,10 +207,12 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
   updateMessage: (id, patch) =>
     set((s) => ({ messages: s.messages.map((m) => (m.id === id ? { ...m, ...patch } : m)) })),
   setPendingFill: (pendingFill) => set({ pendingFill }),
-  openPdf: (pdf) => set({ pdf, pdfForm: null, mapping: null, ...NO_FILL, tab: "workspace" }),
+  openPdf: (pdf) => set({ pdf, web: null, pdfForm: null, mapping: null, ...NO_FILL, tab: "workspace" }),
+  openWeb: (web) => set({ web, pdf: null, pdfForm: null, mapping: null, ...NO_FILL, tab: "workspace" }),
+  closeWeb: () => set({ web: null }),
   closePdf: () => set({ pdf: null, pdfForm: null, ...NO_FILL }),
   setPdfForm: (pdfForm) => set({ pdfForm }),
-  openMapping: (mapping) => set({ mapping, pdf: null, pdfForm: null, ...NO_FILL, panelOpen: true, tab: "workspace" }),
+  openMapping: (mapping) => set({ mapping, web: null, pdf: null, pdfForm: null, ...NO_FILL, panelOpen: true, tab: "workspace" }),
   closeMapping: () => set({ mapping: null, ...NO_FILL }),
   startFill: (form, fields, plan) =>
     set((s) => ({
