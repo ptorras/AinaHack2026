@@ -291,6 +291,7 @@ export interface ChatMessage {
   procedure_id?: string | null;
   step_id?: string | null;
   thread?: string | null; // discovery | proc:<id> | fill:<ref> | field:<ref>#<field_id>
+  procedures?: FoundProcedure[]; // procedures an assistant reply found (#110); sent back in history
 }
 
 export interface ChatRequest { message: string; context: WorkspaceContext; history: ChatMessage[] }

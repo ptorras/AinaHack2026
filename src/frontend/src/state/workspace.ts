@@ -326,6 +326,12 @@ export function threadKey(s: Pick<WorkspaceState, "fill" | "procedureId">): stri
   return "discovery";
 }
 
+/** Scope of a thread key, as named in the i18n labels: proc:<id> → procedure (#110). */
+export function threadScope(key: string): string {
+  const prefix = key.split(":")[0];
+  return prefix === "proc" ? "procedure" : prefix;
+}
+
 export function fieldThreadKey(s: Pick<WorkspaceState, "fill">, fieldId: string): string {
   return `field:${s.fill?.form.ref ?? ""}#${fieldId}`;
 }

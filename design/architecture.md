@@ -92,6 +92,7 @@ Each package is owned by one area label (`area:vault`, `area:workspace`…). Pac
 - `WorkspaceContext {tab, procedure_id?, modality_id?, step_id?, case_id?, filters, fill?}`
 - `FillContext {form, fields: [FillFieldState]}`, where `FillFieldState` is a `FormField` plus `status` (`autofill | missing_value | unmapped | answered | skipped`) and `vault_key?`. It is built from the `FillPlan` with `FillContext.from_plan`, then updated by the UI as the user answers. Never carries a value.
 - `ChatRequest {message, context, history_ids?}` / `ChatResponse {message, ui_actions: UIAction[]}`
+- `ChatMessage.procedures: FoundProcedure[]` (#110): the procedures an assistant reply found, in order, with their official URL. The panel lists them as links under the reply and sends them back in `history`, so a follow-up ("obre el primer") resolves to a known id; `ui_select_procedure` only accepts such ids.
 - `UIAction {type: "select_procedure" | "select_step" | "set_filters" | "set_step_status" | "open_fill" | "request_missing_value", payload}`. For `request_missing_value`, the payload is a `MissingValueRequest {form, fields: FormField[], reason?}` that the backend builds from `WorkspaceContext.fill`, so the agent can't invent fields.
 
 ### Agent tools (function calling, D4)

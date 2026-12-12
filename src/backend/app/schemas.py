@@ -551,6 +551,12 @@ class ChatMessage(BaseModel):
     thread: str | None = Field(
         None, description="Frontend thread key (discovery, proc:<id>, fill:<ref>); not used here"
     )
+    procedures: list[FoundProcedure] = Field(
+        default_factory=list,
+        description="Procedures an assistant reply found, in order, with their official URL (#110). "
+        "Shown as links under the reply and sent back in the history, so a follow-up such as "
+        "'obre el primer' can be resolved",
+    )
 
 
 class ChatRequest(BaseModel):

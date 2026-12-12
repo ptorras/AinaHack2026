@@ -13,6 +13,12 @@ the WorkspaceContext ids and state:
 When a request belongs to another scope the agent says so in one line and calls `ui_leave_scope`;
 it never acts outside its scope.
 
+Procedures found (#110): the procedures that `find_procedure` returns in a turn go out with the reply
+(`ChatMessage.procedures`, id, title and official URL, in order). The panel shows them as links and
+sends them back in the history, where they are written into the assistant turn for the model, so a
+follow-up such as "obre el primer" refers to known ids. `ui_select_procedure` only accepts a
+procedure that a tool returned in this turn or that an earlier reply of the thread listed.
+
 Model notes (spike #8): use `llm.chat_model()` with reasoning on (default). Put the workspace state
 as explicit ids in the system prompt (open procedure_id, modality_id, step ids, form_refs) and say
 "this procedure" / "step sN" refer to them: without that the model asks or re-searches (7/13 vs
@@ -32,6 +38,7 @@ from app.schemas import (
     ChatResponse,
     ChatScope,
     FillFieldStatus,
+    FoundProcedure,
     UIAction,
     UIActionType,
     WorkspaceContext,
@@ -42,6 +49,7 @@ log = logging.getLogger(__name__)
 MAX_ROUNDS = 5  # model calls per user message; the last one has no tools, to force an answer
 MAX_HISTORY = 10  # earlier messages of the thread sent to the model
 MAX_FIELDS_LISTED = 40  # per status, in the fill scope block
+MAX_PROCEDURES = 5  # procedures listed under one reply
 
 TOOLS_BY_SCOPE: dict[ChatScope, list[str]] = {
     ChatScope.DISCOVERY: [
@@ -78,6 +86,10 @@ _IN_SCOPE = {
 MSG_ERROR = "Ara mateix no puc respondre. Torna-ho a provar d'aquí a una estona."
 MSG_TOO_LONG = "No he pogut acabar la resposta. Pots reformular la pregunta?"
 MSG_LEAVING = "D'acord, et porto on ho podem fer."
+UNKNOWN_PROCEDURE = (
+    "Aquest tràmit no ha sortit en aquesta conversa. Busca'l amb find_procedure o tria'n un dels "
+    "tràmits llistats."
+)
 FINAL_NUDGE = (
     "Ja no pots cridar més eines. Respon ara a l'usuari amb el que has trobat; si no has trobat "
     "res, digues-ho i proposa-li com reformular la petició."
@@ -85,7 +97,8 @@ FINAL_NUDGE = (
 
 RULES = """Ets l'assistent d'una aplicació que ajuda la ciutadania a fer tràmits de la \
 Generalitat de Catalunya.
-- Respon en la llengua de l'usuari (català per defecte), amb frases curtes i clares.
+- Respon en la llengua de l'usuari (català per defecte), amb frases curtes i clares, en text \
+pla (sense markdown).
 - Basa't només en el que retornen les eines; cita la URL oficial quan parlis d'un tràmit. \
 No t'inventis terminis, taxes ni requisits.
 - No demanis mai dades personals al xat (DNI, adreça, IBAN...). Si l'usuari n'escriu, digues-li \
@@ -100,8 +113,12 @@ SCOPE_RULES = {
     ChatScope.DISCOVERY: """ÀMBIT: trobar el tràmit adequat.
 - Busca amb find_procedure, passant-li la petició de l'usuari amb les seves paraules.
 - Si find_procedure retorna una pregunta aclaridora, fes-la a l'usuari tal qual.
+- Els tràmits que retorna find_procedure es mostren sota la teva resposta, numerats en el mateix \
+ordre i amb la seva URL oficial. Si en parles, segueix aquest ordre i aquesta numeració, i no \
+repeteixis les URL al text.
 - Quan l'usuari triï un tràmit, o n'hi hagi un de clarament adequat, obre'l amb \
-ui_select_procedure.""",
+ui_select_procedure i el seu id. "El primer", "el segon"... es refereixen a la llista de la teva \
+resposta anterior.""",
     ChatScope.PROCEDURE: """ÀMBIT: el tràmit obert. "Aquest tràmit" i "el pas sN" es refereixen a \
 l'estat de sota.
 - Explica en què consisteix, qui el pot demanar, els passos i què cal per a cadascun \
@@ -229,9 +246,14 @@ def respond(request: ChatRequest) -> ChatResponse:
     text, redacted = redact(request.message)
     tag = {"procedure_id": ctx.procedure_id, "step_id": ctx.step_id}
 
+    found: list[FoundProcedure] = []  # this turn's find_procedure results, in order
+    known = {p.id for m in request.history for p in m.procedures}
+
     def reply(content: str, actions: list[UIAction] | None = None) -> ChatResponse:
         return ChatResponse(
-            message=ChatMessage(role="assistant", content=content, **tag),
+            message=ChatMessage(
+                role="assistant", content=content, procedures=found[:MAX_PROCEDURES], **tag
+            ),
             ui_actions=_dedupe(actions or []),
             scope=scope,
             redacted=redacted,
@@ -283,13 +305,20 @@ def respond(request: ChatRequest) -> ChatResponse:
             }
         )
         for c in calls:
-            if c.function.name in allowed:
+            if c.function.name not in allowed:
+                content = json.dumps({"error": f"{c.function.name} is not available here"})
+            elif c.function.name == "ui_select_procedure" and _procedure_arg(c) not in known:
+                content = json.dumps({"error": UNKNOWN_PROCEDURE}, ensure_ascii=False)
+            else:
                 result = tools.call(c.function.name, c.function.arguments, context=ctx)
                 content = result.content
                 if result.ui_action is not None:
                     actions.append(result.ui_action)
-            else:
-                content = json.dumps({"error": f"{c.function.name} is not available here"})
+                if c.function.name == "find_procedure":
+                    for p in _found_procedures(content):
+                        if p.id not in known:
+                            known.add(p.id)
+                            found.append(p)
             messages.append({"role": "tool", "tool_call_id": c.id, "content": content})
         if any(a.type == UIActionType.LEAVE_SCOPE for a in actions):
             # The user is moving to another thread: answer there, not here.
@@ -298,11 +327,37 @@ def respond(request: ChatRequest) -> ChatResponse:
 
 
 def _history(history: list[ChatMessage]) -> list[dict[str, str]]:
-    """The thread's last turns, text only. Redacted again: the frontend history is not trusted."""
+    """The thread's last turns. Redacted again: the frontend history is not trusted. An assistant
+    turn that listed procedures carries their ids, so the model can open the one the user picks."""
     out = []
     for m in history[-MAX_HISTORY:]:
-        if m.content.strip():
-            out.append({"role": m.role, "content": redact(m.content)[0]})
+        content = redact(m.content)[0] if m.content.strip() else ""
+        if m.role == "assistant" and m.procedures:
+            listed = "; ".join(f"{i}. id {p.id}: {p.title}" for i, p in enumerate(m.procedures, 1))
+            content = f"{content}\n[Tràmits llistats sota aquesta resposta: {listed}]".strip()
+        if content:
+            out.append({"role": m.role, "content": content})
+    return out
+
+
+def _procedure_arg(call: Any) -> str | None:
+    try:
+        args = json.loads(call.function.arguments or "{}")
+    except ValueError:
+        return None
+    return str(args.get("procedure_id")) if isinstance(args, dict) else None
+
+
+def _found_procedures(content: str) -> list[FoundProcedure]:
+    """Procedures in a find_procedure result (FinderResult JSON); none on an error result."""
+    try:
+        items = json.loads(content).get("procedures") or []
+    except (ValueError, AttributeError):
+        return []
+    out = []
+    for p in items:
+        if isinstance(p, dict) and p.get("id") and p.get("title"):
+            out.append(FoundProcedure(id=str(p["id"]), title=p["title"], url=p.get("url")))
     return out
 
 

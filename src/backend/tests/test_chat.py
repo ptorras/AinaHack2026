@@ -260,3 +260,82 @@ def test_reply_is_tagged_with_the_workspace_position(fake_llm):
     fake_llm(_msg("hola"))
     res = chat.respond(ChatRequest(message="hola", context=_fill_ctx()))
     assert (res.message.procedure_id, res.message.step_id) == ("p1", "s2")
+
+
+# --- procedures found, follow-ups (#110) ---------------------------------------------------------
+
+PREE = {"id": "22257", "title": "Ajuts PREE", "url": "https://web.gencat.cat/ca/tramits/22257"}
+LLOGUER = {
+    "id": "20246",
+    "title": "Subvencions lloguer",
+    "url": "https://web.gencat.cat/ca/tramits/20246",
+}
+
+
+def _finder_returns(monkeypatch, *procedures):
+    from app.agents import procedure_finder
+
+    monkeypatch.setattr(
+        procedure_finder,
+        "find_procedure",
+        lambda request, reasoning=False: {"procedures": list(procedures)},
+    )
+
+
+def test_found_procedures_go_out_with_the_reply_in_order(fake_llm, monkeypatch):
+    _finder_returns(monkeypatch, PREE, LLOGUER)
+    fake_llm(
+        _msg(calls=[_call("find_procedure", {"request": "escalfar la casa"})]),
+        _msg("He trobat aquests tràmits. Quin vols obrir?"),
+    )
+    res = chat.respond(ChatRequest(message="Em costa escalfar la casa", context=DISCOVERY))
+    assert [(p.id, p.url) for p in res.message.procedures] == [
+        ("22257", PREE["url"]),
+        ("20246", LLOGUER["url"]),
+    ]
+    assert res.ui_actions == []
+
+
+def test_a_follow_up_opens_a_procedure_listed_in_the_previous_reply(fake_llm, monkeypatch):
+    _finder_returns(monkeypatch)
+    previous = ChatMessage(
+        role="assistant",
+        content="1. Ajuts PREE\n2. Subvencions lloguer\nQuin vols obrir?",
+        procedures=[PREE, LLOGUER],
+    )
+    fake = fake_llm(
+        _msg(calls=[_call("ui_select_procedure", {"procedure_id": "22257"})]),
+        _msg("T'he obert els Ajuts PREE."),
+    )
+    history = [ChatMessage(role="user", content="Em costa escalfar la casa"), previous]
+    res = chat.respond(ChatRequest(message="Obre el primer", context=DISCOVERY, history=history))
+    # The model saw the ids of the listed procedures, in order.
+    seen = fake.requests[0]["messages"][2]["content"]
+    assert "1. id 22257: Ajuts PREE; 2. id 20246: Subvencions lloguer" in seen
+    assert [(a.type, a.payload) for a in res.ui_actions] == [
+        (UIActionType.SELECT_PROCEDURE, {"procedure_id": "22257"})
+    ]
+
+
+def test_opening_a_procedure_that_was_not_found_is_refused(fake_llm, monkeypatch):
+    _finder_returns(monkeypatch)
+    fake = fake_llm(
+        _msg(calls=[_call("ui_select_procedure", {"procedure_id": "20246"})]),
+        _msg("No sé quin tràmit vols dir. Me'l pots descriure?"),
+    )
+    res = chat.respond(ChatRequest(message="Obre el primer", context=DISCOVERY))
+    assert res.ui_actions == []
+    tool_msgs = [m for m in fake.requests[1]["messages"] if m["role"] == "tool"]
+    assert json.loads(tool_msgs[0]["content"]) == {"error": chat.UNKNOWN_PROCEDURE}
+
+
+def test_a_procedure_found_in_the_same_turn_can_be_opened(fake_llm, monkeypatch):
+    _finder_returns(monkeypatch, LLOGUER)
+    fake_llm(
+        _msg(calls=[_call("find_procedure", {"request": "lloguer"})]),
+        _msg(calls=[_call("ui_select_procedure", {"procedure_id": "20246"}, 1)]),
+        _msg("T'he obert les subvencions per al lloguer."),
+    )
+    res = chat.respond(ChatRequest(message="Ajuda per pagar el lloguer", context=DISCOVERY))
+    assert [a.payload for a in res.ui_actions] == [{"procedure_id": "20246"}]
+    assert [p.id for p in res.message.procedures] == ["20246"]
