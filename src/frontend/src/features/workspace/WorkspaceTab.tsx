@@ -25,8 +25,23 @@ export function WorkspaceTab() {
     if (url || procedure) history.replaceState(null, "", location.pathname);
   }, [openPdf]);
 
-  if (web) return <WebFrame {...web} />;
-  if (pdf) return <PdfFormViewer />;
-  if (mapping) return <FormMappingView {...mapping} onClose={closeMapping} />;
-  return procedureId ? <ProcedureView procedureId={procedureId} /> : <ProcedureBrowser />;
+  const viewer = web ? (
+    <WebFrame {...web} />
+  ) : pdf ? (
+    <PdfFormViewer />
+  ) : mapping ? (
+    <FormMappingView {...mapping} onClose={closeMapping} />
+  ) : null;
+
+  // The procedure stays mounted, hidden, while a form is open over it: going back must find the
+  // flow graph as it was (its fetched data, the React Flow canvas, the selected step), not a fresh
+  // remount that reloads it and, when that reload fails, shows no graph at all.
+  return (
+    <>
+      {viewer}
+      <div hidden={viewer !== null}>
+        {procedureId ? <ProcedureView procedureId={procedureId} /> : <ProcedureBrowser />}
+      </div>
+    </>
+  );
 }

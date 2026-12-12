@@ -6,8 +6,8 @@
 // dot per thing it opens (the cards' button colours); a click opens its card, and the card under
 // the pointer lights up its node. Shown only when there are branches: a single modality is a
 // straight line, and the numbered cards already show it.
-import { useEffect, useMemo } from "react";
-import { Handle, MarkerType, Position, ReactFlow, useNodesState, type Edge, type Node, type NodeProps } from "@xyflow/react";
+import { useEffect, useMemo, useRef } from "react";
+import { Handle, MarkerType, Position, ReactFlow, useNodesState, type Edge, type Node, type NodeProps, type ReactFlowInstance } from "@xyflow/react";
 import "@xyflow/react/dist/style.css";
 import type { ProcedureDetail, ProcedureFlow, RelatedProcedure } from "../../api/types";
 import { t } from "../../i18n/ca";
@@ -16,6 +16,7 @@ import { cardId, requirementKind, stepTitle, type ActionKind } from "./StepCards
 
 const COL_W = 300; // column pitch
 const ROW_H = 84; // step pitch
+const FIT = { padding: { top: 12, bottom: 12, left: 12, right: 12 }, maxZoom: 1 };
 const PER_ROW = 3; // modalities per row (3 fit the main pane at full size); more wrap onto the next row
 
 type HeadData = { title: string; selected: boolean };
@@ -36,6 +37,21 @@ export function FlowGraph({ detail, flows, hovered }: { detail: ProcedureDetail;
   const selectStep = useWorkspace((s) => s.selectStep);
   const stepId = useWorkspace((s) => s.stepId);
   const modalityId = useWorkspace((s) => s.modalityId);
+  const canvas = useRef<HTMLDivElement>(null);
+  const flow = useRef<ReactFlowInstance<GraphNode> | null>(null);
+
+  // fitView fits once, for the size the canvas had then. The graph stays mounted, hidden, under an
+  // open form (WorkspaceTab), so it can be laid out at zero size or the column can change width
+  // meanwhile: fit again whenever the canvas is resized, so it never comes back empty or off-centre.
+  useEffect(() => {
+    const el = canvas.current;
+    if (!el) return;
+    const ro = new ResizeObserver(([entry]) => {
+      if (entry.contentRect.width > 0 && entry.contentRect.height > 0) void flow.current?.fitView(FIT);
+    });
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
   const titles = useMemo(() => Object.fromEntries(detail.modalities.map((m) => [m.id, m.title])), [detail.modalities]);
   const current = flows.find((f) => f.modality_id === modalityId) ?? flows[0];
   const heads = flows.length > 1; // several ways of doing it: each column starts with its name
@@ -143,7 +159,7 @@ export function FlowGraph({ detail, flows, hovered }: { detail: ProcedureDetail;
     <section className="proc-section flow">
       <h3>{t.flowTitle}</h3>
       {/* As tall as the graph and at full size: the page scrolls as usual, no zoom or panning needed. */}
-      <div className="flow-canvas" style={{ height }}>
+      <div className="flow-canvas" ref={canvas} style={{ height }}>
         <ReactFlow<GraphNode>
           nodes={shown}
           onNodesChange={onNodesChange}
@@ -156,8 +172,9 @@ export function FlowGraph({ detail, flows, hovered }: { detail: ProcedureDetail;
           proOptions={{ hideAttribution: true }}
           nodesDraggable={false}
           nodesConnectable={false}
+          onInit={(instance) => (flow.current = instance)}
           fitView
-          fitViewOptions={{ padding: { top: 12, bottom: 12, left: 12, right: 12 }, maxZoom: 1 }}
+          fitViewOptions={FIT}
           minZoom={0.5}
           zoomOnScroll={false}
           panOnScroll={false}

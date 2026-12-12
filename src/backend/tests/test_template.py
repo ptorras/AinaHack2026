@@ -171,3 +171,22 @@ def test_present_optional_kept_and_no_tidying_otherwise():
 
 def test_only_optional_parts_all_missing_is_missing():
     assert r("{adreca.pis_porta?}") is None
+
+
+# --- floor and door (#173) ------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    "value, pis, porta",
+    [("3r 2a", "3r", "2a"), ("3r, 2a", "3r", "2a"), (" Baixos  1a ", "Baixos", "1a"), ("Àtic", "Àtic", None)],
+)
+def test_pis_porta_splits_floor_and_door(value, pis, porta):
+    v = {"adreca.pis_porta": value}
+    assert r("{adreca.pis_porta|pis_porta:pis}", v) == pis
+    assert r("{adreca.pis_porta|pis_porta:porta}", v) == porta
+
+
+@pytest.mark.parametrize("bad", ["{adreca.pis_porta|pis_porta}", "{adreca.pis_porta|pis_porta:escala}"])
+def test_pis_porta_needs_a_part(bad):
+    with pytest.raises(TemplateError):
+        validate(bad, KNOWN)

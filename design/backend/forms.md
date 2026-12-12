@@ -58,6 +58,7 @@ Some fields need several vault values, part of one, or a reformatted value: "Cog
 | Date | `date:FMT` (only `%d %m %Y %y`), `day`, `month`, `year` (zero-padded), `age`, `is_adult` (`true`/`false`). Values are ISO `YYYY-MM-DD` or `DD/MM/YYYY`. |
 | Map | `map:A=X,B=Y`: the value (case- and accent-insensitive) → a form option. `doc_type`: the NIF's shape → `DNI` or `NIE`. |
 | IBAN | `iban:country\|check\|entity\|office\|dc\|account`: one part of a Spanish IBAN (`ES` + 22 digits). |
+| Floor and door | `pis_porta:pis\|porta`: `adreca.pis_porta` split at the first space or comma (`3r 2a` → `3r`, `2a`). A value with one part is the floor only (#173). |
 
 The filter list is fixed. The backend never runs code from a template, and an unknown key or filter rejects it: the mapping drops it, and consent refuses it (it is re-validated there, since the plan comes back from the client).
 
@@ -68,6 +69,14 @@ The filter list is fixed. The backend never runs code from a template, and an un
 `FillPlan.missing_keys` lists, per field, every key with no usable entry, optional ones included. Consent requires a value only for the required keys.
 
 **Where templates come from.** Deterministic presets in `agents/mapping.py` run before the exact matcher. They cover "Cognoms", "Nom i cognoms", "Lloc i data", "Tipus d'identificació" (only if the field's options include DNI and NIE), "Núm. d'identificació", a sex radio mapped onto the form's own options, and "Major d'edat". Split date and IBAN boxes are matched on label plus context, and only when their sibling boxes are on the form (2 date parts, 3 IBAN parts): a lone "Compte" box most likely wants the whole IBAN. The LLM may also answer a template; it is validated like a key, and a checkbox only takes a template ending in a boolean filter. The rule stays: null beats a wrong answer.
+
+**Whose section (#129, #136).** PDFs have no markup for sections, so the viewer (`shared/pdf-fill/pdf-fill.js`) gives each PDF field the heading of its section as `context`. A heading is bold text with no field on its line: for AcroForm PDFs, a bold row of page text at least as tall as the page's usual text (not in the bottom 6% of the page); for XFA, a bold text block before the field. Lead-ins ending in ":" ("Recordeu:") and the "Generalitat de Catalunya" banner are not headings. A short address or contact heading ("Adreça", "Notificació") gets the section before it in front ("… segona persona sol·licitant › Adreça"). The mapping then decides from the section part of the context (before the first " · ", read from the innermost heading out) whether the section is someone else's:
+
+1. Always someone else: "segona persona", "representant", "en nom de", "empresa", "centre de treball". A representative section is left even when the user is the representative: the vault cannot tell.
+2. The user: "sol·licitant", "propietari", "titular", "denunciant", "interposa", "interessat".
+3. Otherwise someone else: "animal", "fill", "infant", "menor", "cònjuge", "membres", "cooperativa", "societat", "entitat" (not "entitat bancària").
+
+Those fields get nothing from the vault: no preset, no exact match, and the model is not asked about them. For PDFs the heading does not count as evidence for a key (it would support any key of the section); for web forms the context does, since it is the field's own help text.
 
 **Example plan item:** `{"field_id": "cognoms", "vault_key": "identitat.primer_cognom", "template": "{identitat.primer_cognom} {identitat.segon_cognom?}", "keys": ["identitat.primer_cognom", "identitat.segon_cognom"]}`. A plain item has `template: null` and `keys: [vault_key]`, and a template that is just `{key}` is stored as a plain item.
 

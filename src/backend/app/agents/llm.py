@@ -5,12 +5,15 @@ number of inputs, status and time. Never the content: prompts, inputs and output
 the log (#117).
 """
 
+import hashlib
 import json
 import logging
+import threading
 import time
 from collections.abc import Callable, Iterable
 from concurrent.futures import ThreadPoolExecutor
 from functools import lru_cache
+from pathlib import Path
 from typing import TypeVar
 
 from openai import DefaultHttpxClient, OpenAI
@@ -75,6 +78,60 @@ def client() -> OpenAI:
         max_retries=MAX_RETRIES,
         http_client=LoggingHttpClient(),
     )
+
+
+# The fill panel waits on mapping, explanations and the overview (#181). A healthy call takes
+# 1-4 s; the endpoint sometimes hangs, so those calls give up much sooner than TIMEOUT_S.
+PANEL_TIMEOUT_S = 20  # pass as `timeout=` to create()
+
+
+# Disk cache of validated answers for value-free prompts (#181): the same form shows its fields
+# at once, also after a restart (demos). Keyed by model + exact prompt, so a changed prompt or
+# model simply misses. Only callers whose prompts hold no personal data may use it.
+_cache_lock = threading.Lock()
+_cache: dict[str, str] | None = None
+
+
+def _cache_file() -> Path:
+    return get_settings().data_path / "llm_cache.json"
+
+
+def _load() -> dict[str, str]:
+    global _cache
+    if _cache is None:
+        try:
+            _cache = json.loads(_cache_file().read_text())
+        except (OSError, ValueError):
+            _cache = {}
+    return _cache
+
+
+def prompt_key(model: str, messages: list[dict]) -> str:
+    raw = json.dumps([model, messages], ensure_ascii=False, sort_keys=True)
+    return hashlib.sha256(raw.encode()).hexdigest()
+
+
+def cached_answer(key: str) -> str | None:
+    if not get_settings().llm_cache:
+        return None
+    with _cache_lock:
+        return _load().get(key)
+
+
+def remember_answer(key: str, content: str) -> None:
+    """Store an answer the caller has validated. A failed write only costs the next call."""
+    if not get_settings().llm_cache:
+        return
+    with _cache_lock:
+        cache = _load()
+        cache[key] = content
+        try:
+            path = _cache_file()
+            tmp = path.with_suffix(".tmp")
+            tmp.write_text(json.dumps(cache, ensure_ascii=False))
+            tmp.replace(path)
+        except OSError:
+            api_log.warning("llm cache: write failed")
 
 
 def parallel_map(fn: Callable[[T], R], items: Iterable[T]) -> list[R]:
