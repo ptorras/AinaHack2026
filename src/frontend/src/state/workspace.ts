@@ -75,6 +75,7 @@ export interface ChatEntry extends ChatMessage {
   id?: string; // set on messages that are updated in place (the automatic help while it loads)
   pending?: boolean; // still waiting for the answer
   streaming?: boolean; // the answer is still arriving (#112)
+  redacted?: boolean; // a user message whose personal data was masked (in the browser, or by the backend) (#25)
 }
 
 /** Initial statuses from the mapping plan (mirrors FillContext.from_plan in schemas.py). */

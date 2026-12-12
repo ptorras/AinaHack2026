@@ -487,6 +487,23 @@ def test_stream_endpoint_sends_server_sent_events(fake_llm):
     assert events[-1]["response"]["message"]["content"] == "Hola, què necessites?"
 
 
+def test_stream_done_says_whether_the_message_was_redacted(fake_llm):
+    """The chat panel shows a note under the user's message from this flag (#25)."""
+    from fastapi.testclient import TestClient
+
+    from app.main import app
+
+    fake_llm(_msg("No cal el DNI."), _msg("D'acord."))
+    with TestClient(app) as client:
+        flags = []
+        for message in ("Vull una beca, el meu DNI és 00000000T", "Vull una beca"):
+            body = ChatRequest(message=message, context=PROCEDURE).model_dump(mode="json")
+            r = client.post("/api/chat/stream", json=body)
+            done = [json.loads(line[6:]) for line in r.text.splitlines() if line.startswith("data: ")][-1]
+            flags.append(done["response"]["redacted"])
+    assert flags == [True, False]
+
+
 # --- follow-ups on the listed procedures (#152) ---------------------------------------------
 
 

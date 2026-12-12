@@ -15,6 +15,7 @@ import {
 } from "../../state/workspace";
 import { DemoCards } from "../demo/DemoCards";
 import { demoAnswer, demoQuestion, type DemoMessage } from "../demo/demoAnswer";
+import { redact } from "./redact";
 
 export function ChatPanel() {
   const state = useWorkspace();
@@ -47,13 +48,14 @@ export function ChatPanel() {
   }
 
   async function send() {
-    const content = draft.trim();
-    if (!content) return;
-    if (askField && askedField && state.fill) return sendFieldQuestion(content);
+    if (!draft.trim()) return;
+    // Identifiers are masked here, before the message is shown, stored or sent (#25).
+    const { text: content, redacted } = redact(draft.trim());
+    if (askField && askedField && state.fill) return sendFieldQuestion(content, redacted);
     setDraft("");
     setBusy(true);
     try {
-      await ask(content, true);
+      await ask(content, true, redacted);
     } finally {
       setBusy(false);
     }
@@ -62,13 +64,15 @@ export function ChatPanel() {
   /**
    * One /chat turn in the thread open now. If the agent moves the user to another thread
    * (leave_scope, #20), the same question is asked again there, once, so they need not retype it.
+   * `masked`: personal data was already replaced in the browser (the message shows the note).
    */
-  async function ask(content: string, mayReroute: boolean) {
+  async function ask(content: string, mayReroute: boolean, masked: boolean) {
     const s = useWorkspace.getState(); // fresh: a previous turn's actions may have moved the user
     const tag = { procedure_id: s.procedureId, step_id: s.stepId, thread: threadKey(s) };
     // The procedures listed under earlier replies go back too, so "obre el primer" resolves (#110).
     const history = threadMessages(s).map(({ role, content, procedures }) => ({ role, content, procedures }));
-    s.addMessage({ role: "user", content, ...tag });
+    const userId = `user-${Date.now()}-${Math.random().toString(36).slice(2)}`;
+    s.addMessage({ role: "user", content, ...tag, id: userId, redacted: masked || undefined });
     // The reply is one message updated in place (#112): what the agent is doing while it works,
     // then the answer as it streams in. Tagged with the thread at send time: the reply belongs
     // here even if its actions move the user.
@@ -89,6 +93,8 @@ export function ChatPanel() {
         }
       });
       s.updateMessage(id, { ...res.message, ...tag, pending: false, streaming: false });
+      // The backend's own redaction (D7) is a second check: it may catch what the browser missed.
+      if (res.redacted) s.updateMessage(userId, { redacted: true });
       s.applyActions(res.ui_actions);
       // Found procedures go to the main window as cards (#131); the reply only points there.
       // The finder runs in discovery only, so no procedure is open to cover them.
@@ -96,7 +102,7 @@ export function ChatPanel() {
         s.setFound(res.message.procedures);
         s.setTab("workspace");
       }
-      if (mayReroute && res.ui_actions.some((a) => a.type === "leave_scope")) await ask(content, false);
+      if (mayReroute && res.ui_actions.some((a) => a.type === "leave_scope")) await ask(content, false, masked);
     } catch (e) {
       s.updateMessage(id, { content: `⚠️ ${String(e)}`, pending: false, streaming: false });
     }
@@ -140,12 +146,13 @@ export function ChatPanel() {
   }, [askField]); // eslint-disable-line react-hooks/exhaustive-deps
 
   /** "?" block (#80): single-turn /forms/ask about one field, until the chat loop (#20) does it. */
-  async function sendFieldQuestion(question: string) {
+  async function sendFieldQuestion(question: string, masked: boolean) {
     const fill = state.fill!;
     const field = askedField!;
     const tag = { procedure_id: state.procedureId, step_id: state.stepId, field_id: field.field_id, thread: fieldThreadKey(state, field.field_id) };
     const history = messages.filter((m) => !m.pending).map(({ role, content }) => ({ role, content }));
-    state.addMessage({ role: "user", content: question, ...tag });
+    const userId = `user-${Date.now()}-${Math.random().toString(36).slice(2)}`;
+    state.addMessage({ role: "user", content: question, ...tag, id: userId, redacted: masked || undefined });
     setDraft("");
     setBusy(true);
     try {
@@ -158,7 +165,8 @@ export function ChatPanel() {
         history,
       });
       const text = res.error ? t.askUnavailable : res.answer;
-      state.addMessage({ role: "assistant", content: res.redacted ? `${t.askRedacted}\n\n${text}` : text, ...tag });
+      if (res.redacted) state.updateMessage(userId, { redacted: true });
+      state.addMessage({ role: "assistant", content: text, ...tag });
     } catch (e) {
       state.addMessage({ role: "assistant", content: `⚠️ ${String(e)}`, ...tag });
     } finally {
@@ -202,6 +210,7 @@ export function ChatPanel() {
         {messages.map((m, i) => (
           <div key={m.id ?? i} className={`msg msg-${m.role}${m.pending ? " pending" : ""}${m.streaming ? " streaming" : ""}`}>
             {m.pending ? <span className="typing-dots">{m.content.replace(/…$/, "")}</span> : <Linkified text={m.content} />}
+            {m.role === "user" && m.redacted && <small className="msg-note">{t.chatRedacted}</small>}
             {(m as DemoMessage).demo && <DemoCards procedures={(m as DemoMessage).demo!} />}
             {m.gotoGroups && m.gotoGroups.length > 0 && <SectionCards sections={m.gotoGroups} />}
             {m.goto && m.goto.length > 0 && (
