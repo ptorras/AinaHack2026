@@ -22,6 +22,10 @@ class Settings(BaseSettings):
     embedding_timeout: float = 12.0
     decision_model: str = "catdecide-1"  # reuse / new / ask for vault keys (#86); empty: chat model
     rerank_model: str = "rerank"  # reorders the top 20 procedures; MRR 0.29 → 0.68 on natural queries
+    # Speech in the chat (#32). An empty model switches that side off.
+    stt_model: str = "whisper-large-v3-ca"
+    tts_model: str = "matxa-tts-ca"
+    tts_voice: str = "nova"  # matxa-tts-ca maps the OpenAI voice names to its speakers
 
     data_dir: Path = BACKEND_DIR / "../../data"
     gencat_dataset_url: str = "https://analisi.transparenciacatalunya.cat/resource/mpt8-vn6c.json"

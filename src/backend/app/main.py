@@ -7,7 +7,7 @@ from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
-from app.api import cases, chat, dev, extension, forms, procedures, vault
+from app.api import cases, chat, dev, extension, forms, procedures, speech, vault
 from app.config import get_settings
 from app.db import init_db
 from app.vault import session as vault_session
@@ -108,5 +108,5 @@ def health() -> dict[str, str]:
     return {"status": "ok"}
 
 
-for module in (procedures, vault, cases, forms, chat, extension, dev):
+for module in (procedures, vault, cases, forms, chat, speech, extension, dev):
     app.include_router(module.router, prefix="/api")
