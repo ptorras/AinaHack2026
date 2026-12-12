@@ -168,6 +168,31 @@ export interface VaultKeyDef {
   aliases: string[];
   has_entry: boolean;
 }
+/** A key found by the vault key search (#85). Metadata only. */
+export interface KeyCandidate {
+  key: string;
+  label: string;
+  description: string;
+  value_type: ValueType;
+  score: number;
+  /** The query equals the key's label or an alias. */
+  exact: boolean;
+  signals: Record<string, number>;
+}
+/** POST /vault/catalog/suggest (#86): a Catalan description of the data, never its value. */
+export interface KeySuggestRequest { description: string; value_type?: ValueType | null }
+export interface KeySuggestion {
+  decision: "reuse" | "new" | "ask";
+  /** On reuse. */
+  key?: string | null;
+  /** On ask: the keys it may be; on reuse: the chosen one. */
+  candidates: KeyCandidate[];
+  /** On new and ask: the proposed definition, for the user to edit and confirm. */
+  new?: VaultKeyCreate | null;
+  probabilities: Record<string, number>;
+  decided_by: "exact" | "decision_model" | "chat_model" | "fallback" | "empty";
+  generated_by?: "chat_model" | "slug" | null;
+}
 /** 409 body of POST /vault/catalog when the id exists: ask the user (vault-keys.md §5). */
 export interface KeyCollision { detail: string; candidates: string[] }
 
