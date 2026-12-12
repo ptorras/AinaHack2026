@@ -193,18 +193,19 @@ export function ChatPanel() {
   );
 }
 
-/** Procedures an agent reply found (#110): numbered as the reply refers to them, each with its
- * official page and a button that opens it in the workspace. */
+/** "Obre el N" for each procedure an agent reply found (#110, #121): opens it in the workspace
+ * without another model call. Its accessible name adds the title. */
 function ProcedureLinks({ procedures, onOpen }: { procedures: FoundProcedure[]; onOpen: (id: string) => void }) {
+  // The reply text already lists them with title, reason and URL (#111): only the buttons here,
+  // numbered as in the text (#121).
   return (
-    <ol className="msg-procedures">
-      {procedures.map((p) => (
-        <li key={p.id}>
-          {p.url ? <a href={p.url} target="_blank" rel="noopener noreferrer">{p.title}</a> : p.title}{" "}
-          <button className="open" onClick={() => onOpen(p.id)}>{t.chatOpenProcedure}</button>
-        </li>
+    <div className="msg-procedures">
+      {procedures.map((p, i) => (
+        <button key={p.id} className="open" onClick={() => onOpen(p.id)} title={p.title} aria-label={t.chatOpenNamed(i + 1, p.title)}>
+          {t.chatOpenNumber(i + 1)}
+        </button>
       ))}
-    </ol>
+    </div>
   );
 }
 

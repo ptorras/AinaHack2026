@@ -363,6 +363,24 @@ def test_found_procedures_go_out_with_the_reply_in_order(fake_llm, monkeypatch):
     assert res.ui_actions == []
 
 
+def test_the_procedures_sent_with_the_reply_are_the_ones_its_text_lists(fake_llm, monkeypatch):
+    # Two searches in one round: the text shows the last result, and the panel's "Obre el N"
+    # buttons must follow the same numbering (#121).
+    from app.agents import procedure_finder
+
+    results = [{"procedures": [LLOGUER]}, {"procedures": [PREE]}]
+    monkeypatch.setattr(procedure_finder, "find_procedure", lambda *a, **k: results.pop(0))
+    fake_llm(
+        _msg(calls=[
+            _call("find_procedure", {"request": "lloguer"}, 0),
+            _call("find_procedure", {"request": "escalfar la casa"}, 1),
+        ]),
+    )
+    res = chat.respond(ChatRequest(message="Em costa escalfar la casa", context=DISCOVERY))
+    assert res.message.content.startswith(f"{chat.MSG_FOUND}\n1. Ajuts PREE")
+    assert [p.id for p in res.message.procedures] == ["22257"]
+
+
 def test_a_follow_up_opens_a_procedure_listed_in_the_previous_reply(fake_llm, monkeypatch):
     _finder_returns(monkeypatch)
     previous = ChatMessage(
