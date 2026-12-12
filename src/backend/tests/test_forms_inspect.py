@@ -91,3 +91,15 @@ def test_rejects_bad_input():
         assert (
             c.post("/api/forms/inspect", json={"kind": "web", "ref": "http://x"}).status_code == 400
         )
+
+
+def test_stored_form_is_served_back_for_the_viewer():
+    with TestClient(app) as c:
+        data = docx_bytes(DOC)
+        ref = upload(c, "form.docx", data).json()["ref"]
+        res = c.get(f"/api/forms/files/{ref}")
+        assert res.status_code == 200 and res.content == data
+        assert res.headers["content-type"].startswith("application/vnd.openxmlformats")
+        assert c.get("/api/forms/files/..%2Fsecret.pdf").status_code in (400, 404)
+        assert c.get("/api/forms/files/not-a-ref.pdf").status_code == 400
+        assert c.get(f"/api/forms/files/{'0' * 32}.pdf").status_code == 404

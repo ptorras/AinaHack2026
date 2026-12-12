@@ -74,11 +74,33 @@ export interface Modality {
   steps: Step[];
 }
 
+export interface ProcedureForm {
+  title: string;
+  url: string;
+  format: "pdf" | "docx" | "xlsx";
+  modality: string;
+}
+
+/** A procedure to do before or after (#23); ext:<slug> ids are outside the catalogue. */
+export interface RelatedProcedure {
+  id: string;
+  title: string;
+  url: string | null; // official page; for ext: ones, the curated source
+  kind: "before" | "after";
+  source: "curat" | "text";
+  evidence: string;
+  in_catalogue: boolean;
+}
+
 export interface ProcedureDetail extends ProcedureSummary {
   description: string;
   audience: string;
   source_urls: string[];
   modalities: Modality[];
+  url: string | null;
+  online_urls: string[];
+  forms: ProcedureForm[];
+  related: RelatedProcedure[];
 }
 
 export type RequirementKind = "form" | "document" | "in_person" | "payment" | "info";
@@ -296,3 +318,10 @@ export interface ChatMessage {
 
 export interface ChatRequest { message: string; context: WorkspaceContext; history: ChatMessage[] }
 export interface ChatResponse { message: ChatMessage; ui_actions: UIAction[]; scope: ChatScope; redacted: boolean }
+/** POST /chat/stream events (#112), in order: thinking/tool/delta/reset as the agent works, done last. */
+export type ChatStreamEvent =
+  | { type: "thinking" }
+  | { type: "tool"; name: string }
+  | { type: "delta"; text: string }
+  | { type: "reset" }
+  | { type: "done"; response: ChatResponse };

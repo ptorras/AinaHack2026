@@ -5,6 +5,16 @@ export const t = {
   tabVault: "Dipòsit de Dades",
   chatTitle: "Parla amb l'Agent",
   chatPlaceholder: "Escriu la teva pregunta…",
+  // Progress of a chat turn (#112): shown until the answer starts arriving.
+  chatThinking: "Pensant",
+  chatTool: {
+    find_procedure: "Cercant tràmits",
+    get_procedure: "Consultant el tràmit",
+    get_flow: "Revisant els passos del tràmit",
+    request_missing_values: "Revisant els camps que falten",
+    list_vault_keys: "Consultant quines dades tens a la Caixa forta",
+  } as Record<string, string>,
+  chatToolUi: "Actualitzant la pantalla",
   // Scoped threads (#20): shown (not sent to the agent) when a thread has no messages yet.
   threadGreeting: {
     discovery: "Explica'm què necessites fer i et busco el tràmit adequat.",
@@ -163,4 +173,19 @@ export const t = {
   mapError: "No s'ha pogut analitzar el formulari",
   mapClose: "Tanca",
   mapAnalysing: "Analitzant…",
+  procBack: "Torna a la cerca",
+  procOfficialPage: "Pàgina oficial",
+  procOnline: "Fes-lo en línia",
+  procMoreOnline: "Altres enllaços de tramitació en línia:",
+  procLink: (n: number) => `enllaç ${n}`,
+  procForms: "Formularis",
+  procOpenForm: "Obre el formulari",
+  procOpening: "Obrint…",
+  procDownload: "Descarrega",
+  procFormUnavailable: "No s'ha pogut obrir el formulari aquí.",
+  procOriginalLink: "Enllaç original",
+  procBefore: "Tràmits que poden caldre abans",
+  procAfter: "Tràmits que venen després",
+  procSource: "font",
+  procNothingElse: "Aquest tràmit no té formularis descarregables ni enllaç de tramitació en línia al catàleg. Consulteu la pàgina oficial.",
 } as const;

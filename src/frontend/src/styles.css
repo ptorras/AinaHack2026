@@ -19,9 +19,22 @@ input { width: 100%; padding: 8px; border: 1px solid #ccc; border-radius: 6px; f
 .results { list-style: none; padding: 0; }
 .results li { padding: 8px; border-bottom: 1px solid #eee; cursor: pointer; display: flex; flex-direction: column; }
 .results li:hover { background: #f7f7fb; }
-.procedure-body { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; height: calc(100vh - 120px); }
-.flow { border: 1px solid #eee; border-radius: 8px; }
-.req { border: 1px solid #ddd; border-radius: 8px; padding: 8px; margin-bottom: 8px; }
+.procedure { display: flex; flex-direction: column; gap: 12px; align-items: flex-start; overflow-y: auto; }
+.proc-head h2 { margin: 4px 0; font-size: 1.2rem; }
+.proc-head p { margin: 4px 0; }
+.proc-actions { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 8px; }
+a.button { display: inline-block; padding: 6px 12px; border: 1px solid #ccc; border-radius: 6px; background: #fff; color: inherit; text-decoration: none; }
+a.button.primary { background: #3b4bd8; border-color: #3b4bd8; color: #fff; }
+.proc-section { width: 100%; }
+.proc-section h3 { margin: 8px 0 4px; font-size: 1rem; }
+.proc-list { list-style: none; padding: 0; margin: 0; }
+.proc-list li { display: flex; justify-content: space-between; align-items: center; gap: 8px; padding: 6px 0; border-bottom: 1px solid #eee; }
+.proc-list li.proc-related { flex-direction: column; align-items: flex-start; }
+.evidence { font-style: italic; }
+.block { display: block; margin-top: 2px; }
+button.link { border: none; background: none; padding: 0; color: #3b4bd8; text-decoration: underline; text-align: left; }
+.muted { color: #666; }
+.small { font-size: 0.9em; }
 .error { color: #b00020; }
 table { width: 100%; border-collapse: collapse; }
 th, td { text-align: left; padding: 6px; border-bottom: 1px solid #eee; }
@@ -148,6 +161,12 @@ button.demo-button { cursor: pointer; font: inherit; }
 .data-row-actions button.ask { font-weight: 700; color: #8a5a00; }
 .data-row-actions button.ask.on { background: #fff1d6; border-color: #f0c000; }
 .msg.pending { color: #777; font-style: italic; }
+/* Chat turn in progress (#112): animated dots while the agent works, a caret while text arrives. */
+.typing-dots::after { content: ""; display: inline-block; width: 1.2em; text-align: left; animation: typing-dots 1.2s steps(4, end) infinite; }
+@keyframes typing-dots { 0% { content: ""; } 25% { content: "."; } 50% { content: ".."; } 75%, 100% { content: "..."; } }
+.msg.streaming::after { content: "▍"; margin-left: 1px; color: #999; animation: caret-blink 1s steps(2, start) infinite; }
+@keyframes caret-blink { to { visibility: hidden; } }
+@media (prefers-reduced-motion: reduce) { .typing-dots::after { animation: none; content: "…"; } .msg.streaming::after { animation: none; } }
 .msg a { overflow-wrap: anywhere; }
 .msg-procedures { margin: 6px 0 0; padding-left: 20px; white-space: normal; }
 .msg-procedures li { margin: 2px 0; }

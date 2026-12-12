@@ -8,7 +8,8 @@ early answer is refused once). The model interprets the request and continues th
   official title, and optional filters. At most MAX_SEARCHES searches of its own.
 - `get_procedure(procedure_id)`: a short description of one candidate, to check it.
 - `answer(procedures, question?)`: up to 3 procedure ids with a one-line reason each, or a
-  clarifying question when the request is ambiguous. This ends the loop.
+  clarifying question when the request is ambiguous. This ends the loop. The question is dropped
+  when the model's first pick is also the literal search's first result.
 
 Guarantees, enforced here and not left to the model:
 - the request is redacted (agents/redaction.py) before it reaches the model;
@@ -48,11 +49,11 @@ SYSTEM = """Ets l'assistent que troba el tràmit de la Generalitat de Catalunya 
 La persona escriu amb les seves paraules. El cercador és literal: només troba els tràmits que contenen les paraules que li passes.
 
 Com treballes:
-1. Interpreta què vol fer la persona i quina situació té.
-2. Ja tens els resultats de la cerca literal amb les paraules de la persona. Abans de respondre, fes sempre almenys una cerca pròpia.
-3. Crida search_procedures amb 2 a 6 paraules clau en català, tal com apareixerien al títol oficial d'un tràmit (per exemple "ajut lloguer habitatge", "certificat defunció", "llicència pesca recreativa", "beca estudis universitaris"). Afegeix tipus o profile només si la petició els deixa clars. Si els resultats no encaixen, torna a cercar amb sinònims, paraules més generals o sense filtres. Com a màxim 4 cerques.
+1. Interpreta què vol fer la persona i quina situació té. Les paraules que descriuen la seva situació (per exemple "trans", "vídua", "discapacitat", "família nombrosa", "estranger") sovint són les que identifiquen el tràmit: no les perdis.
+2. Ja tens els resultats de la cerca literal amb les paraules de la persona. Si un d'aquests resultats encaixa clarament amb la situació, és un bon candidat per posar primer. Abans de respondre, fes sempre almenys una cerca pròpia.
+3. Crida search_procedures amb 2 a 6 paraules clau en català, tal com apareixerien al títol oficial d'un tràmit (per exemple "ajut lloguer habitatge", "certificat defunció", "llicència pesca recreativa", "beca estudis universitaris", "nom sentit persones trans"). Normalment no cal cap filtre: posa tipus o profile només si la persona els diu explícitament. Si els resultats no encaixen, torna a cercar amb sinònims o paraules més generals. Com a màxim 4 cerques.
 4. Si dubtes entre candidats, obre'n un amb get_procedure.
-5. Acaba sempre cridant answer: fins a 3 tràmits, el millor primer, cadascun amb una frase que expliqui per què encaixa.
+5. Acaba sempre cridant answer: fins a 3 tràmits, el millor primer, cadascun amb una frase que expliqui per què encaixa. No hi posis tràmits que no tinguin relació amb la petició.
 
 Pregunta (question): la majoria de peticions no en necessiten cap. Fes-ne una només si els tràmits trobats són per a situacions diferents i la petició no diu quina és la de la persona (per exemple, una beca sense dir per a quins estudis). Si el tràmit és clar, no preguntis res. La pregunta és una sola frase interrogativa sobre què vol fer la persona, mai sobre les seves dades personals (edat, ingressos, adreça, documents, salut).
 
@@ -156,9 +157,16 @@ class _Run:
             tipus = None
         if profile not in (None, *_profiles()):
             profile = None
-        results = service.search_procedures(
-            query, SearchFilters(tipus=tipus, profile=profile), RESULTS_PER_SEARCH
-        )
+        results = service.search_procedures(query, SearchFilters(), RESULTS_PER_SEARCH)
+        if tipus or profile:
+            # The model's filters are often wrong (e.g. tipus "Registres" for a certificate), so a
+            # filter only adds results: the unfiltered top comes first, then the filtered extras.
+            filtered = service.search_procedures(
+                query, SearchFilters(tipus=tipus, profile=profile), RESULTS_PER_SEARCH
+            )
+            top = results[: RESULTS_PER_SEARCH - RESULTS_PER_SEARCH // 2]
+            have = {r.id for r in top}
+            results = (top + [r for r in filtered if r.id not in have])[:RESULTS_PER_SEARCH]
         ids = [r.id for r in results]
         self.searches.append(FinderSearch(query=query, tipus=tipus, profile=profile, results=ids))
         self.seen.update(ids)
@@ -193,6 +201,11 @@ class _Run:
             if len(found) == MAX_ANSWERS:
                 break
         question = str(answer.get("question") or "").strip() or None
+        # The model asks in most answers (16/20 on eval_finder). Keep the question only when its
+        # first pick differs from the literal search's first result: then the two disagree (#111).
+        literal_top = self.searches[0].results[:1] if self.searches else []
+        if question and found and [found[0].id] == literal_top:
+            question = None
         return FinderResult(procedures=found, question=question, searches=self.searches)
 
 
@@ -225,6 +238,21 @@ def _plain_search(query: str) -> list[FoundProcedure]:
     return [f for f in (_found(r.id) for r in results) if f is not None]
 
 
+ASK_WHAT = "Què vols fer? Explica-ho amb les teves paraules."
+# Words that ask for nothing: a message made only of these is small talk, not a request.
+_SMALL_TALK = {
+    "hola", "bon", "bona", "dia", "dies", "tarda", "tardes", "nit", "nits", "gràcies", "gracies",
+    "moltes", "merci", "adéu", "adeu", "fins", "aviat", "ok", "d", "acord", "vale", "sí", "si",
+    "no", "perfecte", "genial", "molt", "bé", "be", "hi", "ha", "algú", "algu", "ets", "qui",
+    "què", "que", "com", "tal", "estàs", "estas", "va", "buenos", "días", "dias", "buenas",
+    "hello", "thanks", "thank", "you", "bye",
+}
+
+
+def _words(text: str) -> set[str]:
+    return set(re.findall(r"\w+", text.lower()))
+
+
 def _args(raw: str | None) -> dict[str, Any]:
     try:
         args = json.loads(raw or "{}")
@@ -233,19 +261,31 @@ def _args(raw: str | None) -> dict[str, Any]:
     return args if isinstance(args, dict) else {}
 
 
-def find_procedure(request: str, reasoning: bool = False) -> FinderResult:
-    """Run the finder on one request. Never raises on model failure (see module docstring)."""
+def find_procedure(request: str, reasoning: bool = False, message: str | None = None) -> FinderResult:
+    """Run the finder on one request. Never raises on model failure (see module docstring).
+
+    `message` is the user's last chat message, word for word, when `request` was written by the
+    chat agent: the agent's rewrite tends to drop the words that identify the procedure (#111)."""
     text, _ = redact(request.strip())
-    if not text:
-        return FinderResult(question="Què vols fer? Explica-ho amb les teves paraules.")
+    said, _ = redact((message or "").strip())
+    if said and _words(said) <= _words(text):
+        said = ""  # the request already holds every word of the message
+    if not (_words(text) | _words(said)) - _SMALL_TALK:
+        # A greeting or thanks (#111): the model searched with its prompt's examples instead.
+        return FinderResult(question=ASK_WHAT)
+    literal_query = " ".join(x for x in (said, text) if x)
     if not get_settings().llm_api_key:
-        return FinderResult(procedures=_plain_search(text), fallback="model_unavailable")
+        return FinderResult(procedures=_plain_search(literal_query), fallback="model_unavailable")
     run = _Run()
-    literal = run.search(text, by_model=False)
+    literal = run.search(literal_query, by_model=False)
+    if said and text:
+        ask = f"Missatge de la persona: {said}\nContext de la conversa: {text}"
+    else:
+        ask = said or text
     messages: list[dict[str, Any]] = [
         {"role": "system", "content": SYSTEM},
         {"role": "user", "content": (
-            f"{text}\n\nResultats de la cerca literal amb aquestes paraules:\n"
+            f"{ask}\n\nResultats de la cerca literal amb aquestes paraules:\n"
             + json.dumps(literal, ensure_ascii=False)
         )},
     ]
@@ -282,7 +322,9 @@ def find_procedure(request: str, reasoning: bool = False) -> FinderResult:
                 args = _args(c.function.arguments)
                 if c.function.name == "answer":
                     # Both searches: the literal one, and at least one in official wording.
-                    if run.model_searches or force_answer or answer_refused:
+                    # An empty answer with a question (a greeting, #111) needs no search.
+                    nothing = not args.get("procedures") and args.get("question")
+                    if run.model_searches or force_answer or answer_refused or nothing:
                         return run.result(args)
                     answer_refused = True
                     out = {"error": SEARCH_FIRST}
@@ -300,8 +342,8 @@ def find_procedure(request: str, reasoning: bool = False) -> FinderResult:
     except Exception as e:  # noqa: BLE001 — any model or network failure falls back to BM25
         log.warning("procedure finder: model unavailable (%s)", type(e).__name__)
         return FinderResult(
-            procedures=_plain_search(text), searches=run.searches, fallback="model_unavailable"
+            procedures=_plain_search(literal_query), searches=run.searches, fallback="model_unavailable"
         )
     last = run.searches[-1].results[:MAX_ANSWERS] if run.searches else []
-    found = [f for f in (_found(i) for i in last) if f is not None] if last else _plain_search(text)
+    found = [f for f in (_found(i) for i in last) if f is not None] if last else _plain_search(literal_query)
     return FinderResult(procedures=found, searches=run.searches, fallback="no_answer")
