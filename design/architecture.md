@@ -95,7 +95,7 @@ Each package is owned by one area label (`area:vault`, `area:workspace`…). Pac
 
 ### Agent tools (function calling, D4)
 
-`search_procedures(query, filters)`, `find_procedure(request)` (#93: an LLM loop of literal searches for requests in the user's own words), `get_procedure(id)`, `get_flow(id, modality)`, `list_vault_keys()`, `propose_fill_plan(form_ref)`, `request_missing_values(field_ids, reason?)`, plus one `ui_*` tool per `UIAction`. No tool returns a vault value. The chat loop passes the request's `WorkspaceContext` to `tools.call(..., context=)`. Tools read it with `current_context()`, and it is never a tool parameter.
+`search_procedures(query, filters)`, `find_procedure(request)` (#93: an LLM loop of literal searches for requests in the user's own words), `get_procedure(id)`, `get_flow(id, modality)`, `list_vault_keys(status?, namespace?)` (the key catalogue with `present` / `missing` / `expired`, #103), `propose_fill_plan(form_ref)`, `request_missing_values(field_ids, reason?)`, plus one `ui_*` tool per `UIAction`. No tool returns a vault value. The chat loop passes the request's `WorkspaceContext` to `tools.call(..., context=)`. Tools read it with `current_context()`, and it is never a tool parameter.
 
 ### Extension ↔ backend
 
