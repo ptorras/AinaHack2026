@@ -1,10 +1,13 @@
 {
   "manifest_version": 3,
-  "name": "Aina – Emplenament segur",
-  "version": "0.1.0",
-  "description": "Fills administration web forms from your local vault, only after you approve each field.",
-  "permissions": ["activeTab", "scripting", "storage"],
-  "host_permissions": ["http://localhost:8000/*"],
-  "background": { "service_worker": "background.js", "type": "module" },
-  "action": { "default_popup": "popup.html" }
+  "name": "Aina – Assistent de formularis",
+  "version": "0.2.0",
+  "description": "Explains each field of an administration form and answers your questions about it, beside the real page. Never submits anything.",
+  "permissions": ["activeTab", "scripting", "storage", "tabs", "sidePanel"],
+  "host_permissions": ["http://localhost/*", "http://127.0.0.1/*", "https://*.gencat.cat/*"],
+  "background": { "service_worker": "background.js", "scripts": ["background.js"] },
+  "action": { "default_title": "Aina: obre l'assistent" },
+  "side_panel": { "default_path": "sidepanel.html" },
+  "sidebar_action": { "default_panel": "sidepanel.html", "default_title": "Aina", "open_at_install": false },
+  "browser_specific_settings": { "gecko": { "id": "aina@ainahack.local", "strict_min_version": "128.0" } }
 }

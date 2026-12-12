@@ -33,3 +33,7 @@ A browser extension for Chrome and Firefox (one Manifest V3 folder, no build ste
 ## Prototype
 
 `src/fill-demo/` has a working version: `extension/` for Chrome and Firefox (MV3, no build step) and a Word add-in, both driven by a stdlib Python server. Its protocol (`/api/form/schema`, `/api/form`, polling the form version) is a simplified version of the connector API above. Pairing and the token aren't implemented yet.
+
+## Assistant side panel (#105, implemented)
+
+The extension's first shipped feature is the assistant, not the vault fill (on hold, #26): the toolbar button opens a side panel (Chrome `side_panel`) or sidebar (Firefox `sidebar_action`) that embeds the app's `/embed?host=parent` page (#104). The panel is that page's `FormHost`: it relays collect / apply / read / focus to `content.js` on the active tab and sends the user's edits and focus back (`src/shared/form-host.d.ts`). Because the assistant is the app itself (same origin as the API), no pairing (#27) is needed for it. The `/connector/*` endpoints above remain the plan for capture and the vault fill.

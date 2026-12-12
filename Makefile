@@ -3,7 +3,7 @@
 BACKEND := src/backend
 FRONTEND := src/frontend
 
-.PHONY: help setup dev dev-mock backend frontend mock-form ingest embed-catalogue eval-search eval-finder vault-snapshot test lint land build clean
+.PHONY: help setup dev dev-mock backend frontend mock-form ext-firefox ingest embed-catalogue eval-search eval-finder vault-snapshot test lint land build clean
 
 help: ## Show this help
 	@grep -E '^[a-z-]+:.*## ' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*## "}; {printf "  \033[36m%-10s\033[0m %s\n", $$1, $$2}'
@@ -28,6 +28,9 @@ frontend: ## Run only the frontend dev server
 
 mock-form: ## Serve the extension mock form on :8080
 	python3 -m http.server -d src/extension/mock-form 8080
+
+ext-firefox: ## Run Firefox with the extension loaded, on the mock form (needs make dev-mock)
+	cd src/extension && npx -y web-ext@8 run --source-dir . --ignore-files 'mock-form/**' --start-url http://localhost:8080
 
 ingest: ## Load the GenCat catalogue into data/
 	cd $(BACKEND) && uv run python -m app.catalogue.ingest

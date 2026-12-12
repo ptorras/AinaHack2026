@@ -1,0 +1,19 @@
+<!doctype html>
+<html lang="ca">
+  <head>
+    <meta charset="UTF-8" />
+    <title>Aina</title>
+    <style>
+      html, body { margin: 0; height: 100%; font-family: system-ui, sans-serif; }
+      iframe { border: 0; width: 100%; height: 100%; display: block; }
+      #status { padding: 12px; color: #555; font-size: 13px; }
+      #status:empty { display: none; }
+    </style>
+  </head>
+  <body>
+    <!-- The assistant is the app's own page (#104); this panel only relays to the active tab. -->
+    <div id="status"></div>
+    <iframe id="aina" title="Aina" allow="clipboard-write"></iframe>
+    <script src="sidepanel.js"></script>
+  </body>
+</html>

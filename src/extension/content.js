@@ -6,9 +6,16 @@
 //   { type: "apply", values }   → { ok, data: { applied: [id], missing: [id], invalid: [{ id, reason }] } }
 //                                  values: { field_id: string }; checkbox values are truthy strings
 //   { type: "undo" }            → { ok, data: { restored: n } }
+//   { type: "apply", values, merge: true } adds to the last apply instead of undoing it first
+//   { type: "read", ids? }      → { ok, data: { field_id: text } }   non-empty values only
+//   { type: "focus", id, focus } → { ok, data: boolean }  scroll to the field, flash it, maybe focus
+//   { type: "watch" }           → { ok }  from now on, the user's own edits and focus are sent as
+//                                  runtime messages { aina: "page-event", event: "input"|"focus", fieldId }
 //
 // collectFields() only describes the controls (labels, names, nearby text as raw `context`).
 // It NEVER reads what the user typed: working out what each field needs is the mapping LLM's job.
+// readValues() exists only for the assistant's panel (#105), on the trusted side, to know which
+// fields the user has answered; its values are never sent to the agent.
 // applyValues() remembers the previous state so undo can restore it. That snapshot stays in the page.
 //
 // Outside an extension (plain page with <script src="content.js">) the same functions are
@@ -23,6 +30,8 @@
   const HIGHLIGHT = { backgroundColor: "#fff7c2", outline: "2px solid #f0c000" };
 
   let controls = new Map(); // field_id → { type, els, options }
+  let idOf = new WeakMap(); // element → field_id, for the user's edits and focus
+  let watching = false;
   let snapshot = null; // [{ el, value?, checked?, style }] from the last apply
   let autoId = 0;
 
@@ -103,6 +112,7 @@
 
   function collectFields() {
     controls = new Map();
+    idOf = new WeakMap();
     const fields = [];
     const used = new Set();
     const radios = new Map(); // group name → elements, in document order
@@ -128,6 +138,7 @@
       }
       fields.push(field);
       controls.set(id, { type: field.field_type, els: [el], options });
+      idOf.set(el, id);
     }
     return fields.map((f) => {
       if (!f.__radio) return f;
@@ -136,6 +147,7 @@
       const label = groupLabel(els);
       const options = els.map((r) => ({ value: r.value, label: labelOf(r) }));
       controls.set(id, { type: "radio", els, options });
+      for (const r of els) idOf.set(r, id);
       return {
         field_id: id,
         label,
@@ -181,9 +193,10 @@
     });
   }
 
-  function applyValues(values) {
+  function applyValues(values, merge = false) {
     if (!controls.size) collectFields();
-    if (snapshot) undo(); // one level of undo: a new apply starts from the original page
+    // One level of undo: a new apply starts from the original page, unless it merges into the last.
+    if (snapshot && !merge) undo();
     const result = { applied: [], missing: [], invalid: [] };
     const entries = [];
     for (const [id, value] of Object.entries(values || {})) {
@@ -223,8 +236,59 @@
       }
       result.applied.push(id);
     }
-    snapshot = entries;
+    snapshot = merge && snapshot ? snapshot.concat(entries) : entries;
     return result;
+  }
+
+  // Current non-empty values as text (option labels for selects and radios).
+  function readValues(ids) {
+    if (!controls.size) collectFields();
+    const out = {};
+    for (const [id, c] of controls) {
+      if (ids && !ids.includes(id)) continue;
+      let v = "";
+      if (c.type === "radio") {
+        const on = c.els.find((r) => r.checked);
+        v = on ? c.options.find((o) => o.value === on.value)?.label || on.value : "";
+      } else if (c.type === "checkbox") {
+        v = c.els[0].checked ? "true" : "";
+      } else if (c.type === "select") {
+        const el = c.els[0];
+        v = el.value ? clean(el.options[el.selectedIndex]?.text) || el.value : "";
+      } else {
+        v = c.els[0].value;
+      }
+      if (v) out[id] = v;
+    }
+    return out;
+  }
+
+  // Show a field to the user: scroll to it, flash an outline, and put the cursor in it if asked.
+  function focusField(id, focus) {
+    if (!controls.size) collectFields();
+    const c = controls.get(id);
+    const el = c?.els[0];
+    if (!el?.isConnected) return false;
+    const target = c.type === "radio" ? el.closest("fieldset") || el.parentElement || el : el;
+    target.scrollIntoView({ block: "center", behavior: "smooth" });
+    const before = target.style.outline;
+    target.style.outline = "3px solid #2b5fab";
+    setTimeout(() => (target.style.outline = before), 1500);
+    if (focus) el.focus({ preventScroll: true });
+    return true;
+  }
+
+  // The user's own edits and focus (isTrusted: not the events our own fills fire).
+  function watch() {
+    if (watching) return;
+    watching = true;
+    const report = (event) => (e) => {
+      const fieldId = e.isTrusted && idOf.get(e.target);
+      if (fieldId) chrome.runtime.sendMessage({ aina: "page-event", event, fieldId }).catch(() => undefined);
+    };
+    document.addEventListener("input", report("input"), true);
+    document.addEventListener("change", report("input"), true);
+    document.addEventListener("focusin", report("focus"), true);
   }
 
   function undo() {
@@ -240,7 +304,7 @@
     return { restored };
   }
 
-  window.__aina = { collectFields, applyValues, undo };
+  window.__aina = { collectFields, applyValues, undo, readValues, focusField };
 
   if (globalThis.chrome?.runtime?.onMessage) {
     chrome.runtime.onMessage.addListener((msg, _sender, reply) => {
@@ -249,9 +313,16 @@
           case "collect":
             return reply({ ok: true, data: collectFields() });
           case "apply":
-            return reply({ ok: true, data: applyValues(msg.values) });
+            return reply({ ok: true, data: applyValues(msg.values, !!msg.merge) });
           case "undo":
             return reply({ ok: true, data: undo() });
+          case "read":
+            return reply({ ok: true, data: readValues(msg.ids || null) });
+          case "focus":
+            return reply({ ok: true, data: focusField(msg.id, !!msg.focus) });
+          case "watch":
+            watch();
+            return reply({ ok: true });
           default:
             return false; // not for us: let other listeners answer
         }
