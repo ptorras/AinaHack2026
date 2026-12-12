@@ -727,6 +727,15 @@ class ChatResponse(BaseModel):
 DocumentKind = Literal["upload", "filled_form"]
 
 
+class DocumentReading(BaseModel):
+    """#157: the personal data read from a document's text. Each value is a pseudo form field
+    (`field_id` = its placeholder) so the browser maps and reviews it like a PDF form's field.
+    Holds values: it goes only to the user's browser, never to a model."""
+
+    fields: list[FormField]
+    values: dict[str, str]
+
+
 class VaultDocumentMeta(BaseModel):
     """A stored document (#67). Nothing here is secret: the bytes are encrypted on disk, and the
     title comes from public data (a form's catalogue title, a key label), never a filename."""

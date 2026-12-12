@@ -1,11 +1,15 @@
 // Types for pdf-fill.js (used by the TypeScript frontend).
 
+export type FieldMark = "missing" | "optional" | "done";
+
 export interface PdfFormField {
   field_id: string;
   label: string;
   field_type: "text" | "date" | "number" | "checkbox" | "radio" | "select" | "file";
   context: string;
   options: string[] | null;
+  /** The form itself marks the field as required. */
+  required?: boolean;
 }
 
 export interface ApplyResult {
@@ -30,6 +34,8 @@ export interface PdfForm {
   pageOf(fieldId: string): number | null;
   /** Scroll to the field, highlight it and focus it. Resolves to false if it never rendered. */
   focusField(fieldId: string, options?: { timeout?: number; focus?: boolean }): Promise<boolean>;
+  /** Persistent marks: filled, required and empty, optional and empty. Replaces the previous set ({} clears). */
+  markFields(marks: Record<string, FieldMark>): void;
   save(): Promise<Uint8Array>;
   destroy(): Promise<void>;
 }

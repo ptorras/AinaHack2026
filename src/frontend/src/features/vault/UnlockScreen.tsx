@@ -4,9 +4,11 @@ import { ApiError, api } from "../../api/client";
 import type { VaultStatus } from "../../api/types";
 import { t } from "../../i18n/ca";
 
-export function UnlockScreen({ initialised, onUnlocked }: {
+/** `compact`: no heading or card, one line (the vault prompt over a form, #166). */
+export function UnlockScreen({ initialised, onUnlocked, compact = false }: {
   initialised: boolean;
   onUnlocked: (s: VaultStatus) => void;
+  compact?: boolean;
 }) {
   const [password, setPassword] = useState("");
   const [repeat, setRepeat] = useState("");
@@ -29,8 +31,8 @@ export function UnlockScreen({ initialised, onUnlocked }: {
   }
 
   return (
-    <form className="unlock card" onSubmit={submit}>
-      <h2>{initialised ? t.vaultLocked : t.vaultCreateTitle}</h2>
+    <form className={compact ? "unlock unlock-compact" : "unlock card"} onSubmit={submit}>
+      {!compact && <h2>{initialised ? t.vaultLocked : t.vaultCreateTitle}</h2>}
       {!initialised && <p className="hint">{t.vaultCreateHint}</p>}
       <label>
         {t.password}

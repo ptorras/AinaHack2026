@@ -1,5 +1,6 @@
 // Left side of the workspace with no procedure open. The chat is the way in (#149): until its
 // finder returns procedures, this only points at it; then the found procedures fill it as cards (#131).
+import { useRef } from "react";
 import type { FoundProcedure } from "../../api/types";
 import { t } from "../../i18n/ca";
 import { useWorkspace } from "../../state/workspace";
@@ -12,7 +13,30 @@ export function ProcedureBrowser() {
   return (
     <div className="browser">
       {found ? <FoundCards procedures={found} onOpen={selectProcedure} /> : <ChatPointer />}
+      <OpenLocalPdf />
     </div>
+  );
+}
+
+/** A form the user already has on disk: opens it in the viewer, without a procedure. */
+function OpenLocalPdf() {
+  const openPdf = useWorkspace((s) => s.openPdf);
+  const picker = useRef<HTMLInputElement>(null);
+  return (
+    <p className="open-local">
+      <button className="link" onClick={() => picker.current?.click()}>{t.pdfOpenLocal}</button>
+      <input
+        ref={picker}
+        type="file"
+        accept="application/pdf,.pdf"
+        hidden
+        onChange={(e) => {
+          const file = e.target.files?.[0];
+          if (file) openPdf({ title: file.name, file });
+          e.target.value = "";
+        }}
+      />
+    </p>
   );
 }
 
