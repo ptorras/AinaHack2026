@@ -4,7 +4,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { openPdfForm, type PdfForm } from "../../../../shared/pdf-fill/pdf-fill";
 import { t } from "../../i18n/ca";
-import { useWorkspace } from "../../state/workspace";
+import { useWorkspace, type PdfSource } from "../../state/workspace";
 import type { DuplicateDocument, FormRef } from "../../api/types";
 import { useFillSync } from "./useFillSync";
 import { useFillSession } from "../fill/useFillSession";
@@ -18,6 +18,20 @@ const KIND_LABEL: Record<PdfForm["kind"], string> = {
   xfa: t.pdfKindXfa,
   flat: t.pdfKindFlat,
 };
+
+/** #165: XFA forms must be prepared by the backend (forms/xfa.py) for pdf.js to save every field.
+ * Forms it serves (/api/forms/files) already are; anything else (a demo copy, a file from disk)
+ * passes through /forms/prepare, which stores nothing. Falls back to the bytes as they are. */
+async function viewerSource(pdf: PdfSource): Promise<{ url: string } | { data: Uint8Array }> {
+  if ("url" in pdf && pdf.url.startsWith("/api/forms/files/")) return { url: pdf.url };
+  const blob = await ("url" in pdf ? fetch(pdf.url).then((r) => (r.ok ? r.blob() : null), () => null) : pdf.file);
+  if (!blob) return { url: (pdf as { url: string }).url }; // pdf.js tries itself
+  try {
+    return { data: await api.forms.prepare(blob) };
+  } catch {
+    return { data: new Uint8Array(await blob.arrayBuffer()) };
+  }
+}
 
 export function PdfFormViewer() {
   const { pdf, pdfForm, openPdf, closePdf, setPdfForm } = useWorkspace();
@@ -46,7 +60,7 @@ export function PdfFormViewer() {
     let cancelled = false;
     (async () => {
       const libs = await loadPdfjs();
-      const source = "url" in pdf ? { url: pdf.url } : { data: new Uint8Array(await pdf.file.arrayBuffer()) };
+      const source = await viewerSource(pdf);
       // StrictMode mounts twice: don't start a load that was already cancelled (pdf.js would
       // otherwise reject its pending renders with "Transport destroyed" when it is torn down).
       if (cancelled) return;
