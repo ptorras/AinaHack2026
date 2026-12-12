@@ -104,6 +104,14 @@ def test_fetch_unwraps_gencat_redirect_links(client, monkeypatch, pdf_bytes):
     assert r.status_code == 200, r.text
 
 
+def test_fetch_stores_docx(client, monkeypatch):
+    docx = (Path(__file__).parents[2] / "frontend/public/demo/TEC038_memoriaM1_2026.docx").read_bytes()
+    _mock(monkeypatch, lambda req: httpx.Response(200, content=docx))
+    r = client.post("/api/forms/fetch", params={"url": "https://accio.gencat.cat/f.docx"})
+    assert r.status_code == 200, r.text
+    assert r.json()["kind"] == "docx" and r.json()["ref"].endswith(".docx")
+
+
 @pytest.mark.parametrize("url", [
     "https://evil.example.com/f.pdf",
     "https://gencat.cat.evil.com/f.pdf",

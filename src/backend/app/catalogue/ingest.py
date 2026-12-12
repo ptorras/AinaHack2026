@@ -22,7 +22,7 @@ from collections.abc import Iterable, Iterator
 from datetime import date
 from pathlib import Path
 from typing import Any
-from urllib.parse import parse_qs, urlsplit
+from urllib.parse import parse_qs, unquote, urlsplit
 
 from app.schemas import (
     Channel,
@@ -94,24 +94,71 @@ def direct_form_url(url: str) -> str:
     return url
 
 
+_DOCUMENTS = ("pdf", "docx", "xlsx")
+
+
+def _is_document(url: str) -> bool:
+    from app.catalogue.flows import guess_form_format
+
+    return guess_form_format(url or "") in _DOCUMENTS
+
+
+def _file_name(url: str) -> str:
+    return unquote(urlsplit(url).path.rstrip("/").rsplit("/", 1)[-1])
+
+
 def forms_of(modalities: list[Modality]) -> list[ProcedureForm]:
-    """Document forms (PDF, Word, Excel) linked from the steps' channels, once each."""
+    """Document forms (PDF, Word, Excel) linked from the steps' channels, once each. Online
+    channels that link a file to download (e.g. 23596's .../A1316.docx) count too, named after
+    the file: the dataset gives them no title."""
     from app.catalogue.flows import guess_form_format
 
     out: dict[str, ProcedureForm] = {}
     for m in modalities:
         for step in m.steps:
             for ch in step.channels:
-                fmt = guess_form_format(ch.form_url or "")
-                url = direct_form_url(ch.form_url or "")
-                if url and fmt in ("pdf", "docx", "xlsx") and url not in out:
+                link = ch.form_url or (ch.url if ch.kind == "internet" else None) or ""
+                fmt = guess_form_format(link)
+                url = direct_form_url(link)
+                if url and fmt in _DOCUMENTS and url not in out:
                     out[url] = ProcedureForm(
-                        title=ch.form_title or "Formulari",
+                        title=ch.form_title or (_file_name(url) if not ch.form_url else "") or "Formulari",
                         url=url,
                         format=fmt,
                         modality=m.title,
                     )
     return list(out.values())
+
+
+def merge_steps(steps: list[Step]) -> list[Step]:
+    """The dataset repeats a step once per channel or document, under the same `pas` (23596 has
+    20 rows for 4 steps): one step per id, with all its channels, in first-seen order."""
+    out: dict[str, Step] = {}
+    for s in steps:
+        m = out.get(s.id)
+        if m is None:
+            out[s.id] = s.model_copy(deep=True)
+            continue
+        m.title = m.title or s.title
+        for f in ("description", "notice"):
+            a, b = getattr(m, f), getattr(s, f)
+            if b and b not in a:
+                setattr(m, f, f"{a}\n\n{b}" if a else b)
+        m.deadlines += [d for d in s.deadlines if d not in m.deadlines]
+        m.channels += s.channels
+    return list(out.values())
+
+
+def normalise(detail: ProcedureDetail) -> ProcedureDetail:
+    """Steps merged by id, document links counted as forms and kept out of the online links.
+    Applied on ingest and when a stored procedure is read, so catalogues ingested before this
+    are right without a new ingest."""
+    modalities = [m.model_copy(update={"steps": merge_steps(m.steps)}) for m in detail.modalities]
+    return detail.model_copy(update={
+        "modalities": modalities,
+        "forms": forms_of(modalities),
+        "online_urls": [u for u in detail.online_urls if not _is_document(u)],
+    })
 
 
 def related_of(
@@ -223,7 +270,7 @@ def to_detail(rec: dict[str, Any]) -> ProcedureDetail:
             steps=steps,
         ))
     urls = [u for u in [rec.get("url"), *(rec.get("urls_tramitacio") or [])] if u]
-    return ProcedureDetail(
+    return normalise(ProcedureDetail(
         id=str(rec["id"]),
         title=rec.get("titol") or "",
         summary=summary_of(rec.get("que_es") or ""),
@@ -240,7 +287,7 @@ def to_detail(rec: dict[str, Any]) -> ProcedureDetail:
         forms=forms_of(modalities),
         term_status=term_status_of(rec),
         next_opening=_date(rec.get("proxima_obertura")),
-    )
+    ))
 
 
 # --- load -----------------------------------------------------------------------------------

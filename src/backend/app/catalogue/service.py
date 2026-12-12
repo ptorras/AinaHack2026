@@ -50,7 +50,12 @@ def get_procedure(procedure_id: str) -> ProcedureDetail | None:
 
     with CatalogueSession() as db:
         row = db.get(Procedure, procedure_id)
-        return ProcedureDetail.model_validate(row.detail) if row is not None else None
+        detail = row.detail if row is not None else None
+    if detail is None:
+        return None
+    from app.catalogue.ingest import normalise
+
+    return normalise(ProcedureDetail.model_validate(detail))
 
 
 def get_flow(procedure_id: str, modality_id: str | None = None) -> ProcedureFlow:

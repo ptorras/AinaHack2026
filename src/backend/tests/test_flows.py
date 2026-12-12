@@ -67,6 +67,20 @@ def test_gencat_redirect_form_links_point_to_the_file():
     assert (paper.form_url, paper.form_format) == ("https://web.gencat.cat/shared/OVT/Documents/f.pdf", "pdf")
 
 
+def test_online_channel_linking_a_document_is_that_document():
+    # 23596 lists its Word and PDF forms as "internet" channels without a form (#106).
+    step = Step(id="9.1", title="", channels=[
+        Channel(kind="internet", url="https://documents.espai.educacio.gencat.cat/Formularis/A1316.docx"),
+        Channel(kind="internet", url="https://documents.espai.educacio.gencat.cat/Formularis/A1313.pdf"),
+        Channel(kind="internet", url="https://web.gencat.cat/redirect?uri=/shared/OVT/sol-licitud"),
+    ])
+    proc = PROCEDURE.model_copy(update={"modalities": [Modality(id="9", title="x", steps=[step])]})
+    word, pdf, other = raw_flow(proc, "9").nodes[0].requirements
+    assert (word.kind, word.form_format, word.title) == (RequirementKind.FORM, "docx", "A1316.docx")
+    assert (pdf.form_format, pdf.title) == ("pdf", "A1313.pdf")
+    assert (other.form_format, other.title) == ("web", "Tramitació en línia")
+
+
 def test_modality_without_steps_and_unknown_modality():
     assert raw_flow(PROCEDURE, "2").nodes == []
     with pytest.raises(LookupError):

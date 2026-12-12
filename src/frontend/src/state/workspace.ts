@@ -25,6 +25,17 @@ import { t } from "../i18n/ca";
 export type PdfSource = { title: string } & ({ url: string } | { file: File });
 // External page shown in the Workspace web view (TEMPORARY test, #116).
 export type WebSource = { url: string; title: string };
+// The Word document the add-in's task pane sits beside (#106): Word itself is the form viewer.
+// `procedureId` is the tràmit the document was downloaded for (its AinaProcedure property).
+export type WordSource = { title: string; ref: string; procedureId: string | null };
+
+/** Where a PDF or a page goes when the app has no viewer for it (#106: in the Word add-in they
+ * open outside, so the Word document stays the open form). Return true when handled. */
+type OutsideOpener = (what: { pdf: PdfSource } | { web: WebSource }) => boolean;
+let outside: OutsideOpener | null = null;
+export function setOutsideOpener(opener: OutsideOpener | null) {
+  outside = opener;
+}
 
 type Tab = WorkspaceContext["tab"];
 
@@ -223,6 +234,7 @@ interface WorkspaceState {
   pendingFill: Record<string, unknown> | null; // payload of open_fill / request_missing_value
   pdf: PdfSource | null; // PDF open in the Workspace viewer (#47)
   web: WebSource | null; // external page in the Workspace web view (#116)
+  word: WordSource | null; // the Word document of the add-in (#106)
   pdfForm: PdfForm | null; // its live form: collectFields / applyValues / undo, for the fill dialog (#26)
   mapping: FormMapping | null; // DOCX (or other server-inspected) form shown as a mapping plan
   fill: FillSession | null; // the form being filled: plan, statuses and in-memory answers (#71)
@@ -246,6 +258,7 @@ interface WorkspaceState {
   setPendingFill: (p: Record<string, unknown> | null) => void;
   openPdf: (source: PdfSource) => void;
   openWeb: (source: WebSource) => void;
+  setWord: (source: WordSource | null) => void;
   closeWeb: () => void;
   closePdf: () => void;
   setPdfForm: (form: PdfForm | null) => void;
@@ -316,6 +329,7 @@ export const INITIAL_SESSION = {
   pendingFill: null,
   pdf: null,
   web: null,
+  word: null,
   pdfForm: null,
   mapping: null,
   chatRequest: null as { id: number; text: string } | null,
@@ -338,12 +352,14 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
   updateMessage: (id, patch) =>
     set((s) => ({ messages: s.messages.map((m) => (m.id === id ? { ...m, ...patch } : m)) })),
   setPendingFill: (pendingFill) => set({ pendingFill }),
-  openPdf: (pdf) => set({ pdf, web: null, pdfForm: null, mapping: null, ...NO_FILL, tab: "workspace" }),
-  openWeb: (web) => set({ web, pdf: null, pdfForm: null, mapping: null, ...NO_FILL, tab: "workspace" }),
+  openPdf: (pdf) => outside?.({ pdf }) || set({ pdf, web: null, pdfForm: null, mapping: null, ...NO_FILL, tab: "workspace" }),
+  openWeb: (web) => outside?.({ web }) || set({ web, pdf: null, pdfForm: null, mapping: null, ...NO_FILL, tab: "workspace" }),
+  setWord: (word) => set({ word }),
   closeWeb: () => set({ web: null }),
   closePdf: () => set({ pdf: null, pdfForm: null, ...NO_FILL }),
   setPdfForm: (pdfForm) => set({ pdfForm }),
-  openMapping: (mapping) => set({ mapping, web: null, pdf: null, pdfForm: null, ...NO_FILL, tab: "workspace" }),
+  // In the Word add-in the document is the form: a server-inspected copy never replaces it.
+  openMapping: (mapping) => get().word ? undefined : set({ mapping, web: null, pdf: null, pdfForm: null, ...NO_FILL, tab: "workspace" }),
   closeMapping: () => set({ mapping: null, ...NO_FILL }),
   startFill: (form, fields, plan) =>
     set((s) => ({
@@ -549,8 +565,10 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
           s.setPendingFill({ type: a.type, ...p });
           break;
         case "leave_scope":
-          // #20: out of the fill (back to its procedure), or out of the procedure too.
-          set({ pdf: null, pdfForm: null, mapping: null, pendingFill: null, ...NO_FILL });
+          // #20: out of the fill (back to its procedure), or out of the procedure too. The Word
+          // document stays open beside the pane (#106): its fill session stays, the chat shows.
+          if (s.word) set({ sideView: "chat", pendingFill: null, askField: null });
+          else set({ pdf: null, pdfForm: null, mapping: null, pendingFill: null, ...NO_FILL });
           if (p.to === "discovery") s.selectProcedure(null);
           break;
         case "request_missing_value": {

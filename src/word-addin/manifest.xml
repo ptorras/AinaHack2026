@@ -1,0 +1,90 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Word add-in (#106): the Aina app as Word's task pane (?host=word), with the open document as
+     the form. Served by `make dev-word` over HTTPS on :5174 (Word only loads add-ins over HTTPS).
+     Install: `make word-sideload` (Word for Mac); see README.md for Windows and Word on the web. -->
+<OfficeApp xmlns="http://schemas.microsoft.com/office/appforoffice/1.1"
+           xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+           xmlns:bt="http://schemas.microsoft.com/office/officeappbasictypes/1.0"
+           xmlns:ov="http://schemas.microsoft.com/office/taskpaneappversionoverrides"
+           xsi:type="TaskPaneApp">
+  <Id>5d1c7c2e-8b5a-4c55-9a3e-6a1f0e7b2d41</Id>
+  <Version>1.0.0.0</Version>
+  <ProviderName>AinaHack 2026</ProviderName>
+  <DefaultLocale>ca-ES</DefaultLocale>
+  <DisplayName DefaultValue="Aina"/>
+  <Description DefaultValue="L'assistent d'Aina al costat del formulari: camps, explicacions, xat i les teves dades."/>
+  <IconUrl DefaultValue="https://localhost:5174/word/icon-32.png"/>
+  <HighResolutionIconUrl DefaultValue="https://localhost:5174/word/icon-64.png"/>
+  <SupportUrl DefaultValue="https://localhost:5174/"/>
+  <AppDomains>
+    <AppDomain>https://localhost:5174</AppDomain>
+  </AppDomains>
+  <Hosts>
+    <Host Name="Document"/>
+  </Hosts>
+  <Requirements>
+    <Sets DefaultMinVersion="1.1">
+      <Set Name="WordApi" MinVersion="1.3"/>
+    </Sets>
+  </Requirements>
+  <DefaultSettings>
+    <SourceLocation DefaultValue="https://localhost:5174/?host=word"/>
+  </DefaultSettings>
+  <Permissions>ReadWriteDocument</Permissions>
+
+  <!-- An "Aina" button on the Home tab. Its task pane id lets the document reopen the pane by
+       itself (the add-in sets Office.AutoShowTaskpaneWithDocument in the document's settings). -->
+  <VersionOverrides xmlns="http://schemas.microsoft.com/office/taskpaneappversionoverrides" xsi:type="VersionOverridesV1_0">
+    <Hosts>
+      <Host xsi:type="Document">
+        <DesktopFormFactor>
+          <ExtensionPoint xsi:type="PrimaryCommandSurface">
+            <OfficeTab id="TabHome">
+              <Group id="Aina.Group">
+                <Label resid="Aina.Group.Label"/>
+                <Icon>
+                  <bt:Image size="16" resid="Aina.Icon16"/>
+                  <bt:Image size="32" resid="Aina.Icon32"/>
+                  <bt:Image size="80" resid="Aina.Icon80"/>
+                </Icon>
+                <Control xsi:type="Button" id="Aina.Open">
+                  <Label resid="Aina.Open.Label"/>
+                  <Supertip>
+                    <Title resid="Aina.Open.Label"/>
+                    <Description resid="Aina.Open.Tip"/>
+                  </Supertip>
+                  <Icon>
+                    <bt:Image size="16" resid="Aina.Icon16"/>
+                    <bt:Image size="32" resid="Aina.Icon32"/>
+                    <bt:Image size="80" resid="Aina.Icon80"/>
+                  </Icon>
+                  <Action xsi:type="ShowTaskpane">
+                    <TaskpaneId>Office.AutoShowTaskpaneWithDocument</TaskpaneId>
+                    <SourceLocation resid="Aina.Url"/>
+                  </Action>
+                </Control>
+              </Group>
+            </OfficeTab>
+          </ExtensionPoint>
+        </DesktopFormFactor>
+      </Host>
+    </Hosts>
+    <Resources>
+      <bt:Images>
+        <bt:Image id="Aina.Icon16" DefaultValue="https://localhost:5174/word/icon-16.png"/>
+        <bt:Image id="Aina.Icon32" DefaultValue="https://localhost:5174/word/icon-32.png"/>
+        <bt:Image id="Aina.Icon80" DefaultValue="https://localhost:5174/word/icon-80.png"/>
+      </bt:Images>
+      <bt:Urls>
+        <bt:Url id="Aina.Url" DefaultValue="https://localhost:5174/?host=word"/>
+      </bt:Urls>
+      <bt:ShortStrings>
+        <bt:String id="Aina.Group.Label" DefaultValue="Aina"/>
+        <bt:String id="Aina.Open.Label" DefaultValue="Aina"/>
+      </bt:ShortStrings>
+      <bt:LongStrings>
+        <bt:String id="Aina.Open.Tip" DefaultValue="Obre l'assistent d'Aina: els camps del formulari, les explicacions, el xat i les teves dades."/>
+      </bt:LongStrings>
+    </Resources>
+  </VersionOverrides>
+</OfficeApp>

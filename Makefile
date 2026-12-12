@@ -7,7 +7,7 @@ DESKTOP := src/desktop
 # and Excel forms). `make setup EXTRAS=` installs neither.
 EXTRAS ?= pii office
 
-.PHONY: help setup dev dev-mock backend frontend desktop desktop-full mock-form ingest embed-catalogue eval-search eval-finder vault-snapshot test lint land build clean
+.PHONY: help setup dev dev-mock backend frontend desktop desktop-full word-cert dev-word word-sideload mock-form ingest embed-catalogue eval-search eval-finder vault-snapshot test lint land build clean
 
 help: ## Show this help
 	@grep -E '^[a-z-]+:.*## ' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*## "}; {printf "  \033[36m%-10s\033[0m %s\n", $$1, $$2}'
@@ -36,6 +36,16 @@ desktop: ## Open the app in the Electron shell (run `make dev` first); official 
 
 desktop-full: ## Backend + frontend + Electron shell in one go; closing the window stops everything (SNAPSHOT=demo, FRESH=1 work)
 	SNAPSHOT=$(SNAPSHOT) AINA_FRESH=$(FRESH) scripts/dev.sh --desktop
+
+word-cert: ## Create and trust the HTTPS certificate for the Word add-in (once; asks for your password)
+	scripts/word-cert.sh --trust
+
+dev-word: ## The app over HTTPS on :5174 for the Word add-in (run beside `make dev`)
+	cd $(FRONTEND) && VITE_HTTPS=1 npx vite --port 5174 --strictPort --bypass-lock
+
+word-sideload: ## Install the Word add-in in Word for Mac (once; restart Word afterwards)
+	mkdir -p ~/Library/Containers/com.microsoft.Word/Data/Documents/wef
+	cp src/word-addin/manifest.xml ~/Library/Containers/com.microsoft.Word/Data/Documents/wef/aina-assistent.xml
 
 mock-form: ## Serve the extension mock form on :8080
 	python3 -m http.server -d src/extension/mock-form 8080

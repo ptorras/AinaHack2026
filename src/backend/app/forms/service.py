@@ -41,6 +41,8 @@ def store_upload(filename: str, content: bytes) -> FormRef:
         raise ValueError("File too large")
     if ext == ".pdf" and not content.startswith(b"%PDF"):
         raise ValueError("The file is not a PDF")
+    if ext == ".docx" and not is_docx(content):
+        raise ValueError("The file is not a Word document")
     if ext == ".pdf":
         from app.forms.xfa import prepare
 
@@ -109,9 +111,16 @@ def _client() -> httpx.Client:
     return httpx.Client(timeout=FETCH_TIMEOUT, follow_redirects=False)
 
 
+def is_docx(content: bytes) -> bool:
+    """A Word (OOXML) package: a zip holding word/document.xml. Old binary .doc is not."""
+    from app.forms.office import is_docx as check
+
+    return check(content)
+
+
 def fetch_form(url: str) -> FormRef:
-    """Download a PDF form linked from the catalogue (canal_presencial_formulari_2). Many of
-    those links lead to HTML pages or dead ends: anything that is not a PDF is refused.
+    """Download a PDF or Word form linked from the catalogue (canal_presencial_formulari_2). Many
+    of those links lead to HTML pages or dead ends: anything that is not a PDF or a DOCX is refused.
     Redirects are followed by hand so each hop is checked against FETCH_HOSTS."""
     from app.catalogue.ingest import direct_form_url
 
@@ -138,9 +147,30 @@ def fetch_form(url: str) -> FormRef:
         raise ValueError("Invalid link") from None
     except httpx.HTTPError as e:
         raise FetchError(f"Could not download the form: {type(e).__name__}") from None
-    if not content.startswith(b"%PDF"):
-        raise ValueError("The link does not lead to a PDF")
-    return store_upload("form.pdf", bytes(content))
+    if content.startswith(b"%PDF"):
+        return store_upload("form.pdf", bytes(content))
+    if is_docx(bytes(content)):
+        return store_upload("form.docx", bytes(content))
+    raise ValueError("The link does not lead to a PDF or a Word form")
+
+
+def word_download(ref: str, procedure_id: str | None, title: str | None) -> tuple[bytes, str]:
+    """A stored DOCX for opening in Word (#106), tagged with its tràmit so the Word add-in opens
+    the same procedure: custom document properties AinaProcedure / AinaTitle. Returns the bytes
+    and a file name built from the (public) form title. Blank forms only, like stored_path."""
+    from app.forms.office import tag_docx
+
+    path = stored_path(ref)
+    if path.suffix != ".docx":
+        raise ValueError("Only Word forms open in Word")
+    procedure_id = procedure_id or None
+    if procedure_id is not None and not re.fullmatch(r"[\w.-]{1,64}", procedure_id):
+        raise ValueError("Invalid procedure id")
+    title = " ".join((title or "").split())[:200]
+    props = {"AinaProcedure": procedure_id or "", "AinaTitle": title}
+    data = tag_docx(path.read_bytes(), {k: v for k, v in props.items() if v})
+    name = re.sub(r'[\\/:*?"<>|\x00-\x1f]+', " ", title).strip(" .") or "formulari"
+    return data, f"{name[:120]}.docx"
 
 
 def inspect(form: FormRef) -> list[FormField]:

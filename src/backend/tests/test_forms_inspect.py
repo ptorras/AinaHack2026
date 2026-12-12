@@ -103,3 +103,51 @@ def test_stored_form_is_served_back_for_the_viewer():
         assert c.get("/api/forms/files/..%2Fsecret.pdf").status_code in (400, 404)
         assert c.get("/api/forms/files/not-a-ref.pdf").status_code == 400
         assert c.get(f"/api/forms/files/{'0' * 32}.pdf").status_code == 404
+
+
+# ------------------------------------------------------------------ Word download (#106)
+
+
+def test_word_download_tags_the_tramit_and_keeps_every_part():
+    from app.forms.office import read_custom_properties
+
+    original = DEMO_DOCX.read_bytes()
+    with TestClient(app) as c:
+        ref = upload(c, DEMO_DOCX.name, original).json()["ref"]
+        res = c.get(
+            f"/api/forms/files/{ref}/word",
+            params={"procedure": "10124", "title": "Memòria «tècnica» & pressupost"},
+        )
+        assert res.status_code == 200, res.text
+        assert res.headers["content-disposition"].startswith("attachment;")
+        assert "filename*=UTF-8''Mem%C3%B2ria" in res.headers["content-disposition"]
+        assert read_custom_properties(res.content) == {
+            "AinaProcedure": "10124",
+            "AinaTitle": "Memòria «tècnica» & pressupost",
+        }
+        # Still the same form: same fields.
+        tagged = c.post(
+            "/api/forms/upload", files={"file": ("t.docx", res.content)}
+        ).json()
+        assert len(c.post("/api/forms/inspect", json=tagged).json()) == 25
+        # Tagging again replaces the values instead of adding properties.
+        again = c.get(f"/api/forms/files/{tagged['ref']}/word", params={"procedure": "7"})
+        assert read_custom_properties(again.content) == {
+            "AinaProcedure": "7",
+            "AinaTitle": "Memòria «tècnica» & pressupost",
+        }
+    with zipfile.ZipFile(io.BytesIO(original)) as a, zipfile.ZipFile(io.BytesIO(res.content)) as b:
+        for name in a.namelist():
+            if name not in ("[Content_Types].xml", "_rels/.rels"):
+                assert a.read(name) == b.read(name), name
+        assert "docProps/custom.xml" in b.read("[Content_Types].xml").decode()
+        assert "custom-properties" in b.read("_rels/.rels").decode()
+
+
+def test_word_download_refuses_bad_input():
+    with TestClient(app) as c:
+        ref = upload(c, "form.docx", docx_bytes(DOC)).json()["ref"]
+        assert c.get(f"/api/forms/files/{ref}/word", params={"procedure": "../x"}).status_code == 400
+        assert c.get(f"/api/forms/files/{ref}/word").status_code == 200  # no tràmit: still opens
+        assert c.get(f"/api/forms/files/{'0' * 32}.docx/word").status_code == 404
+        assert upload(c, "fake.docx", b"not a zip").status_code == 400

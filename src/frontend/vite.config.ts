@@ -1,4 +1,4 @@
-import { cpSync } from "node:fs";
+import { cpSync, existsSync, readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { defineConfig, loadEnv, type Plugin } from "vite";
 import react from "@vitejs/plugin-react";
@@ -28,12 +28,22 @@ function pdfjsAssets(): Plugin {
   };
 }
 
+// HTTPS for the Word add-in's dev server (#106, `make dev-word`): Word only loads add-ins over
+// HTTPS. The certificate comes from scripts/word-cert.sh.
+function wordHttps() {
+  if (process.env.VITE_HTTPS !== "1") return undefined;
+  const dir = resolve(__dirname, "../word-addin/certs");
+  if (!existsSync(`${dir}/localhost.crt`)) throw new Error("No certificate: run `make word-cert` first");
+  return { key: readFileSync(`${dir}/localhost.key`), cert: readFileSync(`${dir}/localhost.crt`) };
+}
+
 export default defineConfig(({ mode }) => {
   const env = loadEnv(mode, ".", "");
   return {
     plugins: [react(), pdfjsAssets()],
     server: {
       port: 5173,
+      https: wordHttps(),
       proxy: { "/api": env.VITE_API_URL || "http://localhost:8000" },
       // The pdf-fill module is shared with the extension (src/shared).
       fs: { allow: [".", "../shared"] },

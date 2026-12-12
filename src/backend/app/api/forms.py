@@ -1,4 +1,5 @@
 from pathlib import Path
+from urllib.parse import quote
 
 from fastapi import APIRouter, HTTPException, UploadFile
 from fastapi.responses import FileResponse, Response
@@ -64,9 +65,30 @@ def stored_file(ref: str):
     return FileResponse(path, media_type=service.MEDIA_TYPES[path.suffix])
 
 
+@router.get("/files/{ref}/word")
+def word_file(ref: str, procedure: str | None = None, title: str | None = None):
+    """A stored DOCX as a download to open in Word (#106), tagged with its tràmit (custom
+    properties AinaProcedure / AinaTitle) so the Word add-in opens the same procedure."""
+    try:
+        data, name = service.word_download(ref, procedure, title)
+    except ValueError as e:
+        raise HTTPException(400, str(e)) from None
+    except FileNotFoundError:
+        raise HTTPException(404, "Form not found") from None
+    ascii_name = name.encode("ascii", "ignore").decode().replace('"', "") or "formulari.docx"
+    return Response(
+        data,
+        media_type=service.MEDIA_TYPES[".docx"],
+        headers={
+            "Content-Disposition": f'attachment; filename="{ascii_name}"; '
+            f"filename*=UTF-8''{quote(name)}"
+        },
+    )
+
+
 @router.post("/fetch", response_model=FormRef)
 def fetch(url: str):
-    """Download a PDF form from a catalogue link (gencat.cat only)."""
+    """Download a PDF or Word form from a catalogue link (gencat.cat only)."""
     try:
         return service.fetch_form(url)
     except ValueError as e:

@@ -7,7 +7,7 @@ A tràmit's form comes in one of three formats. In the GenCat dataset, a sample 
 | Format | Shown in | Filled by |
 | --- | --- | --- |
 | PDF | The extension's own **PDF viewer page** (bundled pdf.js), which renders the form fields as inputs. The same viewer can later be embedded in the Workspace. | pdf.js form storage. `saveDocument()` writes the values into the file. Works for AcroForm **and XFA**. |
-| DOCX | Word, through the **Word add-in** (content controls). For files without content controls: a docx-preview render in the Workspace. | Office.js `insertText`; python-docx in the backend as a fallback. `.doc` is converted first with headless LibreOffice. |
+| DOCX | Word, through the **Word add-in** (#106, `src/word-addin/`): the app as Word's task pane, the document as the form. Content controls are the fields; files without them get controls from their blanks ("Crea camps als buits"). | Office.js `insertText` in the pane (`features/word/wordForm.ts`). `.doc` is not fetched yet. |
 | Web | The official website, in the user's own browser session | The extension's content script (see [`design/extension.md`](../extension.md)) |
 
 All three are proven by the prototype in `src/fill-demo/`. The **main app** keeps the data and the agent. The clients (extension, Word add-in) sit next to the real form and only extract and fill.

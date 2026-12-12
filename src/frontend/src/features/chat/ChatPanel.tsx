@@ -143,7 +143,7 @@ export function ChatPanel() {
         field: askedField,
         question: "",
         explanation: help ?? null,
-        procedure_title: state.pdf?.title ?? state.mapping?.title ?? null,
+        procedure_title: state.pdf?.title ?? state.mapping?.title ?? state.word?.title ?? null,
         history: [],
       })
       .then((res) => (res.error || !res.answer ? Promise.reject(res.error) : res.answer))
@@ -170,7 +170,7 @@ export function ChatPanel() {
         field,
         question,
         explanation: fill.explanations[field.field_id] ?? null,
-        procedure_title: state.pdf?.title ?? state.mapping?.title ?? null,
+        procedure_title: state.pdf?.title ?? state.mapping?.title ?? state.word?.title ?? null,
         history,
       });
       const text = res.error ? t.askUnavailable : res.answer;
