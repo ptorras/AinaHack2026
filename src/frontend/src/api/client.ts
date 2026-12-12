@@ -127,6 +127,14 @@ export const api = {
     // Redeems the token (403 on reuse or expiry). Values go straight to the form, never to chat.
     fillValues: (consentToken: string) =>
       request<T.FillValues>("POST", "/forms/fill-values", { consent_token: consentToken }),
+    /** #165: the PDF with an XFA form prepared for saving; nothing is stored on the server. */
+    prepare: async (file: Blob): Promise<Uint8Array> => {
+      const body = new FormData();
+      body.append("file", file, "form.pdf"); // never the user's file name
+      const res = await fetch("/api/forms/prepare", { method: "POST", body });
+      if (!res.ok) throw new ApiError(res.status, await res.json().then((j) => j.detail, () => res.statusText));
+      return new Uint8Array(await res.arrayBuffer());
+    },
     upload: async (file: Blob, filename: string): Promise<T.FormRef> => {
       const body = new FormData();
       body.append("file", file, filename);
