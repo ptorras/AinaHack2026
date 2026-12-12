@@ -6,7 +6,7 @@
 // Neither ever reaches the agent: it only sees the resulting statuses (D7).
 import { useEffect, useRef } from "react";
 import type { PdfForm } from "../../../../shared/pdf-fill/pdf-fill";
-import { todoFields, useWorkspace } from "../../state/workspace";
+import { fieldMarks, useWorkspace } from "../../state/workspace";
 
 export function useFillSync(pdfForm: PdfForm | null) {
   const answers = useWorkspace((s) => s.fill?.answers);
@@ -48,14 +48,14 @@ export function useFillSync(pdfForm: PdfForm | null) {
     });
   }, [pdfForm]);
 
-  // Outline the fields still to fill (#166). Only sent when the set changes: for a web form each call
-  // crosses to the site's frame.
-  const todoKey = useWorkspace((s) => (s.fill ? todoFields(s.fill).join("\n") : ""));
+  // Outline every field by state (#166, #171). Only sent when the marks change: for a web form each
+  // call crosses to the site's frame.
+  const marksKey = useWorkspace((s) => (s.fill ? JSON.stringify(fieldMarks(s.fill)) : "{}"));
   useEffect(() => {
     if (!pdfForm) return;
-    pdfForm.markFields(todoKey ? todoKey.split("\n") : []);
-    return () => pdfForm.markFields([]);
-  }, [pdfForm, todoKey]);
+    pdfForm.markFields(JSON.parse(marksKey));
+    return () => pdfForm.markFields({});
+  }, [pdfForm, marksKey]);
 
   // The agent's "Ves al camp" (#69/#79): show the first highlighted field in the PDF.
   const highlighted = useWorkspace((s) => s.highlighted);

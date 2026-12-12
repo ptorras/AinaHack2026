@@ -16,7 +16,7 @@
 //   form.pageOf(id)           1-based page number of a field (null if unknown)
 //   await form.focusField(id) scroll to the field, highlight it and put the cursor in it → found?
 //                             ({ focus: false }: scroll and highlight only, e.g. while typing in a panel)
-//   form.markFields(ids)      persistent "still to fill" mark on these fields (replaces the last set)
+//   form.markFields(marks)    persistent marks { field id: "missing" | "optional" | "done" } (replaces the last set)
 //   await form.save()         → Uint8Array of the filled PDF
 //   form.destroy()
 //
@@ -68,7 +68,8 @@ export async function openPdfForm({ pdfjsLib, viewerLib, container, source, asse
   const storage = pdf.annotationStorage;
   let snapshot = null; // [{ key, value }] storage values before the last apply
   const filled = new Set();
-  let marked = new Set(); // fields still to fill (markFields): outlined until they get a value
+  let marked = new Map(); // field id → "missing" | "optional" | "done" (markFields)
+  const MARKS = ["missing", "optional", "done"];
 
   // ------------------------------------------------------------------ writing
 
@@ -108,15 +109,20 @@ export async function openPdfForm({ pdfjsLib, viewerLib, container, source, asse
       else if (f.type === "radio") el.checked = f.source === "acro" ? !!v : el.getAttribute("xfaOn") === v;
       else if ("value" in el) el.value = v ?? "";
       el.classList.toggle("aina-filled", filled.has(f.id));
-      el.classList.toggle("aina-todo", marked.has(f.id));
+      paintMark(el, marked.get(f.id));
     }
   }
 
-  function markFields(ids) {
+  function paintMark(el, mark) {
+    for (const m of MARKS) el.classList.toggle(`aina-${m}`, m === mark);
+  }
+
+  function markFields(marks) {
     const before = marked;
-    marked = new Set((ids || []).filter((id) => byId.has(id)));
-    for (const id of new Set([...before, ...marked])) {
-      for (const [, el] of domFor(byId.get(id))) el.classList.toggle("aina-todo", marked.has(id));
+    marked = new Map(Object.entries(marks || {}).filter(([id, m]) => byId.has(id) && MARKS.includes(m)));
+    for (const id of new Set([...before.keys(), ...marked.keys()])) {
+      if (before.get(id) === marked.get(id)) continue;
+      for (const [, el] of domFor(byId.get(id))) paintMark(el, marked.get(id));
     }
   }
 
@@ -266,6 +272,7 @@ export async function openPdfForm({ pdfjsLib, viewerLib, container, source, asse
         field_type: f.type,
         context: f.context || "",
         options: f.options ? f.options.map((o) => o.label || o.value) : null,
+        required: !!f.required,
       })),
     applyValues,
     undo,
@@ -313,6 +320,7 @@ async function extractAcroForm(pdf) {
         };
         byName.set(a.fieldName, f);
       }
+      if (a.required) f.required = true;
       f.widgets.push({ id: a.id, buttonValue: a.buttonValue, page: p });
       f.initial.set(a.id, f.type === "radio" ? a.fieldValue === a.buttonValue
         : f.type === "checkbox" ? a.fieldValue === a.exportValue : a.fieldValue);
@@ -366,6 +374,7 @@ function extractXfa(pdf) {
         byKey.set(key, f);
       }
       if (attrs.fieldId) f.domIds.push(attrs.fieldId);
+      if (attrs.required) f.required = true;
       if (type === "radio" && attrs.xfaOn) {
         f.options.push({ value: String(attrs.xfaOn), label: caption || String(attrs.xfaOn) });
       }
