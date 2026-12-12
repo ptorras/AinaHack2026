@@ -11,13 +11,19 @@
   const SKIP_TYPES = new Set(["hidden", "submit", "button", "reset", "image", "file", "password"]);
   const TRUTHY = new Set(["true", "1", "yes", "y", "on", "sí", "si", "x", "checked"]);
   const CONTEXT_MAX = 200;
-  const HIGHLIGHT = { backgroundColor: "#fff7c2", outline: "2px solid #f0c000" };
+  const HIGHLIGHT = { backgroundColor: "#e8f6ec", outline: "2px solid #3c9a5f" };
+  const MARK_SHADOW = {
+    missing: "0 0 0 2px #d93025, 0 0 0 5px rgba(217,48,37,0.15)",
+    optional: "0 0 0 2px rgba(224,123,0,0.6), 0 0 0 5px rgba(224,123,0,0.12)",
+    done: "0 0 0 2px #3c9a5f, 0 0 0 5px rgba(60,154,95,0.15)",
+  };
 
   let controls = new Map(); // field_id → { type, els, options }
   let byElement = new WeakMap(); // element → field_id (for the user's own input / focus events)
   let snapshot = []; // [{ el, target, value?, checked?, style }] since the last non-merge apply
   let events = []; // [{ event: "input" | "focus", fieldId }] until the app drains them
   let applying = false;
+  let marked = new Map(); // field_id → [{ target, before }]: the persistent marks (markFields)
   let autoId = 0;
 
   const clean = (s) => (s || "").replace(/\s+/g, " ").trim();
@@ -143,7 +149,7 @@
       }
       const id = unique(baseId(el), used);
       const label = labelOf(el);
-      const field = { field_id: id, label, field_type: fieldType(el), context: contextOf(el, label), options: null };
+      const field = { field_id: id, label, field_type: fieldType(el), context: contextOf(el, label), options: null, required: el.required || el.getAttribute("aria-required") === "true" };
       let options = null;
       if (field.field_type === "select") {
         options = [...el.options].filter((o) => o.value !== "").map((o) => ({ value: o.value, label: clean(o.text) }));
@@ -161,7 +167,7 @@
       const options = els.map((r) => ({ value: r.value, label: labelIn(r) || r.value }));
       controls.set(id, { type: "radio", els, options });
       for (const r of els) byElement.set(r, id);
-      return { field_id: id, label, field_type: "radio", context: contextOf(els[0], label), options: options.map((o) => o.label) };
+      return { field_id: id, label, field_type: "radio", context: contextOf(els[0], label), options: options.map((o) => o.label), required: els.some((el) => el.required) };
     });
   }
 
@@ -300,6 +306,23 @@
     return true;
   }
 
+  // Persistent marks { field_id: "missing" | "optional" | "done" }, as a box-shadow so they never fight
+  // the fill highlight or the focus outline. Replaces the previous set. (A box-shadow cannot be dashed:
+  // optional is a fainter orange ring.)
+  function markFields(byId) {
+    for (const marks of marked.values()) for (const m of marks) m.target.style.boxShadow = m.before;
+    marked = new Map();
+    for (const [id, mark] of Object.entries(byId || {})) {
+      const c = control(id);
+      if (!c || !MARK_SHADOW[mark]) continue;
+      const targets = c.type === "radio" || c.type === "checkbox" ? c.els.map((el) => el.closest("label") || el) : [c.els[0]];
+      const marks = targets.map((target) => ({ target, before: target.style.boxShadow }));
+      for (const m of marks) m.target.style.boxShadow = MARK_SHADOW[mark];
+      marked.set(id, marks);
+    }
+    return marked.size;
+  }
+
   // The user's own edits and focus, reported by field id only (values stay in the page).
   function track(type) {
     return (e) => {
@@ -322,5 +345,5 @@
     return out;
   }
 
-  window.__ainaDesktopForm = { collectFields, applyValues, undo, readValues, focusField, drain };
+  window.__ainaDesktopForm = { collectFields, applyValues, undo, readValues, focusField, markFields, drain };
 })();
