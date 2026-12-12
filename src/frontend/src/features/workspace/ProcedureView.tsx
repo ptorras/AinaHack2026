@@ -109,7 +109,15 @@ export function ProcedureView({ procedureId }: { procedureId: string }) {
           <Related title={t.procAfter} items={after} onOpen={selectProcedure} />
 
           {detail.forms.length === 0 && !online && detail.related.length === 0 && (
-            <p className="muted">{t.procNothingElse}</p>
+            <p className="muted">
+              {t.procNothingElse}{" "}
+              {detail.url ? (
+                <a href={detail.url} target="_blank" rel="noopener noreferrer">{t.procNothingElseLink}</a>
+              ) : (
+                t.procNothingElseLink
+              )}
+              .
+            </p>
           )}
         </>
       )}
