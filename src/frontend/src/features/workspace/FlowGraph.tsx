@@ -14,9 +14,9 @@ import { t } from "../../i18n/ca";
 import { useWorkspace } from "../../state/workspace";
 import { cardId, requirementKind, stepTitle, type ActionKind } from "./StepCards";
 
-const COL_W = 230; // column pitch
-const ROW_H = 66; // step pitch
-const PER_ROW = 4; // modalities per row; more wrap onto the next row
+const COL_W = 300; // column pitch
+const ROW_H = 84; // step pitch
+const PER_ROW = 3; // modalities per row (3 fit the main pane at full size); more wrap onto the next row
 
 type HeadData = { title: string; selected: boolean };
 type StepData = { n: number; title: string; kinds: ActionKind[]; selected: boolean; hovered: boolean };

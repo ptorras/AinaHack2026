@@ -338,13 +338,13 @@ button.demo-button { cursor: pointer; font: inherit; }
 .flow-canvas { border: 1px solid #e1e3ea; border-radius: 10px; background: #fafbfd; }
 .flow-canvas .react-flow__handle { opacity: 0; }
 /* Nodes drawn like the step cards (#188): same border, radius and number circle. */
-.flow-node { width: 200px; min-height: 44px; padding: 6px 10px; border: 1px solid #e1e3ea; border-radius: 10px; background: #fff; display: flex; flex-direction: column; justify-content: center; gap: 2px; font-size: 12.5px; line-height: 1.3; color: #1d1d1f; transition: border-color .15s, box-shadow .15s; }
+.flow-node { width: 260px; min-height: 58px; padding: 8px 14px; border: 1px solid #e1e3ea; border-radius: 10px; background: #fff; display: flex; flex-direction: column; justify-content: center; gap: 2px; font-size: 14.5px; line-height: 1.35; color: #1d1d1f; transition: border-color .15s, box-shadow .15s; }
 .flow-node .flow-text { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
 .flow-node small { color: #666; }
 .flow-step { position: relative; flex-direction: row; justify-content: flex-start; align-items: center; gap: 8px; padding-right: 12px; }
-.flow-n { flex-shrink: 0; width: 22px; height: 22px; border-radius: 50%; background: #eef0fb; color: #3b4bd8; font-weight: 700; font-size: 11px; display: flex; align-items: center; justify-content: center; }
-.flow-dots { position: absolute; top: -4px; right: 8px; display: flex; gap: 3px; }
-.flow-dot { width: 8px; height: 8px; border-radius: 50%; border: 1.5px solid #fff; box-sizing: content-box; }
+.flow-n { flex-shrink: 0; width: 28px; height: 28px; border-radius: 50%; background: #eef0fb; color: #3b4bd8; font-weight: 700; font-size: 13px; display: flex; align-items: center; justify-content: center; }
+.flow-dots { position: absolute; top: -5px; right: 10px; display: flex; gap: 4px; }
+.flow-dot { width: 10px; height: 10px; border-radius: 50%; border: 1.5px solid #fff; box-sizing: content-box; }
 .flow-node.actionable { cursor: pointer; }
 .flow-node.actionable:hover, .flow-head:hover, .flow-node.hovered { border-color: #9aa5f0; box-shadow: 0 0 0 3px rgba(59,75,216,.10); }
 .flow-node.selected { border-color: #3b4bd8; box-shadow: 0 0 0 3px rgba(59,75,216,.16); }
