@@ -9,6 +9,7 @@ import { api } from "../../api/client";
 import type { FlowNode, ProcedureDetail, ProcedureFlow, ProcedureForm, Requirement, Step } from "../../api/types";
 import { t } from "../../i18n/ca";
 import { useWorkspace } from "../../state/workspace";
+import { downloadForWord } from "../word/openInWord";
 
 /** What a button opens: decides its icon, colour and text. */
 export type ActionKind = "pdf" | "web" | "link" | "payment" | "docx" | "xlsx";
@@ -26,9 +27,11 @@ const MAX_ACTIONS = 3;
 
 // ----------------------------------------------------------------------------------- opening
 
-/** Opening a link, a web form in the app, or a PDF in the viewer. A PDF is fetched first by the
- * backend (gencat.cat only), so it has a busy state and may fail: then the card offers the link. */
-export function useOpeners() {
+/** Opening a link, a web form in the app, a PDF in the viewer, or a Word form in Word. A PDF or a
+ * Word form is fetched first by the backend (gencat.cat only), so it has a busy state and may fail:
+ * then the card offers the link. A Word form is downloaded tagged with the tràmit (`procedureId`),
+ * and the Word add-in carries on with it (#106). */
+export function useOpeners(procedureId: string | null = null) {
   const openWeb = useWorkspace((s) => s.openWeb);
   const openPdf = useWorkspace((s) => s.openPdf);
   const [busy, setBusy] = useState<string | null>(null);
@@ -48,8 +51,15 @@ export function useOpeners() {
           .catch(() => setFailed(url))
           .finally(() => setBusy(null));
       },
+      word: (url: string, title: string) => {
+        setBusy(url);
+        setFailed(null);
+        downloadForWord(url, title, procedureId)
+          .catch(() => setFailed(url))
+          .finally(() => setBusy(null));
+      },
     }),
-    [busy, failed, openWeb, openPdf],
+    [busy, failed, openWeb, openPdf, procedureId],
   );
 }
 export type Openers = ReturnType<typeof useOpeners>;
@@ -75,7 +85,7 @@ export const ACTION_LABEL: Record<ActionKind, string> = {
   web: t.cardOpenWeb,
   link: t.cardOpenLink,
   payment: t.cardOpenPayment,
-  docx: t.cardDownloadDocx,
+  docx: t.procOpenWord,
   xlsx: t.cardDownloadXlsx,
 };
 
@@ -84,14 +94,19 @@ export function requirementAction(req: Requirement, open: Openers): CardAction |
   const kind = requirementKind(req);
   const url = requirementUrl(req);
   if (!kind || !url) return null;
-  const run = kind === "pdf" ? () => open.pdf(url, req.title) : kind === "web" ? () => open.web(url, req.title) : () => open.tab(url);
+  const run =
+    kind === "pdf" ? () => open.pdf(url, req.title)
+    : kind === "web" ? () => open.web(url, req.title)
+    : kind === "docx" ? () => open.word(url, req.title)
+    : () => open.tab(url);
   return { key: req.id || url, url, kind, label: ACTION_LABEL[kind], run };
 }
 
 function formAction(form: ProcedureForm, open: Openers): CardAction {
   const base = { key: form.url, url: form.url };
   if (form.format === "pdf") return { ...base, kind: "pdf", label: t.cardOpenPdf, run: () => open.pdf(form.url, form.title) };
-  return { ...base, kind: form.format, label: form.format === "docx" ? t.cardDownloadDocx : t.cardDownloadXlsx, run: () => open.tab(form.url) };
+  if (form.format === "docx") return { ...base, kind: "docx", label: t.procOpenWord, run: () => open.word(form.url, form.title) };
+  return { ...base, kind: form.format, label: t.cardDownloadXlsx, run: () => open.tab(form.url) };
 }
 
 // ------------------------------------------------------------------------------------- icons
@@ -336,7 +351,7 @@ export function StepCards({ detail, flows, onHover }: { detail: ProcedureDetail;
   const askChat = useWorkspace((s) => s.askChat);
   const selectStep = useWorkspace((s) => s.selectStep);
   const selectProcedure = useWorkspace((s) => s.selectProcedure);
-  const open = useOpeners();
+  const open = useOpeners(detail.id);
   const locked = !detail.in_term; // #139: the steps can be read, but nothing opens
   const [expanded, setExpanded] = useState<Set<string>>(new Set());
   const lists = flows.filter((f) => f.nodes.length > 0);
@@ -459,7 +474,7 @@ function StepDetails({ node, step, open, locked }: { node: FlowNode; step: Step 
  * step already offers its own forms, this is the summary of all of them. */
 export function FormCards({ detail }: { detail: ProcedureDetail }) {
   const askChat = useWorkspace((s) => s.askChat);
-  const open = useOpeners();
+  const open = useOpeners(detail.id);
   const locked = !detail.in_term;
   const modalities = Object.fromEntries(detail.modalities.map((m) => [m.id, m.title]));
   if (detail.forms.length === 0) return null;

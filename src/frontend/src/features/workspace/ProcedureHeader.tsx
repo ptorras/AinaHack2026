@@ -105,7 +105,7 @@ function findStart(detail: ProcedureDetail, flows: ProcedureFlow[] | null, modal
 function StartButton({ detail, flows, locked }: { detail: ProcedureDetail; flows: ProcedureFlow[] | null; locked: boolean }) {
   const modalityId = useWorkspace((s) => s.modalityId);
   const selectStep = useWorkspace((s) => s.selectStep);
-  const open = useOpeners();
+  const open = useOpeners(detail.id);
   const start = findStart(detail, flows, modalityId);
   if (!start) return null;
 
