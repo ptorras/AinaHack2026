@@ -1,16 +1,21 @@
-// "Llegeix les dades del document" (#155): the data in a stored PDF's form fields, as answers that
-// can be saved to the vault. The PDF is opened with pdf.js in the browser (the trusted side), off
-// screen; its values are read here and never leave the browser except to the vault API. Only the
-// fields' wording (label, context, options) goes to the mapping agent, as for any form (D6, D7).
+// "Llegeix les dades del document": the data in a stored document, as answers that can be saved to
+// the vault. Two ways in, one way out:
+// - a PDF with filled form fields (#155) is opened with pdf.js in the browser (the trusted side),
+//   off screen, and its values read here;
+// - anything else with text (a certificate, a flat PDF, a Word file; #157) is read by the backend,
+//   which anonymises the text before its model names each value (placeholders only).
+// Either way the result is fields + values; only the fields' wording goes to the mapping agent,
+// as for any form (D6, D7), and the values only leave the browser to the vault API.
 import { openPdfForm, type PdfForm } from "../../../../shared/pdf-fill/pdf-fill";
 import { api } from "../../api/client";
-import type { FillPlan, FormField } from "../../api/types";
+import type { FillPlan, FormField, VaultDocumentMeta } from "../../api/types";
 import { templateParts } from "../fill/template";
 import type { SaveCandidate } from "../fill/vaultSave";
 import { PDFJS_ASSETS, loadPdfjs } from "../workspace/pdfjs";
 
 export interface DocumentData {
-  kind: PdfForm["kind"];
+  /** How it was read: a PDF's form fields, or the document's text. */
+  kind: PdfForm["kind"] | "text";
   /** Fields with a value that could be saved, in document order. */
   candidates: SaveCandidate[];
   /** Fields with a value that can't be saved as one key (a template, a tick box). */
@@ -46,8 +51,29 @@ export function documentCandidates(fields: FormField[], values: Record<string, s
   return { candidates, skipped };
 }
 
-/** Open the stored PDF off screen, read its fields and values, map the fields. */
-export async function readDocumentData(documentId: number): Promise<DocumentData> {
+/** Documents "Llegeix les dades" can read: PDFs and Word files. */
+export const canReadData = (d: VaultDocumentMeta) =>
+  d.mime_type === "application/pdf" || d.mime_type === "application/vnd.openxmlformats-officedocument.wordprocessingml.document";
+
+/** The document's data: a PDF's filled form fields when it has any, its text otherwise. */
+export async function readDocumentData(doc: VaultDocumentMeta): Promise<DocumentData> {
+  if (doc.mime_type === "application/pdf") {
+    const form = await readFormFields(doc.id);
+    if (form.fields.length) return { kind: form.kind, ...(await mapped(doc.id, form.kind, form.fields, form.values)) };
+  }
+  const { fields, values } = await api.vault.documents.readText(doc.id);
+  if (!fields.length) return { kind: "text", candidates: [], skipped: 0 };
+  return { kind: "text", ...(await mapped(doc.id, "flat", fields, values)) };
+}
+
+/** Only the fields' wording goes to the mapping agent, never a value. */
+async function mapped(id: number, kind: PdfForm["kind"], fields: FormField[], values: Record<string, string>) {
+  const plan = await api.forms.map({ kind: "pdf", ref: `vault-document:${id}`, pdf_kind: kind }, fields);
+  return documentCandidates(fields, values, plan);
+}
+
+/** Open the stored PDF off screen and read its filled fields and their values. */
+async function readFormFields(documentId: number): Promise<{ kind: PdfForm["kind"]; fields: FormField[]; values: Record<string, string> }> {
   const { blob } = await api.vault.documents.download(documentId, "read-data");
   const data = new Uint8Array(await blob.arrayBuffer());
   const libs = await loadPdfjs();
@@ -62,11 +88,8 @@ export async function readDocumentData(documentId: number): Promise<DocumentData
     const kind = form.kind;
     const fields: FormField[] = kind === "flat" ? [] : form.collectFields();
     const values = fields.length ? form.readValues() : {};
-    const withValue = fields.filter((f) => values[f.field_id]?.trim());
-    if (!withValue.length) return { kind, candidates: [], skipped: 0 };
-    // Only the fields that hold data are mapped; the agent sees their wording, never a value.
-    const plan = await api.forms.map({ kind: "pdf", ref: `vault-document:${documentId}`, pdf_kind: kind }, withValue);
-    return { kind, ...documentCandidates(withValue, values, plan) };
+    // Only the fields that hold data are mapped.
+    return { kind, fields: fields.filter((f) => values[f.field_id]?.trim()), values };
   } finally {
     await form?.destroy();
     container.remove();

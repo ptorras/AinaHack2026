@@ -10,6 +10,7 @@ import { DataRow } from "../fill/DataRow";
 import { saveBlob } from "../workspace/saveFile";
 import { PdfPreview } from "./PdfPreview";
 import { ReadDocumentDialog } from "./ReadDocumentDialog";
+import { canReadData } from "./documentRead";
 
 const ACCEPT = "application/pdf,image/png,image/jpeg,image/webp,.docx,.doc,.odt,.xlsx,.xls,.ods,.pptx";
 
@@ -170,7 +171,7 @@ export function DocumentList({ groups, filtered, onLocked }: {
       actions={
         <>
           {openLabel(d) && <button onClick={() => openDocument(d) || setViewing(d)}>{openLabel(d)}</button>}
-          {d.mime_type === "application/pdf" && (
+          {canReadData(d) && (
             <button title={t.readDocumentHint}
               onClick={() => (!d.data_read_at || confirm(t.readDocumentAgainConfirm)) && setReading(d)}>
               {d.data_read_at ? t.readDocumentAgain : t.readDocument}
