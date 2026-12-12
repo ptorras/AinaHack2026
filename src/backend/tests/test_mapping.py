@@ -276,9 +276,13 @@ def test_split_boxes_need_their_siblings(no_llm):
     assert mapping.propose_fill_plan(FORM, lone).items == []
 
 
-def test_today_preset_not_used_in_a_birth_date_section(no_llm):
-    plan = mapping.propose_fill_plan(FORM, [F("d", "Data", context="Data de naixement")])
-    assert plan_templates(plan).get("d") != "{today|date:%d/%m/%Y}"
+def test_today_preset_only_for_explicit_signing_dates(no_llm):
+    plan = mapping.propose_fill_plan(FORM, [
+        F("a", "Data"),  # any date: not assumed to be today
+        F("b", "Data de signatura"),
+        F("c", "Data de signatura", context="Data de naixement"),
+    ])
+    assert plan_templates(plan) == {"b": "{today|date:%d/%m/%Y}"}
 
 
 def test_sex_radio_with_unrelated_options_is_not_preset(no_llm):

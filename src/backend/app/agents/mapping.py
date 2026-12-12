@@ -118,7 +118,8 @@ _TEMPLATE_SYNONYMS: dict[str, str] = {
          "document d identitat", "dni nie", "nif nie", "dni nif nie"),
         "{identitat.nif}",
     ),
-    **dict.fromkeys(("data", "fecha", "data de signatura", "data de la sol licitud"), "{today|date:%d/%m/%Y}"),
+    # Only explicit signing dates: a bare "Data" box may be any date (null beats a wrong answer).
+    **dict.fromkeys(("data de signatura", "data de la sol licitud", "fecha de firma"), "{today|date:%d/%m/%Y}"),
 }
 _DATE_PARTS = {"dia": "day", "dd": "day", "mes": "month", "mm": "month", "any": "year", "aaaa": "year", "ano": "year"}
 _BIRTH = ("naixement", "nacimiento")
