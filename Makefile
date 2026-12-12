@@ -4,7 +4,7 @@ BACKEND := src/backend
 FRONTEND := src/frontend
 DESKTOP := src/desktop
 
-.PHONY: help setup dev dev-mock backend frontend desktop mock-form ingest embed-catalogue eval-search eval-finder vault-snapshot test lint land build clean
+.PHONY: help setup dev dev-mock backend frontend desktop word-cert dev-word word-sideload mock-form ingest embed-catalogue eval-search eval-finder vault-snapshot test lint land build clean
 
 help: ## Show this help
 	@grep -E '^[a-z-]+:.*## ' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*## "}; {printf "  \033[36m%-10s\033[0m %s\n", $$1, $$2}'
@@ -30,6 +30,16 @@ frontend: ## Run only the frontend dev server
 
 desktop: ## Open the app in the Electron shell (run `make dev` first); official tràmit sites can load inside it
 	cd $(DESKTOP) && (test -d node_modules/electron/dist || npm install --no-audit --no-fund) && npm start
+
+word-cert: ## Create and trust the HTTPS certificate for the Word add-in (once; asks for your password)
+	scripts/word-cert.sh --trust
+
+dev-word: ## The app over HTTPS on :5174 for the Word add-in (run beside `make dev`)
+	cd $(FRONTEND) && VITE_HTTPS=1 npx vite --port 5174 --strictPort --bypass-lock
+
+word-sideload: ## Install the Word add-in in Word for Mac (once; restart Word afterwards)
+	mkdir -p ~/Library/Containers/com.microsoft.Word/Data/Documents/wef
+	cp src/word-addin/manifest.xml ~/Library/Containers/com.microsoft.Word/Data/Documents/wef/aina-assistent.xml
 
 mock-form: ## Serve the extension mock form on :8080
 	python3 -m http.server -d src/extension/mock-form 8080
