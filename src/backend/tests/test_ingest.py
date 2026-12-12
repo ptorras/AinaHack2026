@@ -84,3 +84,25 @@ def test_load_replaces_the_table_and_is_idempotent():
     assert len(rows) == 1
     assert rows[0].tipus == RECORD["tipus"] and rows[0].latest_edition == "9444"
     assert rows[0].detail["modalities"][0]["steps"][0]["id"] == "1.1"
+
+
+def test_repeated_steps_merge_and_online_documents_become_forms():
+    # 23596: one dataset row per document, all under pas 1, listed as online channels (#106).
+    base = "https://documents.espai.educacio.gencat.cat/FormularisModels/CentresAjutsServeis"
+    rec = {
+        "id": 23596,
+        "titol": "Subvencions per a projectes de recerca educativa",
+        "urls_tramitacio": [f"{base}/A1316.docx", f"{base}/A1313.pdf", "https://ovt.gencat.cat/tramit"],
+        "modalitats": [{"titol": "Sol·licitud", "passos": [
+            {"pas": 1, "titol": "", "canals": {"internet": {"plataforma_departamental_url": f"{base}/A1316.docx"}}},
+            {"pas": 1, "titol": "Sol·licitar la subvenció",
+             "canals": {"internet": {"plataforma_departamental_url": f"{base}/A1313.pdf"}}},
+            {"pas": 2, "titol": "Rebre resposta", "canals": {}},
+        ]}],
+    }
+    d = to_detail(rec)
+    steps = d.modalities[0].steps
+    assert [(s.id, s.title, len(s.channels)) for s in steps] == [
+        ("1.1", "Sol·licitar la subvenció", 2), ("1.2", "Rebre resposta", 0)]
+    assert [(f.format, f.title) for f in d.forms] == [("docx", "A1316.docx"), ("pdf", "A1313.pdf")]
+    assert d.online_urls == ["https://ovt.gencat.cat/tramit"]
