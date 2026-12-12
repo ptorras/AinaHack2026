@@ -1,6 +1,6 @@
 // Flow graph of a procedure (#133), top to bottom: each modality (way of doing the tràmit) is a
 // column of numbered steps, with related tràmits above ("abans") and below ("després", #23).
-// Up to four modalities sit side by side; with more, a select picks the one shown. Clicking a step
+// Up to two modalities sit side by side (the graph lives in a column); with more, a select picks the one shown. Clicking a step
 // opens what it needs: an online form inside the app (web view, #116), a PDF in the viewer with the
 // fill panel, or the link. Steps with several options list them below the graph.
 // Styled like the rest of the app: plain boxes, thin grey borders, the one blue accent.
@@ -14,7 +14,7 @@ import { useWorkspace } from "../../state/workspace";
 
 const COL_W = 240; // column pitch
 const ROW_H = 84; // step pitch
-const SIDE_BY_SIDE_UP_TO = 4; // more modalities than this: a select picks the one shown
+const SIDE_BY_SIDE_UP_TO = 2; // more modalities than this: a select picks the one shown (column width)
 
 type Action = { label: string; run: () => void };
 interface Openers {
@@ -53,8 +53,11 @@ function stepMeta(node: FlowNode): string {
   return "";
 }
 
-export function hasGraph(flows: ProcedureFlow[]): boolean {
-  return flows.length > 1 || flows.some((f) => f.nodes.length > 1);
+/** The flows worth a graph: modalities without steps are left out (25 tràmits have one), and a
+ * tràmit gets a graph only when some modality has 2+ steps (else null: no graph, no box). */
+export function graphable(flows: ProcedureFlow[]): ProcedureFlow[] | null {
+  const withSteps = flows.filter((f) => f.nodes.length > 0);
+  return withSteps.some((f) => f.nodes.length > 1) ? withSteps : null;
 }
 
 export function FlowGraph({ detail, flows }: { detail: ProcedureDetail; flows: ProcedureFlow[] }) {

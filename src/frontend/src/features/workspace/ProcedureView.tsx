@@ -7,7 +7,7 @@ import { api } from "../../api/client";
 import type { ProcedureDetail, ProcedureFlow, ProcedureForm, RelatedProcedure } from "../../api/types";
 import { t } from "../../i18n/ca";
 import { useWorkspace } from "../../state/workspace";
-import { FlowGraph, hasGraph } from "./FlowGraph";
+import { FlowGraph, graphable } from "./FlowGraph";
 
 export function ProcedureView({ procedureId }: { procedureId: string }) {
   const selectProcedure = useWorkspace((s) => s.selectProcedure);
@@ -44,6 +44,8 @@ export function ProcedureView({ procedureId }: { procedureId: string }) {
     }
   }
 
+  // Only the modalities with steps, and only when one of them has several: else no graph, no box.
+  const graphFlows = flows ? graphable(flows) : null;
   const before = detail?.related.filter((r) => r.kind === "before") ?? [];
   const after = detail?.related.filter((r) => r.kind === "after") ?? [];
   const [online, ...moreOnline] = detail?.online_urls ?? [];
@@ -53,7 +55,9 @@ export function ProcedureView({ procedureId }: { procedureId: string }) {
       <button onClick={() => selectProcedure(null)}>← {t.procBack}</button>
       {error && <p className="error">{error}</p>}
       {detail && (
-        <>
+        // With a flow graph: details on the left, the graph in a column on the right (#133).
+        <div className={`proc-layout${graphFlows ? " with-flow" : ""}`}>
+          <div className="proc-main">
           <header className="proc-head">
             <h2>{detail.title}</h2>
             {detail.organism && <p className="muted">{detail.organism}</p>}
@@ -78,7 +82,6 @@ export function ProcedureView({ procedureId }: { procedureId: string }) {
           </header>
 
           {flows === null && <p className="muted small">{t.flowLoading}</p>}
-          {flows && hasGraph(flows) && <FlowGraph key={procedureId} detail={detail} flows={flows} />}
 
           {detail.forms.length > 0 && (
             <section className="proc-section">
@@ -128,7 +131,13 @@ export function ProcedureView({ procedureId }: { procedureId: string }) {
               .
             </p>
           )}
-        </>
+          </div>
+          {graphFlows && (
+            <aside className="proc-flow">
+              <FlowGraph key={procedureId} detail={detail} flows={graphFlows} />
+            </aside>
+          )}
+        </div>
       )}
     </div>
   );
