@@ -6,6 +6,7 @@ from fastapi.testclient import TestClient
 
 from app.agents import llm, mapping
 from app.config import get_settings
+from app.forms import template as tpl
 from app.main import app
 from app.schemas import FormField, FormRef
 
@@ -358,7 +359,7 @@ def test_llm_templates_are_validated(fake_llm):
         F("B", "Camp 2"),
         F("C", "Camp 3"),
         F("D", "Accepto", "checkbox"),
-        F("E", "Camp 5"),
+        F("E", "Camp 5", context="Telèfon mòbil"),  # context is the evidence for the key (#173)
     ]
     reply = {"items": [
         {"field_id": "A", "template": "{identitat.nom} {identitat.primer_cognom}", "confidence": 0.9},
@@ -416,3 +417,109 @@ def test_saved_form_answer_autofills_the_next_fill(no_llm):
 
     second = mapping.propose_fill_plan(FORM, [field])
     assert plan_map(second) == {"carnet": key} and second.missing == []
+
+
+# --- Evidence check on LLM answers (#173) ------------------------------------------------------
+
+
+def test_llm_answers_need_evidence_in_the_label(fake_llm):
+    """A key the label does not name is dropped: the model fills any date box with the birth date,
+    the only date key (20558 Denúncia per irregularitats laborals)."""
+    fields = [
+        F("DateField1", "Data d'ingrés", "date"),
+        F("DateField2", "Data de cessament", "date"),
+        F("naix", "Data naixement sol·licitant", "date"),
+        F("comarca", "Comarca"),
+        F("numero", "Número"),
+        F("correu", "Adreça electrònica a l'efecte de notificació"),
+        F("naf", "Núm. NAF de la persona treballadora"),
+        F("mobil", "Telèfon mòbil de contacte"),
+        F("dom", "Domicili habitual"),
+        F("t1", "Camp 9"),
+        F("t2", "Camp 10", context="Nom i cognoms de qui denuncia"),
+    ]
+    reply = {"items": [
+        {"field_id": "DateField1", "vault_key": "identitat.data_naixement", "confidence": 0.9},
+        {"field_id": "DateField2", "vault_key": "identitat.data_naixement", "confidence": 0.9},
+        {"field_id": "naix", "vault_key": "identitat.data_naixement", "confidence": 0.9},
+        {"field_id": "comarca", "vault_key": "adreca.provincia", "confidence": 0.9},
+        {"field_id": "numero", "vault_key": "adreca.pis_porta", "confidence": 0.9},
+        {"field_id": "correu", "vault_key": "contacte.correu_electronic", "confidence": 0.9},
+        {"field_id": "naf", "vault_key": "seguretat_social.numero_afiliacio", "confidence": 0.9},
+        {"field_id": "mobil", "vault_key": "contacte.telefon", "confidence": 0.9},
+        {"field_id": "dom", "vault_key": "adreca.via", "confidence": 0.9},
+        {"field_id": "t1", "template": "{identitat.nom} {identitat.primer_cognom}", "confidence": 0.9},
+        {"field_id": "t2", "template": "{identitat.nom} {identitat.primer_cognom}", "confidence": 0.9},
+    ]}
+    fake_llm(json.dumps(reply))
+    plan = mapping.propose_fill_plan(FORM, fields)
+    assert plan_templates(plan) == {
+        "naix": "{identitat.data_naixement}",
+        "correu": "{contacte.correu_electronic}",
+        "naf": "{seguretat_social.numero_afiliacio}",
+        "mobil": "{contacte.telefon}",
+        "dom": "{adreca.via}",
+        "t2": "{identitat.nom} {identitat.primer_cognom}",  # the context names it
+    }
+    # Dropped fields stay for the user to fill in.
+    assert {"DateField1", "DateField2", "comarca", "numero", "t1"} <= set(plan.missing)
+
+
+def test_evidence_ignores_generic_words():
+    keys = mapping._candidates()
+    birth = keys["identitat.data_naixement"]
+    assert not mapping._supported(F("x", "Data"), birth)
+    assert not mapping._supported(F("x", "Data d'ingrés"), birth)
+    assert mapping._supported(F("x", "Fecha de nacimiento"), birth)
+    assert mapping._supported(F("x", "Camp 3", context="Data de naixement del menor"), birth)
+
+
+# --- floor and door, document type and number (#173) ----------------------------------------
+
+
+def test_floor_and_door_boxes_get_their_part(no_llm):
+    plan = mapping.propose_fill_plan(FORM, [F("pis1617", "Pis"), F("porta1618", "Porta")])
+    assert plan_templates(plan) == {
+        "pis1617": "{adreca.pis_porta|pis_porta:pis}",
+        "porta1618": "{adreca.pis_porta|pis_porta:porta}",
+    }
+
+
+def test_a_lone_floor_box_gets_the_whole_value(no_llm):
+    plan = mapping.propose_fill_plan(FORM, [F("pis", "Pis")])
+    assert plan_templates(plan) == {"pis": "{adreca.pis_porta}"}
+
+
+def test_document_type_is_mapped_onto_the_form_options(no_llm):
+    radio = F("tipus_identificacio1586", "tipus_identificacio1586", "radio", options=["DNI/NIF", "NIE"])
+    source = plan_templates(mapping.propose_fill_plan(FORM, [radio]))["tipus_identificacio1586"]
+    assert source == "{identitat.nif|doc_type|map:DNI=DNI/NIF,NIE=NIE}"
+    assert tpl.render(source, {"identitat.nif": "12345678Z"}) == "DNI/NIF"
+    assert tpl.render(source, {"identitat.nif": "X1234567L"}) == "NIE"
+
+
+def test_document_type_with_two_nie_options_maps_the_dni_only(no_llm):
+    radio = F("tipus_identificacio2210", "", "radio", options=["DNI", "NIE comunitari", "NIE no comunitari"])
+    source = plan_templates(mapping.propose_fill_plan(FORM, [radio]))["tipus_identificacio2210"]
+    assert source == "{identitat.nif|doc_type|map:DNI=DNI}"
+    assert tpl.render(source, {"identitat.nif": "X1234567L"}) is None  # which NIE is unknown
+
+
+def test_repeated_document_boxes_fill_the_first_only(fake_llm):
+    # 9070: the applicant's pair, then two other people's with the same labels and no context.
+    fields = []
+    for n in (1586, 1626, 1628):
+        fields += [
+            F(f"tipus_identificacio{n}", f"tipus_identificacio{n}", "radio", options=["DNI/NIF", "NIE"]),
+            F(f"num_identificacio{n + 1}", "Número identificador del document - lletra"),
+        ]
+    fake = fake_llm(json.dumps({"items": []}))
+    plan = mapping.propose_fill_plan(FORM, [*fields, F("obs", "Observacions")])
+    assert plan_templates(plan) == {
+        "tipus_identificacio1586": "{identitat.nif|doc_type|map:DNI=DNI/NIF,NIE=NIE}",
+        "num_identificacio1587": "{identitat.nif}",
+    }
+    repeats = {"tipus_identificacio1626", "num_identificacio1627", "tipus_identificacio1628", "num_identificacio1629"}
+    assert repeats <= set(plan.missing)
+    asked = json.loads(fake.requests[0]["messages"][1]["content"])["fields"]
+    assert [f["field_id"] for f in asked] == ["obs"]  # the model is not asked about the repeats

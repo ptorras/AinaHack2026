@@ -46,6 +46,8 @@ const FILTER_LABEL: Record<string, string> = {
   "iban:office": "oficina",
   "iban:dc": "DC",
   "iban:account": "compte",
+  "pis_porta:pis": "pis",
+  "pis_porta:porta": "porta",
   upper: "majúscules",
   digits: "només xifres",
 };

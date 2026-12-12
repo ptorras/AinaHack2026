@@ -188,6 +188,14 @@ def _check_iban(args: tuple[str, ...]) -> None:
         raise TemplateError(f"iban necessita una part: {', '.join(_IBAN_PARTS)}")
 
 
+_PIS_PORTA_PARTS = ("pis", "porta")
+
+
+def _check_pis_porta(args: tuple[str, ...]) -> None:
+    if len(args) != 1 or args[0] not in _PIS_PORTA_PARTS:
+        raise TemplateError("pis_porta necessita una part: pis, porta")
+
+
 # --- rendering ------------------------------------------------------------------------------
 
 
@@ -279,6 +287,11 @@ def _map_pairs(arg: str) -> dict[str, str]:
     return pairs
 
 
+def map_targets(arg: str) -> list[str]:
+    """The form-side values of a `map:` argument (A=X,B=Y → [X, Y])."""
+    return list(_map_pairs(arg).values())
+
+
 def _map(v: str, args: tuple[str, ...], _: date) -> str:
     out = _map_pairs(args[0]).get(_fold(v))
     if out is None:
@@ -305,6 +318,16 @@ def _iban(v: str, args: tuple[str, ...], _: date) -> str:
         raise _Unusable  # the parts are defined for Spanish IBANs only
     a, b = _IBAN_PARTS[args[0]]
     return s[a:b]
+
+
+def _pis_porta(v: str, args: tuple[str, ...], _: date) -> str:
+    """"3r 2a" → pis "3r", porta "2a": split at the first space or comma (#173). A value
+    with one part ("Àtic") is the floor only."""
+    parts = re.split(r"[\s,]+", v.strip(" ,"), maxsplit=1)
+    i = _PIS_PORTA_PARTS.index(args[0])
+    if i >= len(parts) or not parts[i]:
+        raise _Unusable
+    return parts[i]
 
 
 def _digits(v: str, *_: object) -> str:
@@ -339,6 +362,8 @@ _FILTERS: dict[str, tuple[Callable[[tuple[str, ...]], None], _Apply]] = {
     "doc_type": (_no_args, _doc_type),
     # IBAN
     "iban": (_check_iban, _iban),
+    # floor and door, stored together (adreca.pis_porta)
+    "pis_porta": (_check_pis_porta, _pis_porta),
 }
 _BOOLEAN_FILTERS = {"is_adult"}
 
