@@ -54,13 +54,18 @@ export function FillPanel() {
     api.vault.keys().then((ks) => setKeys(new Map(ks.map((k) => [k.key, k]))), () => setKeys(null));
   }, [session?.plan, unlocks]);
 
-  // Follow the selection (a click here, a focus in the form, or the agent's "Ves al camp").
+  // Follow the selection (a click here, a focus in the form, or the agent's "Ves al camp"), only
+  // while the fields are on screen.
+  const visible = useWorkspace((s) => s.sideView === "fields");
   useEffect(() => {
-    if (activeField) rows.current.get(activeField)?.scrollIntoView({ block: "nearest", behavior: "smooth" });
-  }, [activeField]);
+    if (activeField && visible) rows.current.get(activeField)?.scrollIntoView({ block: "nearest", behavior: "smooth" });
+  }, [activeField, visible]);
 
-  // A new tab starts at its top.
-  useEffect(() => list.current?.scrollTo({ top: 0 }), [tab]);
+  // A new tab starts at its top, with its pill in view.
+  useEffect(() => {
+    list.current?.scrollTo({ top: 0 });
+    list.current?.querySelector('.fields-tabs [aria-selected="true"]')?.scrollIntoView({ block: "nearest", inline: "nearest" });
+  }, [tab, visible]);
 
   const sections = session?.sections ?? [];
   const section = typeof tab === "number" ? sections[tab] : undefined;
