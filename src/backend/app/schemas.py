@@ -725,3 +725,7 @@ class VaultDocumentMeta(BaseModel):
     procedure_id: str | None = None
     created_at: datetime
     download_name: str = Field(..., description="File name the download is served under")
+    # Versions (#145): documents with the same kind, procedure and non-empty title are versions
+    # of one document, numbered by save order. Derived on every read, never stored.
+    version: int = Field(1, description="1 = the first saved")
+    versions: int = Field(1, description="How many versions the group has")

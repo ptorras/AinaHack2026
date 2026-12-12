@@ -6,6 +6,8 @@ easy to unit test.
   Use the entry's key as associated data so ciphertexts cannot be swapped between rows.
 """
 
+import hashlib
+import hmac
 import json
 import os
 from dataclasses import asdict, dataclass
@@ -72,6 +74,12 @@ def decrypt(key: bytes, blob: bytes, associated_data: bytes = b"") -> bytes:
         return AESGCM(key).decrypt(blob[:NONCE_BYTES], blob[NONCE_BYTES:], associated_data)
     except InvalidTag:
         raise DecryptionError("Cannot decrypt: wrong key or tampered data") from None
+
+
+def content_mac(key: bytes, data: bytes) -> str:
+    """Keyed fingerprint of a stored document's plaintext (#145): finds exact duplicates without
+    letting anyone who reads the database confirm a guessed file. Hex HMAC-SHA256."""
+    return hmac.new(key, b"document-content-v1\0" + data, hashlib.sha256).hexdigest()
 
 
 def entry_ad(key: str) -> bytes:

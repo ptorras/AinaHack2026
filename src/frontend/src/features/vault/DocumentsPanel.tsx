@@ -8,6 +8,7 @@ import type { VaultDocumentMeta } from "../../api/types";
 import { t } from "../../i18n/ca";
 import { DataRow } from "../fill/DataRow";
 import { saveBlob } from "../workspace/saveFile";
+import { PdfPreview } from "./PdfPreview";
 
 const ACCEPT = "application/pdf,image/png,image/jpeg,image/webp,.docx,.doc,.odt,.xlsx,.xls,.ods,.pptx";
 
@@ -40,7 +41,7 @@ export function openDocument(d: VaultDocumentMeta): boolean {
 }
 
 /** A PDF or image over the page, which is blurred behind it. Closes with ×, Esc or a click
- * outside. The browser's own PDF viewer renders inside the frame. */
+ * outside. PDFs render with our pdf.js viewer (#147), which also shows XFA forms. */
 export function DocumentViewer({ doc, onClose, onLocked }: {
   doc: VaultDocumentMeta;
   onClose: () => void;
@@ -62,7 +63,7 @@ export function DocumentViewer({ doc, onClose, onLocked }: {
         </div>
         {doc.mime_type.startsWith("image/")
           ? <div className="viewer-body viewer-image"><img src={url} alt={documentTitle(doc)} /></div>
-          : <iframe className="viewer-body" src={url} title={documentTitle(doc)} />}
+          : <PdfPreview url={url} />}
       </div>
     </div>
   );
@@ -106,15 +107,33 @@ export function documentMatches(d: VaultDocumentMeta, q: string): boolean {
     .some((f) => f.toLowerCase().includes(q));
 }
 
-export function DocumentList({ docs, filtered, onLocked }: {
-  docs: VaultDocumentMeta[]; // matching the search
+/** A document and its earlier versions (#145): same kind, procedure and title. Newest first. */
+export type DocumentGroup = { latest: VaultDocumentMeta; older: VaultDocumentMeta[] };
+
+/** Groups the list (newest first, as the API returns it). Untitled documents stand alone. */
+export function groupDocuments(docs: VaultDocumentMeta[]): DocumentGroup[] {
+  const groups = new Map<string, DocumentGroup>();
+  for (const d of docs) {
+    const key = d.title ? JSON.stringify([d.kind, d.procedure_id ?? null, d.title]) : `id:${d.id}`;
+    const g = groups.get(key);
+    if (g) g.older.push(d);
+    else groups.set(key, { latest: d, older: [] });
+  }
+  return [...groups.values()];
+}
+
+export const groupMatches = (g: DocumentGroup, q: string) => [g.latest, ...g.older].some((d) => documentMatches(d, q));
+
+export function DocumentList({ groups, filtered, onLocked }: {
+  groups: DocumentGroup[]; // matching the search
   filtered: boolean;
   onLocked: () => void;
 }) {
   const [viewing, setViewing] = useState<VaultDocumentMeta | null>(null);
+  const [expanded, setExpanded] = useState<Set<number>>(new Set());
 
   async function remove(d: VaultDocumentMeta) {
-    if (!confirm(`${t.confirmRemoveDocument}\n\n${documentTitle(d)}`)) return;
+    if (!confirm(`${t.confirmRemoveDocument}\n\n${documentTitle(d)}${d.versions > 1 ? ` (v${d.version})` : ""}`)) return;
     try {
       await api.vault.documents.remove(d.id); // the vault listeners reload the list
     } catch (err) {
@@ -123,22 +142,43 @@ export function DocumentList({ docs, filtered, onLocked }: {
     }
   }
 
-  if (docs.length === 0) return <p className="hint">{filtered ? t.noDocumentMatches : t.noDocuments}</p>;
+  function toggle(id: number) {
+    setExpanded((s) => {
+      const next = new Set(s);
+      if (!next.delete(id)) next.add(id);
+      return next;
+    });
+  }
+
+  const row = (d: VaultDocumentMeta, older = false) => (
+    <DataRow
+      key={d.id}
+      title={older ? t.documentVersion(d.version) : documentTitle(d)}
+      badges={!older && d.versions > 1 ? <span className="badge badge-version" title={t.documentVersion(d.version)}>v{d.version}</span> : undefined}
+      meta={<>{!older && <>{t.documentKinds[d.kind]} · </>}{formatType(d)} · {formatSize(d.size)} · {new Date(d.created_at).toLocaleDateString("ca")}</>}
+      actions={
+        <>
+          {openLabel(d) && <button onClick={() => openDocument(d) || setViewing(d)}>{openLabel(d)}</button>}
+          <button onClick={() => void downloadDocument(d.id, onLocked)}>{t.documentDownload}</button>
+          <button className="danger" onClick={() => void remove(d)}>{t.remove}</button>
+        </>
+      }
+    />
+  );
+
+  if (groups.length === 0) return <p className="hint">{filtered ? t.noDocumentMatches : t.noDocuments}</p>;
   return (
     <div className="vault-rows">
-      {docs.map((d) => (
-        <DataRow
-          key={d.id}
-          title={documentTitle(d)}
-          meta={<>{t.documentKinds[d.kind]} · {formatType(d)} · {formatSize(d.size)} · {new Date(d.created_at).toLocaleDateString("ca")}</>}
-          actions={
-            <>
-              {openLabel(d) && <button onClick={() => openDocument(d) || setViewing(d)}>{openLabel(d)}</button>}
-              <button onClick={() => void downloadDocument(d.id, onLocked)}>{t.documentDownload}</button>
-              <button className="danger" onClick={() => void remove(d)}>{t.remove}</button>
-            </>
-          }
-        />
+      {groups.map((g) => (
+        <div key={g.latest.id} className="document-group">
+          {row(g.latest)}
+          {g.older.length > 0 && (
+            <button className="link document-older-toggle" onClick={() => toggle(g.latest.id)}>
+              {expanded.has(g.latest.id) ? "▾" : "▸"} {t.documentOlder(g.older.length)}
+            </button>
+          )}
+          {expanded.has(g.latest.id) && <div className="document-older">{g.older.map((d) => row(d, true))}</div>}
+        </div>
       ))}
       {viewing && <DocumentViewer doc={viewing} onClose={() => setViewing(null)} onLocked={onLocked} />}
     </div>

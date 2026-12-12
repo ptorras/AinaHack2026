@@ -89,7 +89,10 @@ export const api = {
         body.append("file", file, "document"); // the server discards the name anyway
         for (const [k, v] of Object.entries(meta)) if (v) body.append(k, v);
         const res = await fetch("/api/vault/documents", { method: "POST", body });
-        if (!res.ok) throw new ApiError(res.status, await res.json().then((j) => j.detail, () => res.statusText));
+        if (!res.ok) {
+          const err = await res.json().catch(() => null); // 409: DuplicateDocument
+          throw new ApiError(res.status, err?.detail ?? res.statusText, err);
+        }
         const out = await res.json();
         vaultListeners.forEach((fn) => fn());
         return out;
