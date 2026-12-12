@@ -7,6 +7,7 @@ import { ApiError, api } from "../../api/client";
 import type { VaultDocumentMeta } from "../../api/types";
 import { t } from "../../i18n/ca";
 import { DataRow } from "../fill/DataRow";
+import { saveBlob } from "../workspace/saveFile";
 
 const ACCEPT = "application/pdf,image/png,image/jpeg,image/webp,.docx,.doc,.odt,.xlsx,.xls,.ods,.pptx";
 
@@ -72,14 +73,6 @@ export function openLabel(d: VaultDocumentMeta): string | null {
   return !opener ? null : opener.app ? t.documentOpenIn(opener.app) : t.documentOpen;
 }
 
-/** Hands a blob to the browser as a download. */
-export function saveBlob(blob: Blob, name: string) {
-  const a = document.createElement("a");
-  a.href = URL.createObjectURL(blob);
-  a.download = name;
-  a.click();
-  setTimeout(() => URL.revokeObjectURL(a.href), 10_000);
-}
 
 export async function downloadDocument(id: number, onLocked: () => void) {
   try {

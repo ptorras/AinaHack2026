@@ -8,6 +8,9 @@ import { useWorkspace } from "../../state/workspace";
 import type { FormRef } from "../../api/types";
 import { useFillSync } from "./useFillSync";
 import { useFillSession } from "../fill/useFillSession";
+import { ApiError, api } from "../../api/client";
+import { UnlockScreen } from "../vault/UnlockScreen";
+import { canPickFolder, savePdfAs } from "./saveFile";
 
 type PdfjsLibs = { pdfjsLib: unknown; viewerLib: unknown };
 let pdfjs: Promise<PdfjsLibs> | null = null;
@@ -41,6 +44,12 @@ export function PdfFormViewer() {
   const picker = useRef<HTMLInputElement>(null);
   const [error, setError] = useState<string | null>(null);
   const [note, setNote] = useState<string | null>(null);
+  const procedureId = useWorkspace((s) => s.procedureId);
+  const [savingToVault, setSavingToVault] = useState(false);
+  const [canPick, setCanPick] = useState(canPickFolder);
+  // A save to the vault waiting for the user to unlock it (the retry), and the unlock form's mode.
+  const [unlockFor, setUnlockFor] = useState<(() => void) | null>(null);
+  const [unlockInitialised, setUnlockInitialised] = useState(true);
 
   useEffect(() => {
     if (!pdf || !host.current) return;
@@ -96,14 +105,45 @@ export function PdfFormViewer() {
     setNote(t.mapPreviewed(n));
   }
 
-  async function download() {
+  /** #137: to a folder the user picks (or the downloads, where the browser cannot ask). */
+  async function saveAs() {
     if (!pdfForm || !pdf) return;
-    const bytes = await pdfForm.save();
-    const a = document.createElement("a");
-    a.href = URL.createObjectURL(new Blob([bytes as BlobPart], { type: "application/pdf" }));
-    a.download = `${pdf.title.replace(/\.pdf$/i, "")}_emplenat.pdf`;
-    a.click();
-    setTimeout(() => URL.revokeObjectURL(a.href), 10_000);
+    const result = await savePdfAs(`${pdf.title.replace(/\.pdf$/i, "")}_emplenat.pdf`, () => pdfForm.save());
+    if (result.how === "cancelled") return;
+    setNote(result.how === "saved" ? t.pdfSaved(result.name)
+      : result.blocked ? t.pdfSaveBlocked(result.name) : t.pdfDownloaded(result.name));
+    setCanPick(canPickFolder());
+  }
+
+  /** #138: an encrypted copy in the vault, as a filled form of this procedure. The title is the
+   * catalogue form's (public); a PDF opened from the user's disk gets none, since its title is
+   * their file name. A locked vault asks for the password, then saves. */
+  async function saveToVault() {
+    if (!pdfForm || !pdf) return;
+    setSavingToVault(true);
+    try {
+      const blob = new Blob([(await pdfForm.save()) as BlobPart], { type: "application/pdf" });
+      const title = "url" in pdf ? pdf.title.replace(/\.pdf$/i, "") : "";
+      const upload = (title: string) =>
+        api.vault.documents.upload(blob, { kind: "filled_form", title, procedure_id: procedureId });
+      try {
+        await upload(title);
+      } catch (e) {
+        // The vault refuses a title that looks like data (e.g. a file named after a number):
+        // keep the document, drop the title.
+        if (!(e instanceof ApiError && e.status === 422 && title)) throw e;
+        await upload("");
+      }
+      setNote(t.pdfSavedToVault);
+    } catch (e) {
+      if (e instanceof ApiError && e.locked) {
+        const status = await api.vault.status();
+        setUnlockFor(() => () => void saveToVault());
+        setUnlockInitialised(status.initialised);
+      } else setNote(`${t.pdfSaveError}: ${e instanceof Error ? e.message : e}`);
+    } finally {
+      setSavingToVault(false);
+    }
   }
 
   function undo() {
@@ -132,8 +172,12 @@ export function PdfFormViewer() {
         <span className="spacer" />
         {plan && plan.items.length > 0 && <button onClick={preview}>{t.mapPreview}</button>}
         <button disabled={!pdfForm || pdfForm.kind === "flat"} onClick={undo}>{t.pdfUndo}</button>
-        <button disabled={!pdfForm} onClick={() => download().catch((e) => setError(String(e)))}>
-          {t.pdfDownload}
+        <button disabled={!pdfForm} onClick={() => saveAs().catch((e) => setNote(`${t.pdfSaveError}: ${e instanceof Error ? e.message : e}`))}
+          title={canPick ? t.pdfSaveAsHint : undefined}>
+          {canPick ? t.pdfSaveAs : t.pdfDownload}
+        </button>
+        <button disabled={!pdfForm || savingToVault} onClick={() => void saveToVault()} title={t.pdfSaveToVaultHint}>
+          {savingToVault ? t.loading : t.pdfSaveToVault}
         </button>
         <button onClick={() => picker.current?.click()}>{t.pdfOpenLocal}</button>
         <input
@@ -150,6 +194,15 @@ export function PdfFormViewer() {
         <button onClick={closePdf} aria-label={t.pdfClose}>✕</button>
       </div>
       {error && <p className="error">{t.pdfError}: {error}</p>}
+      {unlockFor && (
+        <div className="modal-backdrop" onMouseDown={(e) => e.target === e.currentTarget && setUnlockFor(null)}>
+          <div className="modal card modal-unlock">
+            <p className="hint">{t.pdfSaveToVaultUnlock}</p>
+            <UnlockScreen initialised={unlockInitialised} onUnlocked={() => { const retry = unlockFor; setUnlockFor(null); retry(); }} />
+            <div className="actions"><button onClick={() => setUnlockFor(null)}>{t.cancel}</button></div>
+          </div>
+        </div>
+      )}
       {pdfForm?.kind === "flat" && <p className="hint">{t.pdfFlatHint}</p>}
       <div className="pdf-body">
         <div ref={host} className="pdf-host" />
