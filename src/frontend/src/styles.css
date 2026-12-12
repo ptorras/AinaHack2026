@@ -169,9 +169,8 @@ button.demo-button { cursor: pointer; font: inherit; }
 @keyframes caret-blink { to { visibility: hidden; } }
 @media (prefers-reduced-motion: reduce) { .typing-dots::after { animation: none; content: "…"; } .msg.streaming::after { animation: none; } }
 .msg a { overflow-wrap: anywhere; }
-.msg-procedures { margin: 6px 0 0; padding-left: 20px; white-space: normal; }
-.msg-procedures li { margin: 2px 0; }
-.msg-procedures button.open { margin-left: 4px; padding: 0 6px; font-size: 0.85em; }
+.msg-procedures { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; white-space: normal; }
+.msg-procedures button.open { padding: 2px 8px; font-size: 0.85em; }
 
 /* Vault: Nova dada (#87) */
 .segmented { display: flex; gap: 0; }
