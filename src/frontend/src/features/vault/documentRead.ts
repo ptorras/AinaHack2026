@@ -51,6 +51,30 @@ export function documentCandidates(fields: FormField[], values: Record<string, s
   return { candidates, skipped };
 }
 
+/** Open a stored PDF off screen and read its filled fields' values (#158 copies them). */
+export async function readStoredValues(documentId: number): Promise<Record<string, string>> {
+  const { blob } = await api.vault.documents.download(documentId, "copy-version");
+  return withPdf(new Uint8Array(await blob.arrayBuffer()), (form) => (form.kind === "flat" ? {} : form.readValues()));
+}
+
+/** Open PDF bytes off screen with pdf.js, run `use`, and close it. */
+async function withPdf<T>(data: Uint8Array, use: (form: PdfForm) => T): Promise<T> {
+  const libs = await loadPdfjs();
+  // pdf.js needs a viewer container even when nothing is shown.
+  const container = document.createElement("div");
+  container.className = "pdf-container pdf-offscreen";
+  container.innerHTML = '<div class="pdfViewer"></div>';
+  document.body.append(container);
+  let form: PdfForm | null = null;
+  try {
+    form = await openPdfForm({ ...libs, container, source: { data }, assetsBase: PDFJS_ASSETS });
+    return use(form);
+  } finally {
+    await form?.destroy();
+    container.remove();
+  }
+}
+
 /** Documents "Llegeix les dades" can read: PDFs and Word files. */
 export const canReadData = (d: VaultDocumentMeta) =>
   d.mime_type === "application/pdf" || d.mime_type === "application/vnd.openxmlformats-officedocument.wordprocessingml.document";
@@ -75,23 +99,10 @@ async function mapped(id: number, kind: PdfForm["kind"], fields: FormField[], va
 /** Open the stored PDF off screen and read its filled fields and their values. */
 async function readFormFields(documentId: number): Promise<{ kind: PdfForm["kind"]; fields: FormField[]; values: Record<string, string> }> {
   const { blob } = await api.vault.documents.download(documentId, "read-data");
-  const data = new Uint8Array(await blob.arrayBuffer());
-  const libs = await loadPdfjs();
-  // pdf.js needs a viewer container even when nothing is shown.
-  const container = document.createElement("div");
-  container.className = "pdf-container pdf-offscreen";
-  container.innerHTML = '<div class="pdfViewer"></div>';
-  document.body.append(container);
-  let form: PdfForm | null = null;
-  try {
-    form = await openPdfForm({ ...libs, container, source: { data }, assetsBase: PDFJS_ASSETS });
-    const kind = form.kind;
-    const fields: FormField[] = kind === "flat" ? [] : form.collectFields();
+  return withPdf(new Uint8Array(await blob.arrayBuffer()), (form) => {
+    const fields: FormField[] = form.kind === "flat" ? [] : form.collectFields();
     const values = fields.length ? form.readValues() : {};
     // Only the fields that hold data are mapped.
-    return { kind, fields: fields.filter((f) => values[f.field_id]?.trim()), values };
-  } finally {
-    await form?.destroy();
-    container.remove();
-  }
+    return { kind: form.kind, fields: fields.filter((f) => values[f.field_id]?.trim()), values };
+  });
 }

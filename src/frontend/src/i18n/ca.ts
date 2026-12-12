@@ -194,6 +194,14 @@ export const t = {
   pdfSaveBlocked: (name: string) => `El navegador no deixa desar a la carpeta triada: s'ha descarregat (${name})`,
   pdfSaveError: "No s'ha pogut desar el PDF",
   pdfSaveToVault: "Desa al dipòsit",
+  // #158: answers of the last copy of this form saved to the vault
+  pdfCopyPrevious: "Copia la versió anterior",
+  pdfCopyPreviousHint: (date: string) =>
+    `Omple els camps buits amb les respostes de la còpia que vas desar al dipòsit el ${date}. No canvia el dipòsit; ho pots desfer.`,
+  pdfCopied: (n: number) => `${n === 1 ? "S'ha copiat 1 camp" : `S'han copiat ${n} camps`} de la versió anterior.`,
+  pdfNothingToCopy: "No hi ha res a copiar: els camps de la versió anterior ja tenen valor o són buits.",
+  pdfCopyError: "No s'ha pogut copiar la versió anterior",
+  pdfCopyUnlock: "Desbloqueja el dipòsit per llegir la versió anterior del formulari.",
   pdfSaveToVaultHint: "Guarda una còpia xifrada del PDF emplenat a «Documents» del dipòsit",
   pdfSavedToVault: "Desat al dipòsit, a «Documents»",
   pdfAlreadyInVault: (date: string) => `Aquest PDF ja és al dipòsit, tal com està (desat el ${date})`,

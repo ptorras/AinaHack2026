@@ -5,7 +5,8 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { openPdfForm, type PdfForm } from "../../../../shared/pdf-fill/pdf-fill";
 import { t } from "../../i18n/ca";
 import { useWorkspace } from "../../state/workspace";
-import type { DuplicateDocument, FormRef } from "../../api/types";
+import type { DuplicateDocument, FormRef, VaultDocumentMeta } from "../../api/types";
+import { readStoredValues } from "../vault/documentRead";
 import { useFillSync } from "./useFillSync";
 import { useFillSession } from "../fill/useFillSession";
 import { ApiError, api } from "../../api/client";
@@ -32,6 +33,30 @@ export function PdfFormViewer() {
   // A save to the vault waiting for the user to unlock it (the retry), and the unlock form's mode.
   const [unlockFor, setUnlockFor] = useState<(() => void) | null>(null);
   const [unlockInitialised, setUnlockInitialised] = useState(true);
+  const [unlockReason, setUnlockReason] = useState("");
+  const [previous, setPrevious] = useState<VaultDocumentMeta | null>(null);
+  const [copying, setCopying] = useState(false);
+  const vaultVersion = useWorkspace((s) => s.vaultVersion);
+
+  // #158: the newest copy of this catalogue form the user saved to the vault (#138), if any. Only
+  // its metadata (works while locked); a PDF opened from disk has no public title to match on.
+  const formTitle = pdf && "url" in pdf ? pdf.title.replace(/\.pdf$/i, "") : "";
+  useEffect(() => {
+    setPrevious(null);
+    if (!formTitle) return;
+    let cancelled = false;
+    api.vault.documents.list().then(
+      (docs) => {
+        const same = docs.filter((d) => d.kind === "filled_form" && d.title === formTitle &&
+          (!procedureId || !d.procedure_id || d.procedure_id === procedureId));
+        if (!cancelled) setPrevious(same[0] ?? null); // newest first
+      },
+      () => undefined,
+    );
+    return () => {
+      cancelled = true;
+    };
+  }, [formTitle, procedureId, vaultVersion]);
 
   useEffect(() => {
     if (!pdf || !host.current) return;
@@ -110,10 +135,39 @@ export function PdfFormViewer() {
       } else if (e instanceof ApiError && e.locked) {
         const status = await api.vault.status();
         setUnlockFor(() => () => void saveToVault());
+        setUnlockReason(t.pdfSaveToVaultUnlock);
         setUnlockInitialised(status.initialised);
       } else setNote(`${t.pdfSaveError}: ${e instanceof Error ? e.message : e}`);
     } finally {
       setSavingToVault(false);
+    }
+  }
+
+  /** #158: the answers of the last saved copy of this form, written into the empty fields by
+   * field id and recorded as the user's own (they can still change or undo them). The values go
+   * from the vault to the PDF in the browser: no model sees them, and the vault is unchanged. */
+  async function copyPrevious() {
+    if (!pdfForm || !previous) return;
+    setCopying(true);
+    try {
+      const old = await readStoredValues(previous.id);
+      const now = pdfForm.readValues();
+      const known = new Set(fields.map((f) => f.field_id));
+      const values = Object.fromEntries(Object.entries(old).filter(([id]) => known.has(id) && !now[id]));
+      const { applied } = pdfForm.applyValues(values, { merge: true });
+      const { fill, setTyped } = useWorkspace.getState();
+      const own = applied.filter((id) => fill?.base[id]);
+      if (own.length) setTyped(pdfForm.readValues(own), own);
+      setNote(applied.length ? t.pdfCopied(applied.length) : t.pdfNothingToCopy);
+    } catch (e) {
+      if (e instanceof ApiError && e.locked) {
+        const status = await api.vault.status();
+        setUnlockFor(() => () => void copyPrevious());
+        setUnlockReason(t.pdfCopyUnlock);
+        setUnlockInitialised(status.initialised);
+      } else setNote(`${t.pdfCopyError}: ${e instanceof Error ? e.message : e}`);
+    } finally {
+      setCopying(false);
     }
   }
 
@@ -122,8 +176,15 @@ export function PdfFormViewer() {
     setNote(restored ? t.pdfUndone(restored) : t.pdfNothingToUndo);
     // If that undid the vault fill (#26), its rows are no longer "omplert": keep only fields that
     // still have a value (checked here, on the trusted side; nothing is stored).
-    const { fill, setFilled } = useWorkspace.getState();
+    const { fill, setFilled, setTyped } = useWorkspace.getState();
     if (restored && fill?.filled.length) setFilled(Object.keys(pdfForm!.readValues(fill.filled)), true);
+    // Copied answers (#158) that the undo emptied are no longer the user's.
+    const typed = Object.keys(fill?.typed ?? {});
+    if (restored && typed.length) {
+      const still = pdfForm!.readValues(typed);
+      const gone = typed.filter((id) => !still[id]);
+      if (gone.length) setTyped({}, gone);
+    }
   }
 
   if (!pdf) return null;
@@ -141,6 +202,12 @@ export function PdfFormViewer() {
         )}
         {note && <span className="hint">{note}</span>}
         <span className="spacer" />
+        {previous && pdfForm && pdfForm.kind !== "flat" && (
+          <button disabled={copying} onClick={() => void copyPrevious()}
+            title={t.pdfCopyPreviousHint(new Date(previous.created_at).toLocaleDateString("ca"))}>
+            {copying ? t.loading : t.pdfCopyPrevious}
+          </button>
+        )}
         <button disabled={!pdfForm || pdfForm.kind === "flat"} onClick={undo}>{t.pdfUndo}</button>
         {/* One "Desa" menu: to a file, or an encrypted copy in the vault (#137, #138). */}
         <details className="menu" ref={saveMenu}>
@@ -162,7 +229,7 @@ export function PdfFormViewer() {
       {unlockFor && (
         <div className="modal-backdrop" onMouseDown={(e) => e.target === e.currentTarget && setUnlockFor(null)}>
           <div className="modal card modal-unlock">
-            <p className="hint">{t.pdfSaveToVaultUnlock}</p>
+            <p className="hint">{unlockReason}</p>
             <UnlockScreen initialised={unlockInitialised} onUnlocked={() => { const retry = unlockFor; setUnlockFor(null); retry(); }} />
             <div className="actions"><button onClick={() => setUnlockFor(null)}>{t.cancel}</button></div>
           </div>
