@@ -21,6 +21,11 @@ are written into the assistant turn for the model, so a follow-up such as "obre 
 known ids. `ui_select_procedure` only accepts a
 procedure that a tool returned in this turn or that an earlier reply of the thread listed.
 
+Follow-ups (#152): the last listed procedures (the cards on screen) also go into the discovery
+state, so a question about them is answered with get_procedure instead of a new search. The first
+discovery round still requires a tool call; once procedures are listed, `reply` is offered so the
+model can answer without one.
+
 Model notes (spike #8): use `llm.chat_model()` with reasoning on (default). Put the workspace state
 as explicit ids in the system prompt (open procedure_id, modality_id, step ids, form_refs) and say
 "this procedure" / "step sN" refer to them: without that the model asks or re-searches (7/13 vs
@@ -120,9 +125,15 @@ l'usuari amb les seves paraules, sense resumir-la ni treure'n detalls (la seva s
 exemple "soc una noia trans", és important). Si és una resposta a una pregunta teva, ajunta-la \
 amb la petició anterior. No responguis mai de memòria.
 - La llista de tràmits trobats la mostra l'aplicació, numerada i amb la URL oficial: no la repeteixis.
-- Quan l'usuari triï un tràmit d'una llista anterior ("el primer", "el de la targeta"), obre'l \
-amb ui_select_procedure. L'id és el de la llista de tràmits de la teva resposta anterior, o el \
-número de l'enllaç del tràmit (…/tramitacio/<id>-…).""",
+- Quan l'usuari triï un tràmit d'una llista anterior ("obre el primer", "vull el de la \
+targeta"), crida ui_select_procedure: només així s'obre, no diguis que l'obres sense cridar-la. L'id és el de la llista de tràmits de la teva resposta anterior, o el \
+número de l'enllaç del tràmit (…/tramitacio/<id>-…).
+- Si hi ha tràmits a la finestra principal (a l'estat de sota), les preguntes sobre ells \
+(terminis, requisits, documents, qui els pot demanar, quin li convé, si n'hi ha algun per al seu \
+cas) NO són una petició nova: crida get_procedure amb els seus ids i respon a partir del que \
+retorni. No tornis a cercar ni obris cap tràmit si l'usuari no ho demana. Crida find_procedure \
+només si demana una cosa diferent o diu que cap no li serveix. Per respondre sense cap altra eina \
+(un agraïment, una salutació, o quan ja tens la informació), crida reply amb la resposta.""",
     ChatScope.PROCEDURE: """ÀMBIT: el tràmit obert. "Aquest tràmit" i "el pas sN" es refereixen a \
 l'estat de sota.
 - Explica en què consisteix, qui el pot demanar, els passos i què cal per a cadascun \
@@ -143,6 +154,25 @@ tràmit ("en busco un altre") → ui_leave_scope(to="discovery").""",
 }
 
 
+# Answer without another tool (#152). Discovery forces a tool call on the first round (#111); once
+# procedures are listed this is the way to answer a question about them, or a "thanks", instead of
+# being forced into a new search or into opening one of them. Handled by the loop, not a registry
+# tool: it only ends the turn.
+REPLY = "reply"
+REPLY_SCHEMA: dict[str, Any] = {
+    "type": "function",
+    "function": {
+        "name": REPLY,
+        "description": "Respon a l'usuari amb aquest text, sense cap altra eina.",
+        "parameters": {
+            "type": "object",
+            "properties": {"text": {"type": "string", "description": "La resposta, en text pla."}},
+            "required": ["text"],
+        },
+    },
+}
+
+
 def scope_of(ctx: WorkspaceContext) -> ChatScope:
     if ctx.fill is not None:
         return ChatScope.FILL
@@ -158,20 +188,33 @@ def tool_schemas(scope: ChatScope) -> list[dict[str, Any]]:
 # --- system prompt -------------------------------------------------------------------------
 
 
-def system_prompt(scope: ChatScope, ctx: WorkspaceContext) -> str:
-    state = {
-        ChatScope.DISCOVERY: _discovery_state,
-        ChatScope.PROCEDURE: _procedure_state,
-        ChatScope.FILL: _fill_state,
-    }[scope](ctx)
+def system_prompt(
+    scope: ChatScope, ctx: WorkspaceContext, listed: list[FoundProcedure] | None = None
+) -> str:
+    """`listed`: the procedures the main window shows as cards (discovery only, #152)."""
+    if scope == ChatScope.DISCOVERY:
+        state = _discovery_state(ctx, listed or [])
+    else:
+        state = {ChatScope.PROCEDURE: _procedure_state, ChatScope.FILL: _fill_state}[scope](ctx)
     return f"{RULES}\n\n{SCOPE_RULES[scope]}\n\nESTAT ACTUAL:\n{state}"
 
 
-def _discovery_state(ctx: WorkspaceContext) -> str:
+def _discovery_state(ctx: WorkspaceContext, listed: list[FoundProcedure]) -> str:
     filters = {k: v for k, v in ctx.filters.items() if v not in (None, "", [], {})}
-    if not filters:
-        return "- Cap tràmit obert. Cap filtre al cercador."
-    return f"- Cap tràmit obert. Filtres del cercador: {json.dumps(filters, ensure_ascii=False)}"
+    lines = [
+        "- Cap tràmit obert. "
+        + (f"Filtres del cercador: {json.dumps(filters, ensure_ascii=False)}" if filters
+           else "Cap filtre al cercador.")
+    ]
+    if listed:
+        lines.append("- Tràmits a la finestra principal (de la teva última cerca):")
+        lines += [f"  {i}. id {p.id}: {p.title}" for i, p in enumerate(listed, 1)]
+    return "\n".join(lines)
+
+
+def _listed(history: list[ChatMessage]) -> list[FoundProcedure]:
+    """The procedures of the thread's last search: the cards on screen (#131)."""
+    return next((m.procedures for m in reversed(history) if m.procedures), [])
 
 
 def _procedure_state(ctx: WorkspaceContext) -> str:
@@ -293,12 +336,13 @@ def events(request: ChatRequest, stream: bool = True) -> Iterator[dict[str, Any]
         yield reply(MSG_ERROR)
         return
 
+    listed = _listed(request.history) if scope == ChatScope.DISCOVERY else []
     messages: list[dict[str, Any]] = [
-        {"role": "system", "content": system_prompt(scope, ctx)},
+        {"role": "system", "content": system_prompt(scope, ctx, listed)},
         *_history(request.history),
         {"role": "user", "content": text},
     ]
-    schemas = tool_schemas(scope)
+    schemas = tool_schemas(scope) + ([REPLY_SCHEMA] if listed else [])
     allowed = {s["function"]["name"] for s in schemas}
     actions: list[UIAction] = []
 
@@ -310,6 +354,7 @@ def events(request: ChatRequest, stream: bool = True) -> Iterator[dict[str, Any]
         kwargs: dict[str, Any] = {"messages": messages, **({} if last else {"tools": schemas})}
         if scope == ChatScope.DISCOVERY and round_ == 0:
             # Search before answering (#111): the model otherwise asks questions from memory.
+            # Without it the model also says "I open it" without calling the tool (#152).
             kwargs["tool_choice"] = "required"
         try:
             if stream:
@@ -342,9 +387,16 @@ def events(request: ChatRequest, stream: bool = True) -> Iterator[dict[str, Any]
             }
         )
         found: str | None = None
+        answer: str | None = None
         for c in calls:
             unseen = _unseen_procedure(c, messages)
-            if unseen:
+            if c.function.name == REPLY and REPLY in allowed and len(calls) > 1:
+                # Written before the other tools' results: answer once they are in.
+                result_content = json.dumps({"error": "Crida reply sola, amb els resultats."})
+            elif c.function.name == REPLY and REPLY in allowed:
+                answer = _reply_text(c)
+                result_content = "{}"
+            elif unseen:
                 result_content = json.dumps({"error": unseen}, ensure_ascii=False)
             elif c.function.name in allowed:
                 yield {"type": "tool", "name": c.function.name}
@@ -372,7 +424,18 @@ def events(request: ChatRequest, stream: bool = True) -> Iterator[dict[str, Any]
             # The user is moving to another thread: answer there, not here.
             yield reply(content.strip() or MSG_LEAVING, actions)
             return
+        if answer:
+            yield reply(answer, actions)
+            return
     yield reply(MSG_TOO_LONG, actions)
+
+
+def _reply_text(call: Any) -> str:
+    try:
+        args = json.loads(call.function.arguments or "{}")
+    except ValueError:
+        return ""
+    return str(args.get("text") or "").strip() if isinstance(args, dict) else ""
 
 
 def _complete(kwargs: dict[str, Any]) -> tuple[str, list[Any]]:

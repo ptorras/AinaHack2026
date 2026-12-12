@@ -485,3 +485,66 @@ def test_stream_endpoint_sends_server_sent_events(fake_llm):
     assert "".join(e["text"] for e in events if e["type"] == "delta").strip() == "Hola, què necessites?"
     assert events[-1]["type"] == "done"
     assert events[-1]["response"]["message"]["content"] == "Hola, què necessites?"
+
+
+# --- follow-ups on the listed procedures (#152) ---------------------------------------------
+
+
+def _listed_history():
+    return [
+        ChatMessage(role="user", content="Em costa escalfar la casa"),
+        ChatMessage(role="assistant", content=chat.msg_found(2), procedures=[PREE, LLOGUER]),
+    ]
+
+
+def test_the_listed_procedures_are_in_the_discovery_state(fake_llm):
+    fake = fake_llm(_msg(calls=[_call("reply", {"text": "De res!"})]))
+    chat.respond(ChatRequest(message="Gràcies", context=DISCOVERY, history=_listed_history()))
+    system = fake.requests[0]["messages"][0]["content"]
+    assert "1. id 22257: Ajuts PREE" in system and "2. id 20246: Subvencions lloguer" in system
+
+
+def test_reply_is_offered_only_once_procedures_are_listed(fake_llm):
+    fake = fake_llm(_msg(calls=[_call("reply", {"text": "De res!"})]))
+    res = chat.respond(ChatRequest(message="Gràcies", context=DISCOVERY, history=_listed_history()))
+    # A tool is still required: without it the model said "I open it" without opening.
+    assert "reply" in fake.tool_names() and fake.requests[0]["tool_choice"] == "required"
+    # A "thanks" neither searches again nor opens a listed procedure.
+    assert res.message.content == "De res!" and res.ui_actions == [] and res.message.procedures == []
+    assert len(fake.requests) == 1
+
+    fake = fake_llm(_msg(calls=[_call("reply", {"text": "Hola"})]), _msg("Hola! Què necessites?"))
+    res = chat.respond(ChatRequest(message="Hola", context=DISCOVERY))
+    assert "reply" not in fake.tool_names()
+    assert "not available" in json.loads(fake.requests[1]["messages"][-1]["content"])["error"]
+
+
+def test_a_question_on_the_listed_procedures_is_answered_not_searched(fake_llm, monkeypatch):
+    _finder_returns(monkeypatch)
+    monkeypatch.setattr(chat.tools, "call", lambda name, args, context=None: SimpleNamespace(
+        content=json.dumps({"id": "22257", "deadline": "31 de maig"}), ui_action=None))
+    fake = fake_llm(
+        _msg(calls=[_call("get_procedure", {"procedure_id": "22257"})]),
+        _msg(calls=[_call("reply", {"text": "Els PREE es poden demanar fins al 31 de maig."})]),
+    )
+    res = chat.respond(
+        ChatRequest(message="Fins quan puc demanar el primer?", context=DISCOVERY,
+                    history=_listed_history())
+    )
+    assert res.message.content == "Els PREE es poden demanar fins al 31 de maig."
+    # No procedures go out: the cards on screen stay as they are.
+    assert res.message.procedures == [] and res.ui_actions == []
+    assert len(fake.requests) == 2
+
+
+def test_reply_beside_other_tools_waits_for_their_results(fake_llm, monkeypatch):
+    monkeypatch.setattr(chat.tools, "call", lambda name, args, context=None: SimpleNamespace(
+        content=json.dumps({"id": "22257"}), ui_action=None))
+    fake = fake_llm(
+        _msg(calls=[_call("get_procedure", {"procedure_id": "22257"}),
+                    _call("reply", {"text": "Massa d'hora"}, 1)]),
+        _msg(calls=[_call("reply", {"text": "Ara sí."})]),
+    )
+    res = chat.respond(ChatRequest(message="Què és el primer?", context=DISCOVERY,
+                                   history=_listed_history()))
+    assert res.message.content == "Ara sí." and len(fake.requests) == 2
