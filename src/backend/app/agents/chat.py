@@ -22,6 +22,8 @@ from __future__ import annotations
 
 import json
 import logging
+from collections.abc import Generator, Iterator
+from types import SimpleNamespace
 from typing import Any
 
 from app.agents import tools
@@ -224,23 +226,39 @@ def _steps(ctx: WorkspaceContext) -> list[tuple[str, str]]:
 
 
 def respond(request: ChatRequest) -> ChatResponse:
+    """One turn, not streamed: the last event of `events` carries the reply."""
+    *_, done = events(request, stream=False)
+    return done["response"]
+
+
+def events(request: ChatRequest, stream: bool = True) -> Iterator[dict[str, Any]]:
+    """One turn as progress events (#112), for `/chat/stream`:
+
+    - {"type": "thinking"}: a model call started (the model reasons before it answers).
+    - {"type": "tool", "name": ...}: the agent is running this tool.
+    - {"type": "delta", "text": ...}: more answer text (only when `stream`).
+    - {"type": "reset"}: drop the text streamed so far: that round ended in tool calls.
+    - {"type": "done", "response": ChatResponse}: always last; its message is authoritative.
+    """
     ctx = request.context
     scope = scope_of(ctx)
     text, redacted = redact(request.message)
     tag = {"procedure_id": ctx.procedure_id, "step_id": ctx.step_id}
 
-    def reply(content: str, actions: list[UIAction] | None = None) -> ChatResponse:
-        return ChatResponse(
+    def reply(content: str, actions: list[UIAction] | None = None) -> dict[str, Any]:
+        response = ChatResponse(
             message=ChatMessage(role="assistant", content=content, **tag),
             ui_actions=_dedupe(actions or []),
             scope=scope,
             redacted=redacted,
         )
+        return {"type": "done", "response": response}
 
     from app.config import get_settings
 
     if not get_settings().llm_api_key:
-        return reply(MSG_ERROR)
+        yield reply(MSG_ERROR)
+        return
 
     messages: list[dict[str, Any]] = [
         {"role": "system", "content": system_prompt(scope, ctx)},
@@ -251,27 +269,32 @@ def respond(request: ChatRequest) -> ChatResponse:
     allowed = {s["function"]["name"] for s in schemas}
     actions: list[UIAction] = []
 
-    from app.agents import llm
-
     for round_ in range(MAX_ROUNDS):
         last = round_ == MAX_ROUNDS - 1
         if last:
             messages.append({"role": "system", "content": FINAL_NUDGE})
+        yield {"type": "thinking"}
+        kwargs: dict[str, Any] = {"messages": messages, **({} if last else {"tools": schemas})}
         try:
-            resp = llm.client().chat.completions.create(
-                model=llm.chat_model(), messages=messages, **({} if last else {"tools": schemas})
-            )
+            if stream:
+                content, calls = yield from _complete_streamed(kwargs)
+            else:
+                content, calls = _complete(kwargs)
         except Exception as e:  # noqa: BLE001 — the chat must answer something
             log.warning("chat: LLM call failed: %s", e)
-            return reply(MSG_ERROR, actions)
-        msg = resp.choices[0].message
-        calls = [] if last else getattr(msg, "tool_calls", None) or []
+            yield reply(MSG_ERROR, actions)
+            return
+        if last:
+            calls = []
         if not calls:
-            return reply((msg.content or "").strip() or MSG_TOO_LONG, actions)
+            yield reply(content.strip() or MSG_TOO_LONG, actions)
+            return
+        if stream and content:
+            yield {"type": "reset"}
         messages.append(
             {
                 "role": "assistant",
-                "content": msg.content or "",
+                "content": content,
                 "tool_calls": [
                     {
                         "id": c.id,
@@ -284,17 +307,60 @@ def respond(request: ChatRequest) -> ChatResponse:
         )
         for c in calls:
             if c.function.name in allowed:
+                yield {"type": "tool", "name": c.function.name}
                 result = tools.call(c.function.name, c.function.arguments, context=ctx)
-                content = result.content
+                result_content = result.content
                 if result.ui_action is not None:
                     actions.append(result.ui_action)
             else:
-                content = json.dumps({"error": f"{c.function.name} is not available here"})
-            messages.append({"role": "tool", "tool_call_id": c.id, "content": content})
+                result_content = json.dumps({"error": f"{c.function.name} is not available here"})
+            messages.append({"role": "tool", "tool_call_id": c.id, "content": result_content})
         if any(a.type == UIActionType.LEAVE_SCOPE for a in actions):
             # The user is moving to another thread: answer there, not here.
-            return reply((msg.content or "").strip() or MSG_LEAVING, actions)
-    return reply(MSG_TOO_LONG, actions)
+            yield reply(content.strip() or MSG_LEAVING, actions)
+            return
+    yield reply(MSG_TOO_LONG, actions)
+
+
+def _complete(kwargs: dict[str, Any]) -> tuple[str, list[Any]]:
+    from app.agents import llm
+
+    resp = llm.client().chat.completions.create(model=llm.chat_model(), **kwargs)
+    msg = resp.choices[0].message
+    return msg.content or "", getattr(msg, "tool_calls", None) or []
+
+
+def _complete_streamed(
+    kwargs: dict[str, Any],
+) -> Generator[dict[str, Any], None, tuple[str, list[Any]]]:
+    """Stream one model call: yield its text as `delta` events, return (text, tool calls) with
+    the tool-call fragments joined by index."""
+    from app.agents import llm
+
+    chunks = llm.client().chat.completions.create(model=llm.chat_model(), stream=True, **kwargs)
+    text: list[str] = []
+    parts: dict[int, dict[str, str]] = {}
+    for chunk in chunks:
+        if not chunk.choices:
+            continue
+        delta = chunk.choices[0].delta
+        if delta.content:
+            text.append(delta.content)
+            yield {"type": "delta", "text": delta.content}
+        for tc in delta.tool_calls or []:
+            p = parts.setdefault(tc.index, {"id": "", "name": "", "arguments": ""})
+            p["id"] = tc.id or p["id"]
+            if tc.function is not None:
+                p["name"] += tc.function.name or ""
+                p["arguments"] += tc.function.arguments or ""
+    calls = [
+        SimpleNamespace(
+            id=p["id"] or f"call{i}",
+            function=SimpleNamespace(name=p["name"], arguments=p["arguments"] or "{}"),
+        )
+        for i, p in sorted(parts.items())
+    ]
+    return "".join(text), calls
 
 
 def _history(history: list[ChatMessage]) -> list[dict[str, str]]:

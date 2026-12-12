@@ -44,10 +44,29 @@ class FakeLLM:
         reply = self.replies.pop(0)
         if isinstance(reply, Exception):
             raise reply
+        if kw.get("stream"):
+            return _chunks(reply)
         return SimpleNamespace(choices=[SimpleNamespace(message=reply)])
 
     def tool_names(self, i=0):
         return {t["function"]["name"] for t in self.requests[i]["tools"]}
+
+
+def _chunks(msg):
+    """A scripted message as a stream: its text word by word, each tool call in two fragments."""
+
+    def chunk(content=None, tool_calls=None):
+        delta = SimpleNamespace(content=content, tool_calls=tool_calls)
+        return SimpleNamespace(choices=[SimpleNamespace(delta=delta)])
+
+    yield SimpleNamespace(choices=[])  # usage-only chunk
+    for word in (msg.content or "").split(" "):
+        yield chunk(word + " ")
+    for i, c in enumerate(msg.tool_calls or []):
+        fn = SimpleNamespace(name=c.function.name, arguments=c.function.arguments[:3])
+        yield chunk(tool_calls=[SimpleNamespace(index=i, id=c.id, function=fn)])
+        rest = SimpleNamespace(name=None, arguments=c.function.arguments[3:])
+        yield chunk(tool_calls=[SimpleNamespace(index=i, id=None, function=rest)])
 
 
 @pytest.fixture
@@ -260,3 +279,56 @@ def test_reply_is_tagged_with_the_workspace_position(fake_llm):
     fake_llm(_msg("hola"))
     res = chat.respond(ChatRequest(message="hola", context=_fill_ctx()))
     assert (res.message.procedure_id, res.message.step_id) == ("p1", "s2")
+
+
+# --- streaming (#112) ------------------------------------------------------------------------
+
+
+def test_stream_reports_progress_then_the_same_reply(fake_llm):
+    fake = fake_llm(
+        _msg("Un moment", calls=[_call("get_procedure", {"procedure_id": "p1"})]),
+        _msg(calls=[_call("ui_select_step", {"step_id": "s2"}, 1)]),
+        _msg("Mira el pas s2."),
+    )
+    out = list(chat.events(ChatRequest(message="i el pas 2?", context=PROCEDURE)))
+    kinds = [e["type"] for e in out]
+    assert kinds[0] == "thinking" and kinds[-1] == "done"
+    assert [e["name"] for e in out if e["type"] == "tool"] == ["get_procedure", "ui_select_step"]
+    # text of a round that ends in tool calls is withdrawn
+    assert kinds.index("reset") < kinds.index("tool")
+    last_round = out[len(kinds) - 1 - kinds[::-1].index("thinking") :]
+    text = "".join(e["text"] for e in last_round if e["type"] == "delta")
+    assert text.strip() == "Mira el pas s2."
+    res = out[-1]["response"]
+    assert res.message.content == "Mira el pas s2."
+    assert [a.type for a in res.ui_actions] == [UIActionType.SELECT_STEP]
+    # fragments were joined into whole calls
+    assistant = [m for m in fake.requests[1]["messages"] if m.get("tool_calls")]
+    assert json.loads(assistant[0]["tool_calls"][0]["function"]["arguments"]) == {
+        "procedure_id": "p1"
+    }
+    assert all(r["stream"] for r in fake.requests)
+
+
+def test_stream_failure_still_ends_with_done(fake_llm):
+    fake_llm(RuntimeError("boom"))
+    out = list(chat.events(ChatRequest(message="hola", context=DISCOVERY)))
+    assert [e["type"] for e in out] == ["thinking", "done"]
+    assert out[-1]["response"].message.content == chat.MSG_ERROR
+
+
+def test_stream_endpoint_sends_server_sent_events(fake_llm):
+    from fastapi.testclient import TestClient
+
+    from app.main import app
+
+    fake_llm(_msg("Hola, què necessites?"))
+    body = ChatRequest(message="hola", context=DISCOVERY).model_dump(mode="json")
+    with TestClient(app) as client:
+        r = client.post("/api/chat/stream", json=body)
+    assert r.headers["content-type"].startswith("text/event-stream")
+    events = [json.loads(line[6:]) for line in r.text.splitlines() if line.startswith("data: ")]
+    assert events[0] == {"type": "thinking"}
+    assert "".join(e["text"] for e in events if e["type"] == "delta").strip() == "Hola, què necessites?"
+    assert events[-1]["type"] == "done"
+    assert events[-1]["response"]["message"]["content"] == "Hola, què necessites?"
