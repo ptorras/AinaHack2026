@@ -26,6 +26,8 @@ class Settings(BaseSettings):
     data_dir: Path = BACKEND_DIR / "../../data"
     gencat_dataset_url: str = "https://analisi.transparenciacatalunya.cat/resource/mpt8-vn6c.json"
 
+    log_level: str = "INFO"  # for the app.* loggers, e.g. app.api: one line per model API call
+
     vault_idle_lock_minutes: int = 15
     consent_ttl_seconds: int = 300  # how long a fill approval stays redeemable (D6)
     # Development helpers such as /api/dev/vault/snapshots. Never enable outside a dev machine.
