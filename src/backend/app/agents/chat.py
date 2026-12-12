@@ -39,7 +39,7 @@ from app.schemas import (
 
 log = logging.getLogger(__name__)
 
-MAX_ROUNDS = 5  # model calls per user message
+MAX_ROUNDS = 5  # model calls per user message; the last one has no tools, to force an answer
 MAX_HISTORY = 10  # earlier messages of the thread sent to the model
 MAX_FIELDS_LISTED = 40  # per status, in the fill scope block
 
@@ -62,17 +62,27 @@ TOOLS_BY_SCOPE: dict[ChatScope, list[str]] = {
     ChatScope.FILL: [
         "request_missing_values",
         "list_vault_keys",
-        "get_flow",
-        "ui_select_step",
         "ui_leave_scope",
     ],
 }
 
 # At most one of these per reply: the last one wins (they all move the workspace somewhere).
 _NAVIGATION = {UIActionType.SELECT_PROCEDURE, UIActionType.LEAVE_SCOPE}
+# Actions on the scope being left: dropped when the reply also leaves it.
+_IN_SCOPE = {
+    UIActionType.SELECT_STEP,
+    UIActionType.SET_STEP_STATUS,
+    UIActionType.OPEN_FILL,
+    UIActionType.REQUEST_MISSING_VALUE,
+}
 
 MSG_ERROR = "Ara mateix no puc respondre. Torna-ho a provar d'aquí a una estona."
 MSG_TOO_LONG = "No he pogut acabar la resposta. Pots reformular la pregunta?"
+MSG_LEAVING = "D'acord, et porto on ho podem fer."
+FINAL_NUDGE = (
+    "Ja no pots cridar més eines. Respon ara a l'usuari amb el que has trobat; si no has trobat "
+    "res, digues-ho i proposa-li com reformular la petició."
+)
 
 RULES = """Ets l'assistent d'una aplicació que ajuda la ciutadania a fer tràmits de la \
 Generalitat de Catalunya.
@@ -84,7 +94,8 @@ que les introdueixi al panell d'emplenament o a la Caixa forta, no al xat.
 - Només pots canviar la pantalla de l'usuari amb les eines ui_*; no diguis que has fet un canvi \
 si no has cridat l'eina.
 - Aquesta conversa té un àmbit concret (a sota). Si la petició és d'un altre àmbit, respon en una \
-línia i crida ui_leave_scope (si està disponible) en lloc de resoldre-la tu."""
+línia i crida ui_leave_scope (si està disponible) en lloc de resoldre-la tu. Després de cridar-la \
+digues només on portes l'usuari; no demanis res més."""
 
 SCOPE_RULES = {
     ChatScope.DISCOVERY: """ÀMBIT: trobar el tràmit adequat.
@@ -103,8 +114,9 @@ l'estat de sota.
 d'emplenament, al costat del formulari.
 - Per demanar els camps que falten, crida request_missing_values (agrupa els relacionats, \
 p. ex. tota l'adreça).
-- Si l'usuari vol tornar al tràmit, crida ui_leave_scope(to="procedure"); si vol un altre \
-tràmit, ui_leave_scope(to="discovery").""",
+- Aquí només es parla del formulari. Preguntes sobre els passos, requisits, terminis o documents \
+del tràmit ("quins passos hi ha?", "tornem al tràmit") → ui_leave_scope(to="procedure"). Un altre \
+tràmit ("en busco un altre") → ui_leave_scope(to="discovery").""",
 }
 
 
@@ -242,16 +254,19 @@ def respond(request: ChatRequest) -> ChatResponse:
 
     from app.agents import llm
 
-    for _ in range(MAX_ROUNDS):
+    for round_ in range(MAX_ROUNDS):
+        last = round_ == MAX_ROUNDS - 1
+        if last:
+            messages.append({"role": "system", "content": FINAL_NUDGE})
         try:
             resp = llm.client().chat.completions.create(
-                model=llm.chat_model(), messages=messages, tools=schemas
+                model=llm.chat_model(), messages=messages, **({} if last else {"tools": schemas})
             )
         except Exception as e:  # noqa: BLE001 — the chat must answer something
             log.warning("chat: LLM call failed: %s", e)
             return reply(MSG_ERROR, actions)
         msg = resp.choices[0].message
-        calls = getattr(msg, "tool_calls", None) or []
+        calls = [] if last else getattr(msg, "tool_calls", None) or []
         if not calls:
             return reply((msg.content or "").strip() or MSG_TOO_LONG, actions)
         messages.append(
@@ -277,6 +292,9 @@ def respond(request: ChatRequest) -> ChatResponse:
             else:
                 content = json.dumps({"error": f"{c.function.name} is not available here"})
             messages.append({"role": "tool", "tool_call_id": c.id, "content": content})
+        if any(a.type == UIActionType.LEAVE_SCOPE for a in actions):
+            # The user is moving to another thread: answer there, not here.
+            return reply((msg.content or "").strip() or MSG_LEAVING, actions)
     return reply(MSG_TOO_LONG, actions)
 
 
@@ -290,12 +308,16 @@ def _history(history: list[ChatMessage]) -> list[dict[str, str]]:
 
 
 def _dedupe(actions: list[UIAction]) -> list[UIAction]:
-    """Drop repeated actions; keep only the last navigation (select_procedure / leave_scope)."""
+    """Drop repeated actions; keep only the last navigation (select_procedure / leave_scope), and
+    when the reply leaves the scope, drop the actions on the scope being left."""
     last_nav = max((i for i, a in enumerate(actions) if a.type in _NAVIGATION), default=None)
+    leaving = last_nav is not None and actions[last_nav].type == UIActionType.LEAVE_SCOPE
     seen: set[str] = set()
     out = []
     for i, a in enumerate(actions):
         if a.type in _NAVIGATION and i != last_nav:
+            continue
+        if leaving and a.type in _IN_SCOPE:
             continue
         key = json.dumps(a.model_dump(mode="json"), sort_keys=True)
         if key not in seen:

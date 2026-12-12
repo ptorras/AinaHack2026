@@ -133,10 +133,10 @@ def test_beca_searches_then_selects_the_procedure(fake_llm, monkeypatch):
 
 def test_fill_scope_leaves_instead_of_searching(fake_llm):
     fake = fake_llm(
-        _msg(calls=[_call("ui_leave_scope", {"to": "discovery"})]),
-        _msg("D'acord, tornem a buscar un tràmit."),
+        _msg("Tornem a la cerca.", calls=[_call("ui_leave_scope", {"to": "discovery"})]),
     )
     res = chat.respond(ChatRequest(message="Vull un altre tràmit", context=_fill_ctx()))
+    assert res.message.content == "Tornem a la cerca."
     assert res.scope == ChatScope.FILL
     assert [(a.type, a.payload) for a in res.ui_actions] == [
         (UIActionType.LEAVE_SCOPE, {"to": "discovery"})
@@ -190,7 +190,17 @@ def test_history_is_trimmed_to_the_last_turns(fake_llm):
     assert msgs[1]["content"] == f"m{25 - chat.MAX_HISTORY}"
 
 
-def test_round_cap_ends_the_loop(fake_llm):
+def test_last_round_has_no_tools_and_forces_an_answer(fake_llm):
+    calls = [_msg(calls=[_call("get_flow", {"procedure_id": "p1"}, i)]) for i in range(10)]
+    fake = fake_llm(*calls[: chat.MAX_ROUNDS - 1], _msg("Aquests són els passos."))
+    res = chat.respond(ChatRequest(message="passos?", context=PROCEDURE))
+    assert len(fake.requests) == chat.MAX_ROUNDS
+    assert "tools" not in fake.requests[-1]
+    assert fake.requests[-1]["messages"][-1]["content"] == chat.FINAL_NUDGE
+    assert res.message.content == "Aquests són els passos."
+
+
+def test_tool_calls_in_the_last_round_are_ignored(fake_llm):
     calls = [_msg(calls=[_call("get_flow", {"procedure_id": "p1"}, i)]) for i in range(10)]
     fake = fake_llm(*calls)
     res = chat.respond(ChatRequest(message="passos?", context=PROCEDURE))
@@ -210,22 +220,37 @@ def test_no_api_key_gives_an_error_message(monkeypatch):
     assert res.message.content == chat.MSG_ERROR
 
 
-def test_only_the_last_navigation_is_kept(fake_llm):
+def test_repeated_actions_are_dropped(fake_llm):
     fake_llm(
         _msg(
             calls=[
                 _call("ui_select_step", {"step_id": "s1"}, 0),
                 _call("ui_select_step", {"step_id": "s1"}, 1),
-                _call("ui_leave_scope", {"to": "procedure"}, 2),
-                _call("ui_leave_scope", {"to": "discovery"}, 3),
             ]
         ),
         _msg("fet"),
     )
-    res = chat.respond(ChatRequest(message="x", context=_fill_ctx()))
+    res = chat.respond(ChatRequest(message="x", context=PROCEDURE))
     assert [(a.type, a.payload) for a in res.ui_actions] == [
-        (UIActionType.SELECT_STEP, {"step_id": "s1"}),
-        (UIActionType.LEAVE_SCOPE, {"to": "discovery"}),
+        (UIActionType.SELECT_STEP, {"step_id": "s1"})
+    ]
+
+
+def test_leaving_keeps_the_last_leave_and_ends_the_turn(fake_llm):
+    fake = fake_llm(
+        _msg(
+            calls=[
+                _call("ui_select_step", {"step_id": "s1"}, 0),
+                _call("ui_leave_scope", {"to": "procedure"}, 1),
+                _call("ui_leave_scope", {"to": "discovery"}, 2),
+            ]
+        ),
+    )
+    res = chat.respond(ChatRequest(message="x", context=_fill_ctx()))
+    assert len(fake.requests) == 1
+    assert res.message.content == chat.MSG_LEAVING
+    assert [(a.type, a.payload) for a in res.ui_actions] == [
+        (UIActionType.LEAVE_SCOPE, {"to": "discovery"})
     ]
 
 
