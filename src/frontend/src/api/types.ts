@@ -277,6 +277,8 @@ export interface FormField {
   field_type: "text" | "date" | "number" | "checkbox" | "radio" | "select" | "file";
   context: string;
   options?: string[] | null;
+  /** The form itself marks the field as required (PDF flag, HTML attribute). */
+  required?: boolean;
 }
 
 /** pdf_kind (PDFs, set on upload/fetch): acroform → /forms/fill, xfa → browser viewer + /forms/fill-values, flat → by hand. */
