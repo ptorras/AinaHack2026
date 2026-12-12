@@ -523,3 +523,74 @@ def test_repeated_document_boxes_fill_the_first_only(fake_llm):
     assert repeats <= set(plan.missing)
     asked = json.loads(fake.requests[0]["messages"][1]["content"])["fields"]
     assert [f["field_id"] for f in asked] == ["obs"]  # the model is not asked about the repeats
+
+
+# --- whose section (#129, #136) ---------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    "context, other",
+    [  # section headings read from the hero forms (#10)
+        ("Dades de la persona que interposa la denúncia", False),
+        ("Dades d’identificació de l’empresa", True),
+        ("Dades del/de la propietari/ària o posseïdor/a de l'animal", False),
+        ("Dades de l'animal que s'ha d'inscriure", True),
+        ("Dades de la persona convivent en parella estable - primera persona sol·licitant › Adreça", False),
+        ("Dades de la persona convivent en parella estable - segona persona sol·licitant › Adreça", True),
+        ("Fill en comú", True),
+        ("Dades de la persona soŀlicitant", False),
+        ("Dades del/de la representant legal de la persona sol·licitant", True),
+        ("Dades de la persona física que actua en nom de la persona sol·licitant (si escau)", True),
+        ("Autorització d'altres membres de la unitat de convivència familiar", True),
+        ("Dades generals de la cooperativa o la societat laboral", True),
+        ("Objecte de la sol·licitud › Dades bancàries", False),
+        ("Dades bancàries · Nom de l'entitat bancària", False),
+        ("C) CANVI DE DOMICILI", False),
+        ("D) CANVI DE DOCUMENT IDENTIFICATIU · Nou document:", False),
+        ("Altres dades · Inclou fills menors de 18 anys.", False),  # help text, not the section
+        ("Dades de la persona sol·licitant › Dades del fill", True),  # the inner heading decides
+    ],
+)
+def test_someone_elses_section(context, other):
+    assert mapping.someone_else(context) is other
+
+
+def test_company_section_gets_nothing_from_the_vault(fake_llm):
+    # 20558: the same labels in the user's section and in the company's.
+    user, company = "Dades de la persona que interposa la denúncia", "Dades d’identificació de l’empresa"
+    fields = [
+        F("loc1", "Localitat", context=user),
+        F("cp1", "Codi postal", context=user),
+        F("dom1", "Domicili", context=user),
+        F("empresa", "Nom de l'empresa", context=company),
+        F("loc2", "Localitat", context=company),
+        F("cp2", "Codi postal", context=company),
+        F("prov2", "Província", context=company),
+        F("dom2", "Domicili social", context=company),
+    ]
+    fake = fake_llm(json.dumps({"items": []}))
+    plan = mapping.propose_fill_plan(FormRef(kind="pdf", ref="20558"), fields)
+    assert plan_templates(plan) == {
+        "loc1": "{adreca.municipi}", "cp1": "{adreca.codi_postal}", "dom1": "{adreca.via}",
+    }
+    assert {"empresa", "loc2", "cp2", "prov2", "dom2"} <= set(plan.missing)
+    assert not fake.requests  # nothing left for the model: the company fields are not sent
+
+
+def test_a_pdf_section_heading_is_not_evidence_for_a_key(fake_llm):
+    # 9070: "Número" (street number) under "C) CANVI DE DOMICILI"; "domicili" is an alias of adreca.via.
+    fake_llm(json.dumps({"items": [{"field_id": "numero", "vault_key": "adreca.via", "confidence": 0.9}]}))
+    field = F("numero1614", "Número", context="C) CANVI DE DOMICILI")
+    field = field.model_copy(update={"field_id": "numero"})
+    assert mapping.propose_fill_plan(FormRef(kind="pdf", ref="9070"), [field]).items == []
+
+
+def test_full_name_labels_with_a_qualifier(no_llm):
+    fields = [
+        F("qui", "Nom i cognoms de qui denuncia"),
+        F("denunciant", "Nom i cognoms de la persona denunciant"),
+        F("repr", "Nom i cognoms de la persona representant"),
+    ]
+    got = plan_templates(mapping.propose_fill_plan(FORM, fields))
+    name = "{identitat.nom} {identitat.primer_cognom} {identitat.segon_cognom?}"
+    assert got == {"qui": name, "denunciant": name}

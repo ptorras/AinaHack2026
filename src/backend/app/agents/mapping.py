@@ -9,7 +9,9 @@ the exact matcher (field label = a key's label, description or alias, Catalan or
 A field maps to a key or to a template over keys (app/forms/template.py); the LLM may answer
 either, and its templates are validated like any other output. An LLM answer is kept only if the
 field's label, context or id shares a meaningful word with the key (#173): the model otherwise fills
-any date box with the birth date, the only date key.
+any date box with the birth date, the only date key. Fields whose context (section heading) says the
+section is about someone else (the company, a representative, the second applicant, an animal,
+children) get nothing from the vault (#129, #136): the vault holds only the user's data.
 
 Candidate keys are the whole catalogue (#84): seed keys and every key defined since. `FillPlan.items` holds every mapped field; `missing` holds the fields with no usable
 value: unmapped ones, plus mapped ones whose key has no entry, no value, or an expired one. Those
@@ -93,9 +95,56 @@ def _same_word(a: str, b: str) -> bool:
     return a == b or (len(a) >= 5 and len(b) >= 5 and a[:5] == b[:5])
 
 
-def _supported(f: FormField, key: _Key) -> bool:
-    """Whether the field's label, context or id shares a meaningful word with the key."""
-    return any(_same_word(w, k) for w in _words(f.label, f.context, f.field_id) for k in key.words)
+def _supported(f: FormField, key: _Key, with_context: bool = True) -> bool:
+    """Whether the field's label, context or id shares a meaningful word with the key. A PDF's
+    context is its section heading ("C) Canvi de domicili"), which would support any key of the
+    section, so it counts only for web forms, where it is the field's own help text."""
+    texts = (f.label, f.context, f.field_id) if with_context else (f.label, f.field_id)
+    return any(_same_word(w, k) for w in _words(*texts) for k in key.words)
+
+
+# --- Whose section (#129, #136) -------------------------------------------------------------
+# Checked in order on the normalised context. A representative section is always someone else's:
+# the vault cannot tell whether the user is the applicant or acts for them, and null beats a
+# wrong answer. "Propietari ... de l'animal" is the user (the applicant words come before "animal").
+_OTHER_ALWAYS = ("segona persona", "representant", "en nom de", "empresa", "centre de treball")
+_APPLICANT = ("sollicitant", "solicitante", "propietari", "propietaria", "titular", "denunciant",
+              "interposa", "interessat", "interessada")
+_OTHER = ("animal", "fill", "filla", "fills", "filles", "infant", "infants", "menor", "menors", "conjuge",
+          "membres", "cooperativa", "societat", "entitat")
+_NOT_OTHER = ("entitat bancaria", "entitat financera")  # the user's bank, in a bank section
+
+
+def _section_words(context: str) -> str:
+    # "sol·licitant" and "soŀlicitant" → "sollicitant", padded for whole-phrase matches.
+    return f" {_norm(context.replace('ŀ', 'l').replace('·', ''))} "
+
+
+def someone_else(context: str) -> bool:
+    """Whether a field's context says its section asks for someone else's data. Only the section
+    part is read (before the first " · "): the rest is help text ("Inclou fills menors de 18 anys").
+    A nested heading ("… segona persona sol·licitant › Adreça") is read from the inside out: the
+    first part that says whose data it is decides."""
+    for part in reversed(context.split(" · ", 1)[0].split(" › ")):
+        verdict = _whose(_section_words(part))
+        if verdict is not None:
+            return verdict
+    return False
+
+
+def _whose(text: str) -> bool | None:
+    """True: someone else's section; False: the user's; None: the heading does not say."""
+
+    def has(phrases: tuple[str, ...]) -> bool:
+        return any(f" {p} " in text for p in phrases)
+
+    if has(_OTHER_ALWAYS):
+        return True
+    if has(_APPLICANT):
+        return False
+    for p in _NOT_OTHER:
+        text = text.replace(f" {p} ", " ")
+    return True if has(_OTHER) else None
 
 
 def _compatible(field: FormField, value_type: ValueType) -> bool:
@@ -233,6 +282,8 @@ def _preset(f: FormField) -> tuple[str, str | None] | None:
     if label in _PIS_PORTA_PARTS:
         return f"{{adreca.pis_porta|pis_porta:{_PIS_PORTA_PARTS[label]}}}", "pis_porta"
     source = _TEMPLATE_SYNONYMS.get(label)
+    if not source and label.startswith(("nom i cognoms ", "nombre y apellidos ")) and not someone_else(f.label):
+        source = _NAME  # "Nom i cognoms de qui denuncia" (a label naming someone else is not the user)
     if not source or ("{today" in source and any(w in ctx for w in _BIRTH)):
         return None  # a "Data" box in a birth-date section is not today's date
     if source == _DOC_TYPE:
@@ -428,8 +479,11 @@ def _ask_llm(fields: list[FormField], keys: dict[str, _Key]) -> _LlmPlan | None:
 LLM_BATCH = 25  # leftover fields per call, run in parallel: one call for 100 fields took ~18 s
 
 
-def _match_llm(fields: list[FormField], keys: dict[str, _Key]) -> dict[str, tuple[str, float]]:
-    """field_id → (template source, confidence). A plain key comes back as "{key}"."""
+def _match_llm(
+    fields: list[FormField], keys: dict[str, _Key], with_context: bool = True
+) -> dict[str, tuple[str, float]]:
+    """field_id → (template source, confidence). A plain key comes back as "{key}".
+    `with_context`: whether the fields' context counts as evidence (web forms, not PDFs)."""
     from app.agents import llm
     from app.config import get_settings
 
@@ -454,7 +508,7 @@ def _match_llm(fields: list[FormField], keys: dict[str, _Key]) -> dict[str, tupl
             continue
         if it.template:
             t = _check_template(f, it.template, keys)
-            if t is not None and any(_supported(f, keys[k]) for k in t.keys):
+            if t is not None and any(_supported(f, keys[k], with_context) for k in t.keys):
                 out[it.field_id] = (t.source, conf)
             elif t is not None:
                 log.info("mapping: %s → %s dropped: the label gives no evidence", f.field_id, t.source)
@@ -462,7 +516,7 @@ def _match_llm(fields: list[FormField], keys: dict[str, _Key]) -> dict[str, tupl
         k = keys.get(it.vault_key)
         if k is None or not _compatible(f, k.value_type):  # null or unknown key
             continue
-        if not _supported(f, k):  # e.g. "Data d'ingrés" → the birth date (#173)
+        if not _supported(f, k, with_context):  # e.g. "Data d'ingrés" → the birth date (#173)
             log.info("mapping: %s → %s dropped: the label gives no evidence", f.field_id, k.key)
             continue
         out[it.field_id] = ("{" + k.key + "}", conf)
@@ -471,12 +525,16 @@ def _match_llm(fields: list[FormField], keys: dict[str, _Key]) -> dict[str, tupl
 
 def propose_fill_plan(form: FormRef, fields: list[FormField]) -> FillPlan:
     keys = _candidates()
-    presets, repeats = _match_templates(fields, keys)
+    others = {f.field_id for f in fields if f.context and someone_else(f.context)}
+    for section in dict.fromkeys(f.context for f in fields if f.field_id in others):
+        log.info("mapping: section %r is about someone else: left for the user", section[:80])
+    own = [f for f in fields if f.field_id not in others]
+    presets, repeats = _match_templates(own, keys)
     chosen: dict[str, tuple[str, float]] = {f: (t, 1.0) for f, t in presets.items()}
-    rest = [f for f in fields if f.field_id not in chosen and f.field_id not in repeats]
+    rest = [f for f in own if f.field_id not in chosen and f.field_id not in repeats]
     chosen |= {f: ("{" + k + "}", 1.0) for f, k in _match_exact(rest, keys).items()}
     leftovers = [f for f in rest if f.field_id not in chosen and f.field_type != "file"]
-    chosen |= _match_llm(leftovers, keys)
+    chosen |= _match_llm(leftovers, keys, with_context=form.kind != "pdf")
 
     items: list[FillPlanItem] = []
     missing: list[str] = []
