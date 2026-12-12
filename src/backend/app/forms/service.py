@@ -156,9 +156,10 @@ def fetch_form(url: str) -> FormRef:
 
 def word_download(ref: str, procedure_id: str | None, title: str | None) -> tuple[bytes, str]:
     """A stored DOCX for opening in Word (#106), tagged with its tràmit so the Word add-in opens
-    the same procedure: custom document properties AinaProcedure / AinaTitle. Returns the bytes
+    the same procedure: custom document properties AinaProcedure / AinaTitle. "Filling in forms"
+    protection is removed, or Word refuses the add-in's writes. Returns the bytes
     and a file name built from the (public) form title. Blank forms only, like stored_path."""
-    from app.forms.office import tag_docx
+    from app.forms.office import tag_docx, unprotect_forms
 
     path = stored_path(ref)
     if path.suffix != ".docx":
@@ -168,7 +169,7 @@ def word_download(ref: str, procedure_id: str | None, title: str | None) -> tupl
         raise ValueError("Invalid procedure id")
     title = " ".join((title or "").split())[:200]
     props = {"AinaProcedure": procedure_id or "", "AinaTitle": title}
-    data = tag_docx(path.read_bytes(), {k: v for k, v in props.items() if v})
+    data = tag_docx(unprotect_forms(path.read_bytes()), {k: v for k, v in props.items() if v})
     name = re.sub(r'[\\/:*?"<>|\x00-\x1f]+', " ", title).strip(" .") or "formulari"
     return data, f"{name[:120]}.docx"
 

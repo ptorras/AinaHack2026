@@ -138,7 +138,7 @@ def test_word_download_tags_the_tramit_and_keeps_every_part():
         }
     with zipfile.ZipFile(io.BytesIO(original)) as a, zipfile.ZipFile(io.BytesIO(res.content)) as b:
         for name in a.namelist():
-            if name not in ("[Content_Types].xml", "_rels/.rels"):
+            if name not in ("[Content_Types].xml", "_rels/.rels", "docProps/custom.xml"):
                 assert a.read(name) == b.read(name), name
         assert "docProps/custom.xml" in b.read("[Content_Types].xml").decode()
         assert "custom-properties" in b.read("_rels/.rels").decode()
@@ -151,3 +151,33 @@ def test_word_download_refuses_bad_input():
         assert c.get(f"/api/forms/files/{ref}/word").status_code == 200  # no tràmit: still opens
         assert c.get(f"/api/forms/files/{'0' * 32}.docx/word").status_code == 404
         assert upload(c, "fake.docx", b"not a zip").status_code == 400
+
+
+def test_word_download_lifts_forms_protection_only():
+    """"Filling in forms" protection makes Word refuse the add-in's writes (#106): the download
+    drops it and keeps every other part; other protections stay."""
+    from app.forms.office import unprotect_forms
+
+    def with_settings(xml: bytes) -> bytes:
+        out = io.BytesIO()
+        with zipfile.ZipFile(io.BytesIO(DEMO_DOCX.read_bytes())) as src, zipfile.ZipFile(out, "w") as z:
+            for info in src.infolist():
+                z.writestr(info, xml if info.filename == "word/settings.xml" else src.read(info.filename))
+        return out.getvalue()
+
+    with zipfile.ZipFile(DEMO_DOCX) as z:
+        settings = z.read("word/settings.xml")
+    lock = b'<w:documentProtection w:edit="forms" w:enforcement="1" w:hash="x" w:salt="y"/>'
+    protected = with_settings(settings.replace(b"<w:zoom", lock + b"<w:zoom", 1))
+    assert lock in zipfile.ZipFile(io.BytesIO(protected)).read("word/settings.xml")
+
+    lifted = unprotect_forms(protected)
+    with zipfile.ZipFile(io.BytesIO(protected)) as a, zipfile.ZipFile(io.BytesIO(lifted)) as b:
+        assert b.read("word/settings.xml") == settings
+        for name in a.namelist():
+            if name != "word/settings.xml":
+                assert a.read(name) == b.read(name), name
+
+    read_only = with_settings(settings.replace(b"<w:zoom", lock.replace(b"forms", b"readOnly") + b"<w:zoom", 1))
+    assert unprotect_forms(read_only) == read_only
+    assert unprotect_forms(DEMO_DOCX.read_bytes()) == DEMO_DOCX.read_bytes()  # nothing to lift

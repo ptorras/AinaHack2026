@@ -5,6 +5,7 @@ Fields are described WITHOUT their current values (D6): the `w:sdtContent` text 
 Parsing is stdlib only (zipfile + ElementTree), so no `office` extra is needed to inspect."""
 
 import io
+import re
 import zipfile
 from pathlib import Path
 from xml.etree import ElementTree as ET
@@ -184,6 +185,29 @@ def tag_docx(content: bytes, props: dict[str, str]) -> bytes:
         for info in src.infolist():
             if info.filename not in (types_name, "_rels/.rels", _CUSTOM):
                 z.writestr(info, src.read(info.filename))
+    return out.getvalue()
+
+
+_FORMS_PROTECTION = re.compile(rb'<w:documentProtection\b[^>]*\bw:edit="forms"[^>]*/>')
+
+
+def unprotect_forms(content: bytes) -> bytes:
+    """The same Word package without "filling in forms" protection (Revisa → Restringeix l'edició),
+    which makes Word refuse the add-in's writes into the content controls (#106). Only that
+    element of word/settings.xml goes; every other part is copied as is. Other protections
+    (read-only, comments, tracked changes) stay."""
+    src = zipfile.ZipFile(io.BytesIO(content))
+    name = "word/settings.xml"
+    if name not in src.namelist():
+        return content
+    settings = src.read(name)
+    stripped = _FORMS_PROTECTION.sub(b"", settings)
+    if stripped == settings:
+        return content
+    out = io.BytesIO()
+    with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED) as z:
+        for info in src.infolist():
+            z.writestr(info, stripped if info.filename == name else src.read(info.filename))
     return out.getvalue()
 
 
