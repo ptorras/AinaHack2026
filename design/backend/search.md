@@ -77,7 +77,7 @@ vault_key_aliases   key → vault_keys.key, text, origin (seed | generated | lea
 | --- | --- |
 | `seed` | The hand-written Catalan/Spanish synonym table in `agents/mapping.py` (`_SYNONYMS_RAW`) moves here as seed data, so the mapping agent and vault search share one list. |
 | `generated` | When the naming agent creates a key, `prelude-9b` also returns Catalan synonyms and Spanish equivalents ("Matrícula del vehicle" → `número de matrícula`, `matrícula del vehículo`). |
-| `learned` | Confirmations. In scope: a user's description answered with "Sí, és la mateixa" becomes an alias of that key. Later: every confirmed form field → key mapping adds the form label. |
+| `learned` | Confirmations (#102, `POST /vault/catalog/{key}/aliases`): a description the user confirms as an existing key ("Sí, és la mateixa", or saving on a model-decided `reuse`) becomes an alias of that key, so it is an exact match next time. Later: every confirmed form field → key mapping adds the form label. |
 | `merged` | The id and aliases of a merged key (vault-keys.md §5). |
 
 Aliases feed both the lexical index and the key's embedding. Learned aliases from user descriptions are user text, so they go through the metadata lint (vault-keys.md §6). Form labels are public text.
