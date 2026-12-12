@@ -15,6 +15,9 @@ class Settings(BaseSettings):
     llm_model: str = "prelude-9b"
     llm_api_key: str = ""
     llm_extraction_model: str = ""
+    # Keep validated fill-panel answers (mapping, field help, overview) in data/llm_cache.json so a
+    # form seen before opens at once (#181). Their prompts are value-free. Delete the file to reset.
+    llm_cache: bool = True
     # Search (D12, design/backend/search.md). An empty model switches that stage off.
     embedding_model: str = "qwen3-embedding"
     # Seconds for a query embedding (or a rerank) before falling back. The endpoint took ~10 s

@@ -78,13 +78,20 @@ def _ask(fields: list[FormField], procedure: str | None) -> _Out | None:
         {"role": "system", "content": _SYSTEM},
         {"role": "user", "content": json.dumps(payload, ensure_ascii=False)},
     ]
+    key = llm.prompt_key(llm.chat_model(), messages)
+    if (hit := llm.cached_answer(key)) is not None:
+        try:
+            return _parse(hit)
+        except (ValidationError, ValueError):
+            pass  # an answer an older parser accepted: ask again
     for attempt in range(2):
         resp = llm.client().chat.completions.create(
-            model=llm.chat_model(), messages=messages, temperature=0, reasoning_effort="none"
+            model=llm.chat_model(), messages=messages, temperature=0, reasoning_effort="none",
+            timeout=llm.PANEL_TIMEOUT_S,
         )
         content = resp.choices[0].message.content or ""
         try:
-            return _parse(content)
+            out = _parse(content)
         except (ValidationError, ValueError) as e:
             log.warning("field_help: invalid LLM output (attempt %d): %s", attempt + 1, e)
             messages = [
@@ -95,6 +102,9 @@ def _ask(fields: list[FormField], procedure: str | None) -> _Out | None:
                     "content": f"JSON invàlid per a l'esquema: {e}. Torna-ho a provar.",
                 },
             ]
+        else:
+            llm.remember_answer(key, content)
+            return out
     return None
 
 

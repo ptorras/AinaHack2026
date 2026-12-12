@@ -76,7 +76,10 @@ class FakeLLM:
     def _create(self, **kw):
         self.requests.append(kw)
         content = self.replies.pop(0)
-        return SimpleNamespace(choices=[SimpleNamespace(message=SimpleNamespace(content=content))])
+        finish = "stop"
+        if isinstance(content, tuple):  # (content, finish_reason)
+            content, finish = content
+        return SimpleNamespace(choices=[SimpleNamespace(message=SimpleNamespace(content=content), finish_reason=finish)])
 
 
 @pytest.fixture
@@ -203,6 +206,50 @@ def test_llm_only_sees_leftovers_and_never_values(fake_llm):
     # Accuracy on the mock form: every field right (the three leftovers have no key).
     right = sum(plan_map(plan).get(f.field_id) == EXPECTED.get(f.field_id) for f in MOCK_FIELDS)
     assert right / len(MOCK_FIELDS) >= 0.9
+
+
+# GenCat web forms (AEM): ~100-character ids that differ only in a number.
+LONG = "guideContainer-rootPanel-panel_1287153993-panel_1658981631_cop-guidedropdownlist_co_{}___widget"
+
+
+def test_long_ids_go_to_the_llm_as_aliases(fake_llm):
+    fields = [
+        F(LONG.format(1), "Camp 7", context="Telèfon mòbil de contacte"),
+        F(LONG.format(2), "Camp 8"),
+        F("short", "Camp 9", context="Número de compte bancari"),
+    ]
+    reply = {
+        "items": [
+            {"field_id": "f1", "vault_key": "contacte.telefon", "confidence": 0.9},
+            {"field_id": "f2", "vault_key": None, "confidence": 0.9},
+            {"field_id": "f3", "vault_key": "banc.iban", "confidence": 0.9},
+            {"field_id": "f9", "vault_key": "contacte.correu_electronic", "confidence": 0.9},  # no such alias
+            {"field_id": LONG.format(2), "vault_key": "contacte.correu_electronic", "confidence": 0.9},  # not an alias
+        ]
+    }
+    fake = fake_llm(json.dumps(reply))
+    plan = mapping.propose_fill_plan(FORM, fields)
+    sent = [f["field_id"] for f in json.loads(fake.requests[0]["messages"][1]["content"])["fields"]]
+    assert sent == ["f1", "f2", "f3"]  # the whole batch, the short id too
+    assert plan_map(plan) == {LONG.format(1): "contacte.telefon", "short": "banc.iban"}
+
+
+def test_short_ids_are_sent_as_they_are(fake_llm):
+    fake = fake_llm('{"items": []}')
+    mapping.propose_fill_plan(FORM, [F("X", "Camp 8"), F("Y", "Camp 9")])
+    sent = [f["field_id"] for f in json.loads(fake.requests[0]["messages"][1]["content"])["fields"]]
+    assert sent == ["X", "Y"]
+
+
+def test_output_is_capped_and_a_cut_off_answer_is_not_retried(fake_llm):
+    # A looping model runs to max_tokens: give up at once, as a retry would loop again.
+    looping = '{"items": [' + '{"field_id": "f1", "vault_key": "adreca.via", "confidence": 0.9}, ' * 50
+    fake = fake_llm((looping, "length"))
+    fields = [F(LONG.format(i), f"Camp {i}") for i in range(3)]
+    plan = mapping.propose_fill_plan(FORM, fields)
+    assert len(fake.requests) == 1
+    assert fake.requests[0]["max_tokens"] == mapping.OUT_TOKENS_BASE + 3 * mapping.OUT_TOKENS_PER_FIELD
+    assert plan.items == []
 
 
 def test_llm_errors_do_not_break_the_plan(monkeypatch, fake_llm):
