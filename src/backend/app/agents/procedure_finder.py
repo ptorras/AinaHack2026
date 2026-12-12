@@ -36,7 +36,7 @@ from typing import Any
 from app.agents import llm
 from app.agents.redaction import redact
 from app.config import get_settings
-from app.schemas import FinderResult, FinderSearch, FoundProcedure
+from app.schemas import FinderResult, FinderSearch, FoundProcedure, ProcedureSummary
 
 log = logging.getLogger(__name__)
 
@@ -56,6 +56,8 @@ Com treballes:
 5. Acaba sempre cridant answer: fins a 3 tràmits, el millor primer, cadascun amb una frase que expliqui per què encaixa. No hi posis tràmits que no tinguin relació amb la petició.
 
 Pregunta (question): la majoria de peticions no en necessiten cap. Fes-ne una només si els tràmits trobats són per a situacions diferents i la petició no diu quina és la de la persona (per exemple, una beca sense dir per a quins estudis). Si el tràmit és clar, no preguntis res. La pregunta és una sola frase interrogativa sobre què vol fer la persona, mai sobre les seves dades personals (edat, ingressos, adreça, documents, salut).
+
+Termini: alguns resultats porten "fora_de_termini": true (ara no es poden sol·licitar). Si encaixen, els pots proposar igualment (la persona els pot consultar), però posa primer els que no en porten.
 
 Regles: només pots proposar ids que hagin sortit als resultats de les cerques. No diguis terminis, imports ni requisits: la persona els veurà a la pàgina oficial."""
 
@@ -172,7 +174,7 @@ class _Run:
         self.seen.update(ids)
         if not results:
             return {"results": [], "note": "Cap resultat. Prova altres paraules o treu els filtres."}
-        return {"results": [{"id": r.id, "title": r.title, "summary": r.summary[:220]} for r in results]}
+        return {"results": [_listed(r) for r in results]}
 
     def describe(self, procedure_id: str = "") -> Any:
         from app.catalogue import service
@@ -188,6 +190,7 @@ class _Run:
             "description": p.description[:1200],
             "audience": p.audience[:400],
             "modalities": [m.title for m in p.modalities],
+            **({} if p.in_term else {"fora_de_termini": True}),
         }
 
     def result(self, answer: dict[str, Any]) -> FinderResult:
@@ -200,6 +203,7 @@ class _Run:
                     found.append(procedure)
             if len(found) == MAX_ANSWERS:
                 break
+        found.sort(key=lambda f: f.term_rank())  # open ones first (#139)
         question = str(answer.get("question") or "").strip() or None
         # The model asks in most answers (16/20 on eval_finder). Keep the question only when its
         # first pick differs from the literal search's first result: then the two disagree (#111).
@@ -211,6 +215,14 @@ class _Run:
 
 # Amounts, dates and deadlines must come from the official page, never from the model's reason.
 _UNSAFE_REASON = re.compile(r"\d|€|\beur\b|\beuros?\b|termini", re.IGNORECASE)
+
+
+def _listed(r: ProcedureSummary) -> dict[str, Any]:
+    """A search result as the model sees it; out-of-term ones are flagged (#139)."""
+    item: dict[str, Any] = {"id": r.id, "title": r.title, "summary": r.summary[:220]}
+    if not r.in_term:
+        item["fora_de_termini"] = True
+    return item
 
 
 def _safe_reason(reason: str) -> str:
@@ -231,6 +243,8 @@ def _found(procedure_id: str, reason: str = "") -> FoundProcedure | None:
         url=p.source_urls[0] if p.source_urls else None,
         reason=reason,
         organism=p.organism,
+        term_status=p.term_status,
+        next_opening=p.next_opening,
     )
 
 

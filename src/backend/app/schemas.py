@@ -12,12 +12,36 @@ from datetime import date, datetime
 from enum import StrEnum
 from typing import Any, Literal
 
-from pydantic import BaseModel, Field, field_validator, model_validator
+from pydantic import BaseModel, Field, computed_field, field_validator, model_validator
 
 # --------------------------------------------------------------------------- catalogue
 
 
-class ProcedureSummary(BaseModel):
+TermStatus = Literal["open", "upcoming", "closed", "no_term"]
+
+
+class TermInfo(BaseModel):
+    """Application period of a procedure (#139), from the catalogue's `estat_termini`.
+
+    open: applications are open now; no_term: can be applied for at any time; upcoming: opens
+    later (`next_opening` when known); closed: the period is over ("fora de termini").
+    """
+
+    term_status: TermStatus = "no_term"
+    next_opening: date | None = Field(None, description="Next opening date, when the catalogue has it")
+
+    @computed_field  # type: ignore[prop-decorator]
+    @property
+    def in_term(self) -> bool:
+        """Whether the procedure can be applied for now. Out-of-term ones are shown, not started."""
+        return self.term_status in ("open", "no_term")
+
+    def term_rank(self) -> int:
+        """Sort key: those that can be applied for now, then those opening later, then closed."""
+        return {"upcoming": 1, "closed": 2}.get(self.term_status, 0)
+
+
+class ProcedureSummary(TermInfo):
     id: str
     title: str
     summary: str = ""
@@ -41,7 +65,7 @@ class FindRequest(BaseModel):
     request: str
 
 
-class FoundProcedure(BaseModel):
+class FoundProcedure(TermInfo):
     id: str
     title: str
     url: str | None = Field(None, description="Official page, from the catalogue")

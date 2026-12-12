@@ -401,6 +401,15 @@ def ui_set_step_status(step_id: str, status: str):
 )
 def ui_open_fill(form_ref: dict[str, Any], step_id: str | None = None):
     form = FormRef.model_validate(form_ref)
+    ctx = current_context()
+    if ctx is not None and ctx.procedure_id:
+        from app.catalogue import service
+
+        procedure = service.get_procedure(ctx.procedure_id)
+        if procedure is not None and not procedure.in_term:
+            # #139: out-of-term procedures can be read, not filled in.
+            return {"error": "Aquest tràmit està fora de termini: no es pot emplenar ara. "
+                             "Digues-ho a l'usuari."}
     return _ui(UIActionType.OPEN_FILL, form_ref=form.model_dump(exclude_none=True), step_id=step_id)
 
 

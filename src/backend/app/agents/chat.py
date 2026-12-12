@@ -49,6 +49,8 @@ from app.schemas import (
     ChatScope,
     FillFieldStatus,
     FoundProcedure,
+    ProcedureDetail,
+    ProcedureSummary,
     UIAction,
     UIActionType,
     WorkspaceContext,
@@ -137,6 +139,8 @@ l'estat de sota.
 - Explica en què consisteix, qui el pot demanar, els passos i què cal per a cadascun \
 (get_procedure, get_flow).
 - Per anar a un pas, ui_select_step. Per emplenar un formulari d'un pas, ui_open_fill.
+- Si l'estat diu que el tràmit està fora de termini o encara no és obert, digues-ho quan en \
+parlis i no n'ofereixis emplenar res: es pot consultar, però no sol·licitar.
 - Si l'usuari vol un altre tràmit, crida ui_leave_scope(to="discovery").""",
     ChatScope.FILL: """ÀMBIT: emplenar el formulari obert. "Aquest camp" és el camp en focus.
 - No veus mai els valors: només l'estat de cada camp. Els valors es posen al panell \
@@ -215,9 +219,12 @@ def _listed(history: list[ChatMessage]) -> list[FoundProcedure]:
 
 def _procedure_state(ctx: WorkspaceContext) -> str:
     lines = [f"- procedure_id: {ctx.procedure_id}"]
-    title = _procedure_title(ctx.procedure_id)
-    if title:
-        lines.append(f"- Títol: {title}")
+    detail = _procedure(ctx.procedure_id)
+    if detail is not None:
+        lines.append(f"- Títol: {detail.title}")
+        note = term_note(detail)
+        if note:
+            lines.append(f"- Termini: {note} No n'ofereixis emplenar ni obrir formularis.")
     if ctx.modality_id:
         lines.append(f"- modality_id: {ctx.modality_id}")
     steps = _steps(ctx)
@@ -261,16 +268,20 @@ def _fill_state(ctx: WorkspaceContext) -> str:
 _LISTED = (FillFieldStatus.MISSING_VALUE, FillFieldStatus.UNMAPPED, FillFieldStatus.SKIPPED)
 
 
-def _procedure_title(procedure_id: str | None) -> str | None:
+def _procedure(procedure_id: str | None) -> ProcedureDetail | None:
     if not procedure_id:
         return None
     try:
         from app.catalogue import service
 
-        detail = service.get_procedure(procedure_id)
-        return detail.title if detail else None
+        return service.get_procedure(procedure_id)
     except Exception:  # noqa: BLE001 — the prompt works with the bare id
         return None
+
+
+def _procedure_title(procedure_id: str | None) -> str | None:
+    detail = _procedure(procedure_id)
+    return detail.title if detail else None
 
 
 def _steps(ctx: WorkspaceContext) -> list[tuple[str, str]]:
@@ -498,6 +509,17 @@ def msg_found(n: int) -> str:
     )
 
 
+def term_note(p: FoundProcedure | ProcedureSummary) -> str | None:
+    """One fixed line for a procedure that cannot be applied for now (#139); None when it can."""
+    name = f"«{p.title}»"
+    if p.term_status == "closed":
+        return f"{name} està fora de termini: el pots consultar, però ara no es pot sol·licitar."
+    if p.term_status == "upcoming":
+        when = f" (s'obre el {p.next_opening:%d/%m/%Y})" if p.next_opening else ""
+        return f"{name} encara no està obert{when}: el pots consultar, però encara no es pot sol·licitar."
+    return None
+
+
 def _render_found(content: str) -> str | None:
     """The reply for a find_procedure result: a fixed line pointing to the cards in the main
     window (#131), then the finder's question if any. None if not a result."""
@@ -511,7 +533,9 @@ def _render_found(content: str) -> str | None:
     question = (data.get("question") or "").strip()
     if not procedures:
         return question or MSG_NOT_FOUND
-    return f"{msg_found(len(procedures))}\n\n{question}" if question else msg_found(len(procedures))
+    notes = [n for f in _found_procedures(content) if (n := term_note(f))]
+    lines = [msg_found(len(procedures)), *notes, question]
+    return "\n\n".join(x for x in lines if x)
 
 
 def _arguments(call: Any, user_text: str) -> Any:
@@ -536,7 +560,10 @@ def _history(history: list[ChatMessage]) -> list[dict[str, str]]:
     for m in history[-MAX_HISTORY:]:
         content = redact(m.content)[0] if m.content.strip() else ""
         if m.role == "assistant" and m.procedures:
-            listed = "; ".join(f"{i}. id {p.id}: {p.title}" for i, p in enumerate(m.procedures, 1))
+            listed = "; ".join(
+                f"{i}. id {p.id}: {p.title}" + ("" if p.in_term else " (fora de termini)")
+                for i, p in enumerate(m.procedures, 1)
+            )
             content = f"{content}\n[Tràmits llistats sota aquesta resposta: {listed}]".strip()
         if content:
             out.append({"role": m.role, "content": content})
@@ -559,6 +586,8 @@ def _found_procedures(content: str) -> list[FoundProcedure]:
                     url=p.get("url"),
                     reason=p.get("reason") or "",
                     organism=p.get("organism") or "",
+                    term_status=p.get("term_status") or "no_term",
+                    next_opening=p.get("next_opening"),
                 )
             )
     return out

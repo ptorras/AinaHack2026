@@ -29,7 +29,7 @@ def ids(results):
 def test_query_is_fast_and_relevant():
     search.search("beca", SearchFilters(), 20)  # warm up
     t = time.perf_counter()
-    results = search.search("beca", SearchFilters(), 20)
+    results = search.search("beca", SearchFilters(), 20, term_order=False)  # relevance order
     assert (time.perf_counter() - t) < 0.2
     assert results and all(r.score is not None for r in results)
     assert sum("beca" in r.title.lower() or "beques" in r.title.lower() for r in results[:5]) >= 4
@@ -59,8 +59,8 @@ def test_filters_restrict_the_results():
 
 def test_empty_query_lists_by_title():
     results = search.search("", SearchFilters(profile="Estudiants"), 50)
-    titles = [r.title for r in results]
-    assert results and titles == sorted(titles) and all(r.score is None for r in results)
+    keys = [(r.term_rank(), r.title) for r in results]  # open ones first (#139), then by title
+    assert results and keys == sorted(keys) and all(r.score is None for r in results)
     assert search.search("de la i", SearchFilters(), 5)  # stop words only: listing
 
 

@@ -95,7 +95,7 @@ def evaluate(
         r5 = r10 = mrr = 0.0
         rows = []
         for query, expected in seed:
-            top = [r.id for r in search.search(query, SearchFilters(), 10, **MODES[mode])]
+            top = [r.id for r in search.search(query, SearchFilters(), 10, term_order=False, **MODES[mode])]
             top_keys = [key(i) for i in top]
             exp = {key(e) for e in expected}
             found10 = [e for e in expected if key(e) in top_keys]

@@ -63,7 +63,18 @@ PROCEDURE_TYPES = (
     "Préstecs",
 )
 
-SUMMARY_COLS = "p.id, p.title, p.summary, p.categories, p.profiles, p.online, p.organism"
+SUMMARY_COLS = (
+    "p.id, p.title, p.summary, p.categories, p.profiles, p.online, p.organism, p.term_status, "
+    "p.next_opening"
+)
+
+# TermInfo.term_rank in SQL (#139): out-of-term procedures are kept, only moved down.
+_TERM_RANK_SQL = "CASE p.term_status WHEN 'upcoming' THEN 1 WHEN 'closed' THEN 2 ELSE 0 END"
+
+
+def by_term(results: list[ProcedureSummary]) -> list[ProcedureSummary]:
+    """`results` with open procedures first; the order within each term status is kept."""
+    return sorted(results, key=lambda r: r.term_rank())
 
 
 class SearchFilters(BaseModel):
@@ -209,6 +220,8 @@ def _summaries(conn, ids: list[str], scores: dict[str, float]) -> list[Procedure
             profiles=json.loads(by_id[i]["profiles"]),
             online=bool(by_id[i]["online"]),
             organism=by_id[i]["organism"],
+            term_status=by_id[i]["term_status"] or "no_term",
+            next_opening=by_id[i]["next_opening"],
             score=round(scores[i], 4) if i in scores else None,
         )
         for i in ids
@@ -222,9 +235,12 @@ def search(
     limit: int = 20,
     dense: bool = True,
     rerank_model: str | None = None,
+    term_order: bool = True,
 ) -> list[ProcedureSummary]:
     """Empty query → filtered listing ordered by title. Otherwise hybrid ranking (BM25 alone when
-    `dense` is False or there are no vectors). `rerank_model` None → RERANK_MODEL setting."""
+    `dense` is False or there are no vectors). `rerank_model` None → RERANK_MODEL setting.
+    Either way, with `term_order` (default) procedures out of term come after those that can be
+    applied for now (#139); the relevance evaluation turns it off."""
     cat = _catalogue()
     if cat is None:
         return []
@@ -234,7 +250,8 @@ def search(
     with _engine().connect() as conn:
         if not terms:
             ordered = [r[0] for r in conn.execute(
-                text(f"SELECT p.id FROM procedures p WHERE 1 = 1{where} ORDER BY p.title"), params
+                text(f"SELECT p.id FROM procedures p WHERE 1 = 1{where} ORDER BY {_TERM_RANK_SQL if term_order else 0}, p.title"),
+                params,
             )]
             scores: dict[str, float] = {}
             allowed = set(ordered)
@@ -271,7 +288,8 @@ def search(
         model = get_settings().rerank_model if rerank_model is None else rerank_model
         if terms and model and shown:
             shown, scores = _reranked(query or "", shown, scores, cat.texts, model)
-        return _summaries(conn, shown, scores)
+        results = _summaries(conn, shown, scores)
+        return by_term(results) if term_order else results
 
 
 def _reranked(query, shown, scores, texts, model) -> tuple[list[str], dict[str, float]]:

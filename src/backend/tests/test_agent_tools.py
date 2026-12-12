@@ -126,6 +126,8 @@ def test_data_tool_serialises_models(monkeypatch):
     )
     r = call("search_procedures", {"query": "beca"})
     assert json.loads(r.content)[0] == {
+        "term_status": "no_term",
+        "in_term": True,
         "id": "1",
         "title": "Beca",
         "summary": "",

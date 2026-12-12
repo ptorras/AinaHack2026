@@ -183,6 +183,14 @@ def _channel(key: str, c: dict[str, Any]) -> Channel | None:
     )
 
 
+# Catalogue `estat_termini` → TermInfo.term_status (#139). Anything else means no application period.
+TERM_STATUS = {"obert": "open", "proper": "upcoming", "tancat": "closed", "sense_termini": "no_term"}
+
+
+def term_status_of(rec: dict[str, Any]) -> str:
+    return TERM_STATUS.get(str(rec.get("estat_termini") or "").strip().lower(), "no_term")
+
+
 def to_detail(rec: dict[str, Any]) -> ProcedureDetail:
     """Map one bundle record to the API schema. Modality ids are their 1-based order; step ids
     are '<modality>.<pas>'. `other_documentation` holds the dataset's `modalitat_altres_informacions`
@@ -230,6 +238,8 @@ def to_detail(rec: dict[str, Any]) -> ProcedureDetail:
         url=rec.get("url") or None,
         online_urls=list(dict.fromkeys(u for u in rec.get("urls_tramitacio") or [] if u)),
         forms=forms_of(modalities),
+        term_status=term_status_of(rec),
+        next_opening=_date(rec.get("proxima_obertura")),
     )
 
 
@@ -260,6 +270,8 @@ def load(procedures: list[ProcedureDetail], extra: dict[str, dict[str, str]] | N
                 organism=p.organism,
                 tipus=x.get("tipus", ""),
                 latest_edition=x.get("latest_edition") or p.id,
+                term_status=p.term_status,
+                next_opening=p.next_opening.isoformat() if p.next_opening else None,
                 detail=p.model_dump(mode="json"),
             ))
         db.commit()
@@ -285,6 +297,31 @@ def load_bundle(bundle_dir: Path = BUNDLE_DIR) -> int:
     }
     load(procedures, extra)
     return len(procedures)
+
+
+def ensure_current() -> bool:
+    """Reload the bundle when an existing catalogue DB predates the current columns (e.g. #139's
+    `term_status`): `create_all` never adds columns, and the values come from the bundle. Runs at
+    startup (db.init_db). Returns whether it reloaded."""
+    from sqlalchemy import inspect, text
+
+    from app.catalogue.models import Procedure
+    from app.db import catalogue_engine
+
+    insp = inspect(catalogue_engine)
+    if not insp.has_table(Procedure.__tablename__):
+        return False
+    have = {c["name"] for c in insp.get_columns(Procedure.__tablename__)}
+    if set(Procedure.__table__.columns.keys()) <= have:
+        return False
+    with catalogue_engine.connect() as conn:
+        empty = not conn.execute(text("SELECT 1 FROM procedures LIMIT 1")).first()
+    if empty or not (BUNDLE_DIR / f"tramits_{LANGUAGE}.json").exists():
+        Procedure.__table__.drop(catalogue_engine)
+        Procedure.__table__.create(catalogue_engine)
+        return False
+    load_bundle()
+    return True
 
 
 def main() -> None:

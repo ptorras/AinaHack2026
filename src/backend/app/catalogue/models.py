@@ -22,6 +22,9 @@ class Procedure(CatalogueBase):
     tipus: Mapped[str] = mapped_column(Text, default="")  # procedure type, e.g. "Registres"
     # Id of the latest edition of the procedure's yearly series (its own id when it has none).
     latest_edition: Mapped[str] = mapped_column(String, default="")
+    # Application period (#139): schemas.TermStatus, and the next opening as an ISO date.
+    term_status: Mapped[str] = mapped_column(String, default="no_term")
+    next_opening: Mapped[str | None] = mapped_column(String, nullable=True, default=None)
     detail: Mapped[dict] = mapped_column(JSON)  # serialised schemas.ProcedureDetail
 
 
