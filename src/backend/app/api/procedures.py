@@ -38,4 +38,7 @@ def detail(procedure_id: str):
 
 @router.get("/{procedure_id}/flow", response_model=ProcedureFlow)
 def flow(procedure_id: str, modality: str | None = None):
-    return service.get_flow(procedure_id, modality)
+    try:
+        return service.get_flow(procedure_id, modality)
+    except LookupError as e:
+        raise HTTPException(404, str(e)) from None
