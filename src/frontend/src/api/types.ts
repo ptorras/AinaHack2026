@@ -203,6 +203,9 @@ export interface VaultEntryWrite {
 export interface VaultEntryUpdate {
   value?: string | null;
   expires_at?: string | null;
+  /** With a new value: where it came from (#155). Left out, the entry keeps its provenance. */
+  source?: EntrySource;
+  source_document_id?: number | null;
 }
 
 // Vault key catalogue (#84, design/backend/vault-keys.md). Metadata only.
