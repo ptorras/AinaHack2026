@@ -5,8 +5,8 @@
 // needs: an online form inside the app (web view, #116), a PDF in the viewer with the
 // fill panel, or the link. Steps with several options list them below the graph.
 // Styled like the rest of the app: plain boxes, thin grey borders, the one blue accent.
-import { useMemo, useState } from "react";
-import { Handle, MarkerType, Position, ReactFlow, type Edge, type Node, type NodeProps } from "@xyflow/react";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { Handle, MarkerType, Position, ReactFlow, type Edge, type Node, type NodeProps, type ReactFlowInstance } from "@xyflow/react";
 import "@xyflow/react/dist/style.css";
 import { api } from "../../api/client";
 import type { FlowNode, ProcedureDetail, ProcedureFlow, RelatedProcedure, Requirement } from "../../api/types";
@@ -16,6 +16,7 @@ import { useWorkspace } from "../../state/workspace";
 const COL_W = 240; // column pitch
 const ROW_H = 84; // step pitch
 const PER_ROW = 4; // modalities per row; more wrap onto the next row
+const FIT = { padding: { top: 12, bottom: 12, left: 12, right: 12 }, maxZoom: 1 };
 
 type Action = { label: string; run: () => void };
 interface Openers {
@@ -70,6 +71,21 @@ export function FlowGraph({ detail, flows }: { detail: ProcedureDetail; flows: P
   const openPdf = useWorkspace((s) => s.openPdf);
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null); // url of a PDF that could not be opened
+  const canvas = useRef<HTMLDivElement>(null);
+  const flow = useRef<ReactFlowInstance<GraphNode> | null>(null);
+
+  // fitView fits once, for the size the canvas had then. The graph stays mounted, hidden, under an
+  // open form (WorkspaceTab), so it can be laid out at zero size or the column can change width
+  // meanwhile: fit again whenever the canvas is resized, so it never comes back empty or off-centre.
+  useEffect(() => {
+    const el = canvas.current;
+    if (!el) return;
+    const ro = new ResizeObserver(([entry]) => {
+      if (entry.contentRect.width > 0 && entry.contentRect.height > 0) void flow.current?.fitView(FIT);
+    });
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
 
   const open: Openers = useMemo(
     () => ({
@@ -196,7 +212,7 @@ export function FlowGraph({ detail, flows }: { detail: ProcedureDetail; flows: P
     <section className="proc-section flow">
       <h3>{t.flowTitle}</h3>
       {/* As tall as the graph and at full size: the page scrolls as usual, no zoom or panning needed. */}
-      <div className="flow-canvas" style={{ height }}>
+      <div className="flow-canvas" ref={canvas} style={{ height }}>
         <ReactFlow<GraphNode>
           nodes={nodes}
           edges={edges}
@@ -206,8 +222,9 @@ export function FlowGraph({ detail, flows }: { detail: ProcedureDetail; flows: P
           forceColorMode="light"
           nodesDraggable={false}
           nodesConnectable={false}
+          onInit={(instance) => (flow.current = instance)}
           fitView
-          fitViewOptions={{ padding: { top: 12, bottom: 12, left: 12, right: 12 }, maxZoom: 1 }}
+          fitViewOptions={FIT}
           minZoom={0.5}
           zoomOnScroll={false}
           panOnScroll={false}
