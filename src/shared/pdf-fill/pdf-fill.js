@@ -341,7 +341,8 @@ function extractXfa(pdf) {
           source: "xfa",
           page,
           domIds: [],
-          initial: attrs.value ?? (typeof node.value === "string" ? node.value : undefined),
+          // Multi-line fields (textarea) carry their value in textContent.
+          initial: attrs.value ?? attrs.textContent ?? (typeof node.value === "string" ? node.value : undefined),
           options:
             type === "select"
               ? (node.children || []).filter((c) => c.name === "option").map((c) => ({
