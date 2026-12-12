@@ -48,3 +48,13 @@ The place where the user sees which of their data fills each field of a form, an
 - The agent gets only statuses and key names through `WorkspaceContext.fill`. The explanations (#78) are generated from field descriptors only.
 - Vault values on autofill rows are revealed only on a click, through the audited `/vault/entries/{id}/reveal`, and hide again after 10 s.
 - Filling the autofill rows with vault values still goes through consent (#26).
+
+## Consent and fill (#26)
+
+Follows the review-flow decision on #26:
+
+1. Vault rows show the entry (label, key, description, expiry warning), **never the value**: showing it would already release it.
+2. All vault rows are included by default; ✕ excludes one (status `withheld`: left empty, not pending, so the agent never asks for it again). The user can still answer it by hand (→ `answered`).
+3. "Omple amb aquestes dades (N)" → `/forms/consent` with the included field ids → `/forms/fill-values` (single-use token) → `pdfForm.applyValues(values, {merge: true})`. The values go straight into pdf.js and are not kept in the store; the store only records which fields were filled.
+4. A locked vault (423) shows the unlock form inside the panel, then retries.
+5. The filled PDF is where the user checks the values (edit, undo). Undo re-reads which filled fields still have a value. Saving ("Desa el PDF") stays a separate final step.

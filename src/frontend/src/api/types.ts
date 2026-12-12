@@ -176,7 +176,7 @@ export interface ConsentToken { token: string; expires_at: string }
 export interface FormFillRequest { consent_token: string; answers: Record<string, string> }
 
 // Fill state sent to the agent in WorkspaceContext.fill (#68). Value-free by contract.
-export type FillFieldStatus = "autofill" | "missing_value" | "unmapped" | "answered" | "skipped";
+export type FillFieldStatus = "autofill" | "missing_value" | "unmapped" | "answered" | "skipped" | "withheld";
 export interface FillFieldState extends FormField { status: FillFieldStatus; vault_key?: string | null }
 /** `focus_field_id`: the field the user is asking about (#80), so "this field" is unambiguous. */
 export interface FillContext { form: FormRef; fields: FillFieldState[]; focus_field_id?: string | null }

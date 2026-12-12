@@ -148,3 +148,10 @@ button.demo-button { cursor: pointer; font: inherit; }
 .data-row-actions button.ask.on { background: #fff1d6; border-color: #f0c000; }
 .msg.pending { color: #777; font-style: italic; }
 .msg a { overflow-wrap: anywhere; }
+.fill-consent { margin: 8px 0; padding: 10px 12px; border: 1px solid #c9d8f0; background: #f3f7fd; border-radius: 8px; display: flex; flex-direction: column; gap: 6px; }
+.fill-consent p { margin: 0; }
+.fill-consent .unlock { margin: 0; max-width: none; box-shadow: none; }
+.fill-consent .fill-done { color: #1f6f3a; }
+.vault-entry-note { display: flex; flex-direction: column; gap: 2px; }
+.vault-entry-note .expiry.soon { color: #8a5a00; }
+.vault-entry-note .expiry.expired { color: #b42318; }
