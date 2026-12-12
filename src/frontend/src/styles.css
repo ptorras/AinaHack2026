@@ -215,6 +215,12 @@ button.demo-button { cursor: pointer; font: inherit; }
 .fill-consent p { margin: 0; }
 .fill-consent .unlock { margin: 0; max-width: none; box-shadow: none; }
 .fill-consent .fill-done { color: #1f6f3a; }
+.save-to-vault .actions { display: flex; gap: 8px; }
+.save-row { padding: 6px 0; border-top: 1px solid #dde6f3; display: flex; flex-direction: column; gap: 4px; }
+.save-row p { margin: 0; }
+.save-value { display: flex; align-items: center; gap: 6px; }
+.save-ask { display: flex; flex-direction: column; gap: 2px; }
+.save-label { width: 100%; }
 .vault-entry-note { display: flex; flex-direction: column; gap: 2px; }
 .vault-entry-note .expiry.soon { color: #8a5a00; }
 .vault-entry-note .expiry.expired { color: #b42318; }
