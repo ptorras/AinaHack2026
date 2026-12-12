@@ -1,9 +1,11 @@
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, HTTPException, Query
 
 from app.schemas import (
+    KeyCandidate,
     RevealedValue,
     TaxonomyKey,
     UnlockRequest,
+    ValueType,
     VaultEntryUpdate,
     VaultEntryWrite,
     VaultKeyCreate,
@@ -55,6 +57,15 @@ def catalog_define(spec: VaultKeyCreate):
     """Add a key definition. 409 `{candidates}` when the id exists; 422 when the label,
     description or an alias seems to contain a value."""
     return catalog.define(spec, origin="user")
+
+
+@router.get("/catalog/search", response_model=list[KeyCandidate])
+def catalog_search(q: str, k: int = Query(5, ge=1, le=50), value_type: list[ValueType] | None = Query(None)):
+    """Key definitions that a Catalan or Spanish description or label refers to (#85).
+    Metadata only; works while locked. BM25 only when the embeddings API is unavailable."""
+    from app.vault.key_search import search_keys
+
+    return search_keys(q, k, set(value_type) if value_type else None)
 
 
 @router.get("/catalog/{key}", response_model=VaultKeyDef)
