@@ -1,6 +1,7 @@
 // The official site's form inside the Workspace web view (#116), as the fill panel's form handle.
-// Only in the desktop app: Electron's preload gives window.ainaDesktop.frameCall, which runs
-// src/desktop/frame-form.js in the site's frame. Calls cross processes and are asynchronous, while
+// In the desktop app Electron's preload gives window.ainaDesktop.frameCall, which runs
+// src/extension/frame-form.js in the site's frame; in a plain browser the extension offers the same
+// call (#179). Calls cross processes and are asynchronous, while
 // the fill panel (on main) expects PdfForm's synchronous methods, so this keeps the fields and the
 // current values in memory and sends writes without waiting. When #104's FormHost (which allows
 // promises) lands, this becomes a FormHost with the same methods.
@@ -13,7 +14,47 @@ interface Desktop {
 }
 type FrameEvent = { event: "input" | "focus"; fieldId: string };
 
-export const desktop = (window as { ainaDesktop?: Desktop }).ainaDesktop ?? null;
+/** Electron's preload bridge: there official sites that refuse framing still load (#116). */
+export const electron = (window as { ainaDesktop?: Desktop }).ainaDesktop ?? null;
+
+const CALL_TIMEOUT_MS = 20_000;
+
+/**
+ * The browser extension's bridge (#179): same calls and replies as Electron's, relayed over
+ * postMessage to src/extension/app-bridge.js, which flags the page before the app's scripts run.
+ * Only sites that allow framing show up in a plain browser.
+ */
+function extensionBridge(): Desktop | null {
+  if (!document.documentElement.dataset.ainaExtension) return null;
+  type Pending = { resolve: (r: FrameReply<unknown>) => void; reject: (e: Error) => void };
+  const pending = new Map<number, Pending>();
+  let next = 0;
+  window.addEventListener("message", (e) => {
+    if (e.source !== window || e.origin !== location.origin) return;
+    const m = e.data as { aina?: string; id: number; ok: boolean; data: unknown; fresh: boolean; url?: string; error?: string };
+    if (m?.aina !== "frame-result") return;
+    const p = pending.get(m.id);
+    if (!p) return;
+    pending.delete(m.id);
+    if (m.ok) p.resolve({ data: m.data, fresh: !!m.fresh, url: m.url });
+    else p.reject(new Error(m.error || "L'extensió no respon"));
+  });
+  return {
+    frameCall<T>(method: string, args: unknown[] = []) {
+      return new Promise<FrameReply<T>>((resolve, reject) => {
+        const id = ++next;
+        pending.set(id, { resolve: resolve as Pending["resolve"], reject });
+        setTimeout(() => {
+          if (pending.delete(id)) reject(new Error("L'extensió no respon"));
+        }, CALL_TIMEOUT_MS);
+        window.postMessage({ aina: "frame-call", id, method, args }, location.origin);
+      });
+    },
+  };
+}
+
+/** How the app reaches the site in its web view: the desktop app, else the extension, else none. */
+export const desktop = electron ?? extensionBridge();
 
 const POLL_MS = 600;
 
@@ -25,9 +66,9 @@ export interface WebFrameForm extends PdfForm {
   undoAsync(): Promise<{ restored: number }>;
 }
 
-/** Collect the fields of the official site open in the web view. Throws outside the desktop app. */
+/** Collect the fields of the site open in the web view. Throws without the desktop app or the extension. */
 export async function openWebFrameForm(): Promise<{ form: WebFrameForm; fields: PdfFormField[] }> {
-  if (!desktop) throw new Error("desktop app only");
+  if (!desktop) throw new Error("Needs the desktop app or the browser extension");
   const first = await desktop.frameCall<PdfFormField[]>("collectFields");
   const fields = first.data;
   const ids = new Set(fields.map((f) => f.field_id));

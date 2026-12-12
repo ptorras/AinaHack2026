@@ -2,7 +2,8 @@
 // framed (CSP frame-ancestors, X-Frame-Options); the desktop app (src/desktop, Electron) lifts that
 // for those hosts, and also lets the Workspace read and fill the page's form like the PDF viewer:
 // "Emplena amb les meves dades" collects the fields and shows them in the side panel (#126).
-// The frame's content is cross-origin: the app only reaches it through window.ainaDesktop.
+// The frame's content is cross-origin: the app only reaches it through window.ainaDesktop, or in a
+// plain browser through the extension (#179), for the sites that allow framing.
 import { useEffect, useMemo, useRef, useState } from "react";
 import { t } from "../../i18n/ca";
 import { useWorkspace } from "../../state/workspace";
@@ -10,12 +11,14 @@ import type { WebSource } from "../../state/workspace";
 import type { PdfFormField } from "../../../../shared/pdf-fill/pdf-fill";
 import { useFillSession } from "../fill/useFillSession";
 import { useFillSync } from "./useFillSync";
-import { desktop, openWebFrameForm, type WebFrameForm } from "./webFrameForm";
+import { desktop, electron, openWebFrameForm, type WebFrameForm } from "./webFrameForm";
 import { VaultPrompt } from "../fill/VaultPrompt";
 
 const TEXT = {
   browserOnly:
-    "En un navegador normal el web oficial no es deixa incrustar i surt un error. Obre l'app d'escriptori (make desktop) per veure'l i emplenar-lo aquí.",
+    "Molts webs oficials no es deixen incrustar en un navegador normal i surt un error: obre l'app d'escriptori (make desktop). Si el web es veu, instal·la l'extensió d'Aina per emplenar-lo aquí.",
+  withExtension:
+    "Si el web no es veu (molts webs oficials no es deixen incrustar en un navegador normal), obre l'app d'escriptori (make desktop).",
   detecting: "Buscant el formulari…",
   noFields: "No hi ha cap camp per emplenar en aquesta pàgina. Quan arribis al formulari, torna-ho a provar.",
   pageChanged: "La pàgina ha canviat: camps actualitzats.",
@@ -106,7 +109,7 @@ export function WebFrame({ url, title }: WebSource) {
           ✕
         </button>
       </div>
-      {!desktop && <small className="web-frame-note">{TEXT.browserOnly}</small>}
+      {!electron && <small className="web-frame-note">{desktop ? TEXT.withExtension : TEXT.browserOnly}</small>}
       {error && <p className="error">{error}</p>}
       {form && fields.length > 0 && <VaultPrompt onUndo={() => void undo()} />}
       <div className="pdf-body">
