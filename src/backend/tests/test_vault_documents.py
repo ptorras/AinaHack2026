@@ -227,3 +227,15 @@ def test_a_new_value_can_record_the_document_it_was_read_from():
         # Without a source the provenance stays.
         r = c.patch(patch, json={"value": "11111111H"})
         assert (r.json()["source"], r.json()["source_document_id"]) == ("document", doc["id"])
+
+
+def test_a_document_can_be_marked_as_read_into_the_vault():
+    """#155: the list shows which documents' data was already read."""
+    with unlocked_client() as c:
+        doc = upload(c).json()
+        assert doc["data_read_at"] is None
+        r = c.post(f"/api/vault/documents/{doc['id']}/data-read")
+        assert r.status_code == 200 and r.json()["data_read_at"] is not None
+        (listed,) = c.get("/api/vault/documents").json()
+        assert listed["data_read_at"] == r.json()["data_read_at"]
+        assert c.post("/api/vault/documents/999/data-read").status_code == 404

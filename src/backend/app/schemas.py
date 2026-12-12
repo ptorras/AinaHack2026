@@ -743,3 +743,6 @@ class VaultDocumentMeta(BaseModel):
     # of one document, numbered by save order. Derived on every read, never stored.
     version: int = Field(1, description="1 = the first saved")
     versions: int = Field(1, description="How many versions the group has")
+    data_read_at: datetime | None = Field(
+        None, description="When its data was last read into the vault (#155); null if never"
+    )

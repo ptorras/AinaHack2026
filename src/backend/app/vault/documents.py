@@ -119,6 +119,7 @@ def _meta(row: VaultDocument, versions: dict[int, tuple[int, int]] | None = None
         id=row.id, kind=row.kind, mime_type=row.mime_type, size=row.size, title=row.title,
         procedure_id=row.procedure_id, created_at=row.created_at.replace(tzinfo=UTC),
         download_name=download_name(row), version=version, versions=count,
+        data_read_at=row.data_read_at.replace(tzinfo=UTC) if row.data_read_at else None,
     )
 
 
@@ -186,6 +187,17 @@ def list_documents() -> list[VaultDocumentMeta]:
 def get(document_id: int) -> VaultDocumentMeta:
     with AppSession() as db:
         return _meta(_get(db, document_id), _versions(db))
+
+
+def mark_data_read(document_id: int) -> VaultDocumentMeta:
+    """#155: the user read this document's data into the vault, so the list can show it as done.
+    A write: needs an unlocked vault."""
+    session.current_key()
+    with AppSession() as db:
+        row = _get(db, document_id)
+        row.data_read_at = _now()
+        db.commit()
+        return _meta(row, _versions(db))
 
 
 def exists(db: Session, document_id: int) -> bool:

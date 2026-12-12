@@ -3,7 +3,7 @@
 // agent's key, or the key-naming agent's answer for an unmapped field), and asks before replacing
 // a value the vault already holds. Saves are recorded as read from this document.
 import { useEffect, useMemo, useRef, useState } from "react";
-import { ApiError } from "../../api/client";
+import { ApiError, api } from "../../api/client";
 import type { VaultDocumentMeta } from "../../api/types";
 import { t } from "../../i18n/ca";
 import { SaveChoice } from "../fill/SaveToVault";
@@ -74,6 +74,8 @@ export function ReadDocumentDialog({ doc, title, onClose, onLocked }: {
     try {
       const r = await store.getState().saveChecked();
       setResult({ saved: r.saved, review: r.review.length });
+      // The list marks the document as read once some of its data is in the vault.
+      if (r.saved) await api.vault.documents.markDataRead(doc.id).catch(() => undefined);
     } finally {
       setBusy(false);
     }

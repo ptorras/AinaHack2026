@@ -322,6 +322,7 @@ button.demo-button { cursor: pointer; font: inherit; }
 .document-older { margin-left: 18px; }
 .document-older .data-row { background: #fafafc; }
 .badge-version { background: #e8ebfb; color: #3b4bd8; }
+.badge-read { background: #e3f4e8; color: #1e7b3a; }
 
 /* Read-only PDF preview in the document overlay (#147). */
 .pdf-preview { position: relative; display: flex; }
