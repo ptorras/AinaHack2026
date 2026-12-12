@@ -2,11 +2,13 @@
 
 import os
 import re
+import ssl
 import tempfile
 import uuid
 from pathlib import Path
 
 import httpx
+import truststore
 
 from app.config import get_settings
 from app.schemas import FillPlan, FormField, FormRef
@@ -106,7 +108,11 @@ def _check_url(url: httpx.URL) -> None:
 
 
 def _client() -> httpx.Client:
-    return httpx.Client(timeout=FETCH_TIMEOUT, follow_redirects=False)
+    # The OS trust store, not certifi alone (#192): some gencat.cat servers (e.g.
+    # agenciahabitatge.gencat.cat) omit their intermediate certificate. Browsers and the OS
+    # complete the chain; certifi cannot, and every download failed with CERTIFICATE_VERIFY_FAILED.
+    verify = truststore.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
+    return httpx.Client(timeout=FETCH_TIMEOUT, follow_redirects=False, verify=verify)
 
 
 def fetch_form(url: str) -> FormRef:
